@@ -80,6 +80,11 @@ function pack(lang) {
   return Object.assign({}, raw.page, {'@rules': raw.rules, '@months': raw.months, '@days': raw.days, '@tails': raw.tails, '@th': raw.headers});
 }
 
+function objectedOnServer(r) {
+  const g = r.guard;
+  return r.outcome === 'held' || r.outcome === 'releasing' || (!!g && (g.noted === true || ['refuse', 'failed'].includes(g.questions) || ['hold', 'mask', 'failed', 'dropped'].includes(g.answers) || g.outcome === 'fixed'));
+}
+
 async function boot(o) {
   const errors = [], gets = [], posts = [];
   const srv = {runs: runs().concat(o.extra || []), chats: JSON.parse(JSON.stringify(CHATS)), answer: null};
@@ -118,9 +123,13 @@ async function boot(o) {
           if (!o.admin) return {ok: false, status: 403, json: async () => ({detail: 'Admins only'})};
           return ok(srv.chats.concat(srv.runs).filter((r) => r.outcome === 'held').sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)));
         }
-        if (o.holdChats && url.startsWith('/api/investigations?') && url.includes('chats=true')) await o.holdChats;
+        if (o.holdChats && url.startsWith('/api/investigations?') && url.includes('guard=objected')) await o.holdChats;
+        if (url.startsWith('/api/investigations?') && url.includes('guard=objected')) {
+          if (!o.admin || o.guardDenied) return {ok: false, status: 403, json: async () => ({detail: 'Admins only'})};
+          return ok(srv.runs.concat(srv.chats).filter(objectedOnServer).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)).slice(0, 100));
+        }
         const body = url.startsWith('/api/me') ? {loginEnabled: true, user: o.user === false ? null : 'dora.lane@example.com', operator: !!o.operator, admin: !!o.admin, jira: false}
-          : url.startsWith('/api/rev') ? {rev: 5} : url.startsWith('/api/investigations') ? (url.includes('chats=true') ? srv.runs.concat(srv.chats).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)) : srv.runs) : url.startsWith('/api/server') ? {investigate: {mode: 'live', enabled: true, stopped: null, spentToday: 1, cap: 20}} : [];
+          : url.startsWith('/api/rev') ? {rev: 5} : url.startsWith('/api/investigations') ? srv.runs : url.startsWith('/api/server') ? {investigate: {mode: 'live', enabled: true, stopped: null, spentToday: 1, cap: 20}} : [];
         return ok(body);
       };
     },
@@ -497,7 +506,9 @@ async function theGuardObjectedFilterListsOnlyObjectionsChatsIncluded() {
   //then
   assert.deepStrictEqual(on[0], ['h1', 'c1', 'm1', 'c3', 'q1', 'f1', 'w1', 'x1', 'd1', 'n1'], 'held, masked, refused, failed, watch only, fixed, dropped and noted runs; private chats included; passed and unguarded runs left out');
   assert.deepStrictEqual(on.slice(1), ['true', true, '10']);
-  assert.ok(admin.gets.some((g) => g.startsWith('/api/investigations?limit=100&chats=true')), 'the filter asks for chats too');
+  assert.ok(admin.gets.some((g) => g === '/api/investigations?limit=100&guard=objected'), 'the filter asks the server for the objected runs');
+  assert.ok(!admin.gets.some((g) => g.includes('chats=true')), 'and no longer fetches chats to filter them here');
+  assert.ok(admin.gets.filter((g) => g.startsWith('/api/investigations?limit=100')).pop() === '/api/investigations?limit=100&chats=false', 'off restores the normal request');
   assert.strictEqual(chat.querySelector('.hw').textContent, 'private chat message', 'a private chat keeps its text hidden');
   assert.deepStrictEqual(ids(admin.doc), all, 'off brings the normal list back');
   assert.strictEqual(toggle().getAttribute('aria-pressed'), 'false');
@@ -506,6 +517,25 @@ async function theGuardObjectedFilterListsOnlyObjectionsChatsIncluded() {
   admin.dom.window.close();
   viewer.dom.window.close();
   return 'the Guard objected filter lists only the runs the guard objected to, private chats included, for admins only';
+}
+
+async function aDeniedObjectedListShowsTheEmptyLineAndNoChats() {
+  //given
+  const admin = await boot({admin: true, operator: true, extra: tunedRuns(), guardDenied: true});
+  admin.srv.chats.push({id: 'c3', mode: 'live', trigger: 'chat', startedAt: iso(7), outcome: 'done', usd: 0.1, keys: [], ask: {private: true}, guard: {questions: 'pass', answers: 'mask', masked: 1}});
+  const ids = () => [...admin.doc.querySelectorAll('#pod-list li.hrow')].map((li) => li.dataset.run);
+
+  //when
+  admin.doc.querySelector('#pod-ctl .pod-guard-only').click();
+  await wait(250);
+
+  //then
+  assert.ok(admin.gets.some((g) => g === '/api/investigations?limit=100&guard=objected'));
+  assert.deepStrictEqual(ids(), [], 'no run, and no chat, is shown when the filtered list is refused');
+  assert.strictEqual(admin.doc.querySelector('#pod-list li.muted').textContent, 'No recent run had a guard objection.');
+  assert.deepStrictEqual(admin.errors, []);
+  admin.dom.window.close();
+  return 'a refused Guard objected list shows the empty line and no chats';
 }
 
 async function aChatListStillOnItsWayIsDroppedWhenAdminIsLost() {
@@ -524,7 +554,7 @@ async function aChatListStillOnItsWayIsDroppedWhenAdminIsLost() {
   await wait(250);
 
   //then
-  assert.ok(admin.gets.some((g) => g.startsWith('/api/investigations?limit=100&chats=true')), 'the chat list was asked for while still an admin');
+  assert.ok(admin.gets.some((g) => g === '/api/investigations?limit=100&guard=objected'), 'the chat list was asked for while still an admin');
   assert.ok(ids().length > 0 && ids().indexOf('c3') < 0, 'the late chat list never reaches the History of someone who is no longer an admin: ' + ids().join(','));
   assert.strictEqual(admin.doc.querySelector('#pod-ctl .pod-guard-only'), null, 'and the filter is gone');
   assert.deepStrictEqual(admin.errors, []);
@@ -563,6 +593,7 @@ async function everyPackSaysTheHeldBadgeAndTheGuardFilter() {
   console.log('PASS ' + await anAdminJumpsToTheFirstHeldAnswer());
   console.log('PASS ' + await oneHeldAnswerIsCountedInTheSingularAndNoneShowsNoBadge());
   console.log('PASS ' + await theGuardObjectedFilterListsOnlyObjectionsChatsIncluded());
+  console.log('PASS ' + await aDeniedObjectedListShowsTheEmptyLineAndNoChats());
   console.log('PASS ' + await aChatListStillOnItsWayIsDroppedWhenAdminIsLost());
   console.log('PASS ' + await everyPackSaysTheHeldBadgeAndTheGuardFilter());
 })().catch((e) => { console.error('FAIL', e.message); console.error(e); process.exit(1); });

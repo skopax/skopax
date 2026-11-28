@@ -1,5 +1,10 @@
 {
  "page": {
+  "Show the runs on this card": "Bu karttaki \u00e7al\u0131\u015ft\u0131rmalar\u0131 g\u00f6ster",
+  "run on this card": "\u00e7al\u0131\u015ft\u0131rma bu kartta",
+  "runs on this card": "\u00e7al\u0131\u015ft\u0131rma bu kartta",
+  "Guard objections per day": "G\u00fcnl\u00fck koruma itirazlar\u0131",
+  "Guard objections per hour, today": "Saatlik koruma itirazlar\u0131, bug\u00fcn",
   "Show the runs from this source": "Bu kaynaktan gelen \u00e7al\u0131\u015ft\u0131rmalar\u0131 g\u00f6ster",
   "Show the runs by this person": "Bu ki\u015finin \u00e7al\u0131\u015ft\u0131rmalar\u0131n\u0131 g\u00f6ster",
   "run from this source": "\u00e7al\u0131\u015ft\u0131rma bu kaynaktan",

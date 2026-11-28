@@ -87,6 +87,7 @@ def summary(rows: list[dict], meta: dict[str, dict], today: str, days: int, spen
     people: dict[str, dict] = {}
     runs: dict[str, dict] = {}
     flagged: dict[str, dict] = {}
+    over_time = {k: dict.fromkeys(GUARD_CATEGORIES, 0) for k in keys}
     whole = {'usd': money(), 'tokens': tokens()}
     for r in rows:
         s = r.get('source')
@@ -101,6 +102,9 @@ def summary(rows: list[dict], meta: dict[str, dict], today: str, days: int, spen
         x['calls'] += n
         if s == GUARD and not by_advisor and r.get('guardCategory') in GUARD_CATEGORIES:
             x['categories'][r['guardCategory']] = x['categories'].get(r['guardCategory'], 0) + n
+            when = bucket_of(r, bucket)
+            if when in over_time:
+                over_time[when][r['guardCategory']] += n
             if r.get('guardRun'):
                 f = flagged.setdefault(r['guardRun'], {'at': r.get('at') or '', 'n': {}})
                 f['n'][r['guardCategory']] = f['n'].get(r['guardCategory'], 0) + n
@@ -155,7 +159,7 @@ def summary(rows: list[dict], meta: dict[str, dict], today: str, days: int, spen
         x = src[s]
         by_source.append({'source': s, 'calls': x['calls'], 'runs': len(x['runs']), 'usd': rounded(x['usd']), 'cacheHit': hit_share(x['tokens']),
                           'avgRun': round(x['usd']['total'] / len(x['runs']), 4) if x['runs'] else None, 'models': x['models'],
-                          **({'categories': {c: x['categories'][c] for c in GUARD_CATEGORIES if x['categories'].get(c)}} if s == GUARD else {}),
+                          **({'categories': {c: x['categories'][c] for c in GUARD_CATEGORIES if x['categories'].get(c)}} if s == GUARD and objections else {}),
                           'advisor': {'calls': x['advisor']['calls'], 'runs': len(x['advisor']['runs']), 'usd': round(x['advisor']['usd'], 4), 'estimatedUsd': round(x['advisor']['estimated'], 4), 'models': sorted(x['advisor']['models'])} if x['advisor']['calls'] else None})
     limit = None if every_run else RUN_LIST
     newest = sorted(runs.values(), key=lambda run: run['at'], reverse=True)[:limit]
@@ -173,7 +177,7 @@ def summary(rows: list[dict], meta: dict[str, dict], today: str, days: int, spen
         'topAskers': sorted(({'by': p['by'], 'runs': len(p['runs']), 'calls': p['calls'], 'usd': round(p['usd'], 4)} for p in people.values()), key=lambda p: -p['usd'])[:TOP],
         'runs': [run_row(run, meta.get(run['id']) or {}) for run in newest],
         'guardOn': guard_on,
-        **({'objectionRuns': objection_runs(flagged, runs, meta, limit)} if objections else {}),
+        **({'objectionRuns': objection_runs(flagged, runs, meta, limit), 'guardPerBucket': [{'t': k, **over_time[k]} for k in keys]} if objections else {}),
     }
 
 

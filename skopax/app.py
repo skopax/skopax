@@ -17,7 +17,7 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
-from typing import Annotated, Callable, Mapping
+from typing import Annotated, Callable, Literal, Mapping
 from urllib.parse import parse_qs, quote, urlsplit
 
 from fastapi import BackgroundTasks, Body, Depends, FastAPI, Header, HTTPException, Path as PathParam, Query, Request, status
@@ -111,7 +111,7 @@ from skopax import mail as mail_out, noticemail
 from skopax.noticemail import NoticeMail
 from skopax.versioncheck import OFFSET_S as VERSION_OFFSET, PERIOD_S as VERSION_PERIOD, START_DELAY_S as VERSION_START_DELAY, VersionCheck, jitter_of
 from skopax.reminders import Reminders
-from skopax import followup, partmail, tagreport, warndigest
+from skopax import costalert, followup, partmail, tagreport, warndigest
 from skopax.followup import FollowUps
 from skopax.routes import TRIES, Echo, Refused as RouteRefused, Routes, finished as investigation_finished
 from skopax.models import NoticeMailIn, RouteSendIn, SsoIn, SsoTestIn, TestMailIn
@@ -795,6 +795,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
                                      mail=part_mail, mail_on=lambda: features.on(tagreport.FEATURE))
     warn_digest = warndigest.WarnDigest(store, slack, lambda: settings.warn_digest_at, lambda: features.on(warndigest.FEATURE) and features.on('slack-autosend'), base_url,
                                         mail=part_mail, mail_on=lambda: features.on(warndigest.FEATURE))
+    cost_alert = costalert.CostAlert(store, slack, lambda: settings.investigate_cost_alert_percent, lambda: settings.investigate_daily_usd, lambda: features.on('slack-autosend'), base_url)
     clear_notes = ClearNotes(store, slack, settings.slack_clear_note_minutes, title_prefix=settings.jira_title_prefix)
     jira_links = JiraLinks(store, jira, settings.jira_links, notes, base_url, settings.jira_developer_field)
     backlinks = Backlinks(store, jira, base_url, mode=lambda: settings.jira_backlink, projects=live_projects,
@@ -1479,6 +1480,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         Job(CUSTOM_CHECKS, CUSTOM_CHECKS_PERIOD, CUSTOM_CHECKS_OFFSET, custom_checks.run_once, custom_checks.enabled),
         Job(tagreport.RUN, tagreport.PERIOD, tagreport.OFFSET, tag_report.run_once, lambda: tag_report.scheduled),
         Job(warndigest.RUN, warndigest.PERIOD, warndigest.OFFSET, warn_digest.run_once, lambda: warn_digest.scheduled),
+        Job(costalert.RUN, costalert.PERIOD, costalert.OFFSET, cost_alert.run_once, lambda: cost_alert.scheduled),
         Job(followup.RUN, followup.PERIOD, followup.OFFSET, follow_ups.run_once, lambda: follow_ups.enabled),
         Job('notice-mail', noticemail.PERIOD, noticemail.OFFSET, notice_mail.run_once, notice_mail.ready),
         Job(semantic_indexer.NAME, semantic_indexer.PERIOD, semantic_indexer.OFFSET, embed_indexer.run_once, embed_indexer.active, background=True),
@@ -1930,6 +1932,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     app.state.auto_send = auto
     app.state.tag_report = tag_report
     app.state.warn_digest = warn_digest
+    app.state.cost_alert = cost_alert
     app.state.follow_ups = follow_ups
     app.state.slack_people = slack_people
     app.state.auto_assign = auto_assign
@@ -2892,10 +2895,10 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
 
     @app.get('/api/investigations')
     def get_investigations(request: Request, key: str | None = None, limit: Annotated[int, Query(ge=1, le=200)] = 50, chats: bool = True, held: bool = False,
-                           authorization: Annotated[str | None, Header()] = None) -> list[dict]:
-        if held and not reads_access(request, authorization):
+                           guard: Annotated[Literal['objected'] | None, Query()] = None, authorization: Annotated[str | None, Header()] = None) -> list[dict]:
+        if (held or guard) and not reads_access(request, authorization):
             raise HTTPException(status.HTTP_403_FORBIDDEN, 'Admins only')
-        return unshot(store.list_investigations(key, limit, page=True, chats=chats, held=held), reads_access(request, authorization))
+        return unshot(store.list_investigations(key, limit, page=True, chats=chats or guard is not None, held=held, objected=guard == 'objected'), reads_access(request, authorization))
 
     @app.get('/api/card-history')
     def get_card_history(request: Request, key: Annotated[str, Query(min_length=1, max_length=400)], limit: Annotated[int, Query(ge=1, le=CARD_HISTORY_MAX)] = 100,

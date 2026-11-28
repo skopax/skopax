@@ -365,7 +365,7 @@ function podUsageLine() {
 }
 function guardObjected(r) {
   var g = guardOf(r), v = g ? guardVerdict(g) : '';
-  return !!r && (r.outcome === 'held' || (!!g && (g.noted === true || (!!v && !/passed$/.test(v)))));
+  return !!r && (r.outcome === 'held' || r.outcome === 'releasing' || (!!g && (g.noted === true || (!!v && !/passed$/.test(v)))));
 }
 function podShownRows() {
   var rows = POD_GUARD_ONLY && guardAdmin() ? INV_ROWS.filter(guardObjected) : INV_ROWS;
@@ -498,7 +498,7 @@ function pluginTilesChanged(list) {
 function loadInvestigations() {
   var chats = POD_GUARD_ONLY && guardAdmin();
   Promise.all([
-    fetch('/api/investigations?limit=100&chats=' + (chats ? 'true' : 'false'), {credentials: 'same-origin'}).then(function (r) { return r.ok ? r.json() : []; }),
+    fetch(chats ? '/api/investigations?limit=100&guard=objected' : '/api/investigations?limit=100&chats=false', {credentials: 'same-origin'}).then(function (r) { return r.ok ? r.json() : (chats ? null : []); }, function (e) { if (chats) return null; throw e; }),
     fetch('/api/server', {credentials: 'same-origin'}).then(function (r) { return r.ok ? r.json() : {}; }),
     fetch('/api/investigator/usage?days=7', {credentials: 'same-origin'}).then(function (r) { return r.ok ? r.json() : null; }, function () { return null; }),
     fetch('/api/card-runs', {credentials: 'same-origin'}).then(function (r) { return r.ok ? r.json() : null; }, function () { return null; }),
@@ -506,7 +506,7 @@ function loadInvestigations() {
   ]).then(function (got) {
     if (chats !== (POD_GUARD_ONLY && guardAdmin())) return;
     var rows = Array.isArray(got[0]) ? got[0] : [];
-    rows = heldMerge(rows, got[4]);
+    if (!chats || Array.isArray(got[0])) rows = heldMerge(rows, got[4]);
     var info = got[1] && !Array.isArray(got[1]) ? got[1].investigate || null : null;
     var usage = got[2] && !Array.isArray(got[2]) && typeof got[2].runs === 'number' ? got[2] : null;
     var cards = got[3] && typeof got[3] === 'object' && !Array.isArray(got[3]) ? got[3] : null;

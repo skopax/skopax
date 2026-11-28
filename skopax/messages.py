@@ -13,7 +13,7 @@ log = logging.getLogger('skopax.messages')
 
 ENGLISH = 'en'
 LANG_TAG = re.compile(r'[a-z]{2,3}(-[A-Za-z0-9]{2,8})?')
-OUTBOUND = frozenset({'proposals', 'slack', 'slackevents', 'slackhealth', 'reminder', 'clear', 'autosend', 'notes', 'tickets', 'postdeploy', 'review', 'push', 'gate', 'assign', 'routes', 'pagescan', 'tagreport', 'warndigest', 'mail', 'embed', 'search'})
+OUTBOUND = frozenset({'proposals', 'slack', 'slackevents', 'slackhealth', 'reminder', 'clear', 'autosend', 'notes', 'tickets', 'postdeploy', 'review', 'push', 'gate', 'assign', 'routes', 'pagescan', 'tagreport', 'warndigest', 'costalert', 'mail', 'embed', 'search'})
 OUTBOUND_KEYS = frozenset({'engine.window.hour', 'engine.window.hours', 'engine.window.day', 'engine.window.days'})
 TEXT_MAX = 4000
 SHOWN_MAX = 80
@@ -248,6 +248,9 @@ MESSAGES: dict[str, str] = {
     'warndigest.service': '*{svc}* ({n})',
     'warndigest.card': '\u2022 <{link}|{name}> \u00b7 {age}',
     'warndigest.more': '<{link}|+{n} more on the board>',
+    'costalert.spend': "Today's AI spend is ${spent} of the ${limit} daily limit ({share} %).",
+    'costalert.stop': 'At the limit the investigator stops, and with the guard on questions are refused and answers are held.',
+    'costalert.link': '<{link}|Open Costs>',
     'tags.scope_missing': 'Slack app is missing users:read.email; responsibles are named without a ping',
     'tags.no_tag': 'No tag named {tag}',
     'tags.bad_email': '{email} is not a valid e-mail address',

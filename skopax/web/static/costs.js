@@ -6,6 +6,8 @@ var COSTS_SEQ = 0;
 var COSTS_OP = null;
 var COSTS_LOCKED = false;
 var COSTS_FILTER = null;
+var COSTS_WANT = null;
+var COSTS_LINK = false;
 var COSTS_RUN_CAP = 100;
 var COSTS_DAYS = (function () { var d = parseInt(load('skopax-costs-days'), 10); return COST_RANGES.indexOf(d) >= 0 ? d : 7; })();
 var COST_SHOWN_BY = {'Claude (self-review)': 'AI (self-review)', 'Claude': 'the investigator'};
@@ -35,10 +37,11 @@ function costTick(t, hour) {
   var p = t.split('-');
   return Number(p[2]) + ' ' + MONTHS[Number(p[1]) - 1];
 }
-function costScale(max) {
+function costScale(max, whole) {
   if (!(max > 0)) return [0, 1];
   var raw = max / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
   var step = [1, 2, 2.5, 5, 10].map(function (m) { return m * mag; }).filter(function (s) { return s >= raw; })[0];
+  if (whole) step = Math.max(1, Math.ceil(step));
   var ticks = [];
   for (var v = 0; v < max + step / 2 && ticks.length < 6; v += step) ticks.push(Math.round(v * 1e6) / 1e6);
   if (ticks[ticks.length - 1] < max) ticks.push(Math.round((ticks[ticks.length - 1] + step) * 1e6) / 1e6);
@@ -57,17 +60,19 @@ function costXAxis(keys, hour) {
   var every = costEvery(keys.length);
   return '<div class="cx" aria-hidden="true">' + keys.map(function (k, i) { return '<span>' + (i % every ? '' : esc(costTick(k, hour))) + '</span>'; }).join('') + '</div>';
 }
-function costBars(rows, list, value, hour, label) {
+function costCount(v) { var n = Math.floor(Number(v)); return n > 0 ? String(n) : '0'; }
+function costBars(rows, list, value, hour, label, opts) {
+  var o = opts || {}, fmt = o.fmt || costUsd, pre = o.prefix || 's';
   var totals = rows.map(function (r) { return list.reduce(function (a, s) { return a + (value(r, s.id) || 0); }, 0); });
-  var ticks = costScale(Math.max.apply(null, totals.concat([0]))), top = ticks[ticks.length - 1];
+  var ticks = costScale(Math.max.apply(null, totals.concat([0])), !!o.whole), top = ticks[ticks.length - 1];
   var cols = rows.map(function (r, i) {
     var parts = list.filter(function (s) { return value(r, s.id) > 0; });
-    var tip = costTick(r.t, hour) + ' · ' + costUsd(totals[i]) + (parts.length ? ' · ' + parts.map(function (s) { return s.label + ' ' + costUsd(value(r, s.id)); }).join(' · ') : '');
+    var tip = costTick(r.t, hour) + ' · ' + fmt(totals[i]) + (parts.length ? ' · ' + parts.map(function (s) { return s.label + ' ' + fmt(value(r, s.id)); }).join(' · ') : '');
     return '<div class="ccol" data-t="' + esc(r.t) + '" title="' + esc(tip) + '">' + parts.map(function (s) {
-      return '<b class="s-' + s.id + '" style="height:' + (value(r, s.id) / top * 100).toFixed(2) + '%"></b>';
+      return '<b class="' + pre + '-' + s.id + '" style="height:' + (value(r, s.id) / top * 100).toFixed(2) + '%"></b>';
     }).join('') + '</div>';
   }).join('');
-  return '<div class="cchart" role="img" aria-label="' + esc(label) + '">' + '<div class="cplot">' + costAxis(ticks, costUsd) + '<div class="ccols">' + cols + '</div></div>' + costXAxis(rows.map(function (r) { return r.t; }), hour) + '</div>';
+  return '<div class="cchart" role="img" aria-label="' + esc(label) + '">' + '<div class="cplot">' + costAxis(ticks, fmt) + '<div class="ccols">' + cols + '</div></div>' + costXAxis(rows.map(function (r) { return r.t; }), hour) + '</div>';
 }
 function costLine(rows, list, hour, label) {
   var n = rows.length, x = function (i) { return (i + 0.5) / n * 100; };
@@ -112,6 +117,19 @@ function costAdvisor(s) {
     '<td class="num">–</td><td class="num">–</td><td class="cmodels">' + esc(models.map(costModel).join(' · ') || '–') + '</td></tr>';
 }
 var COST_GUARD_CATEGORIES = [{id: 'injection', label: 'injection'}, {id: 'harmful', label: 'harmful'}, {id: 'leak', label: 'leak'}, {id: 'contradicted', label: 'contradicted'}, {id: 'other', label: 'other'}];
+function costGuardList() { return COST_GUARD_CATEGORIES.map(function (k) { return {id: k.id, label: tx(k.label)}; }); }
+function costGuardCount(r, id) { var n = Math.floor(Number(r && r[id])); return n > 0 ? n : 0; }
+function costGuardSeen(d) {
+  return !!d && Array.isArray(d.guardPerBucket) && d.guardPerBucket.some(function (r) { return COST_GUARD_CATEGORIES.some(function (k) { return costGuardCount(r, k.id) > 0; }); });
+}
+function costGuardChart(d, hour, span) {
+  if (!costGuardSeen(d)) return '';
+  var list = costGuardList(), rows = d.guardPerBucket;
+  var sum = rows.reduce(function (a, r) { return a + list.reduce(function (b, k) { return b + costGuardCount(r, k.id); }, 0); }, 0);
+  var opts = {fmt: costCount, prefix: 'g', whole: true};
+  return '<section id="costs-guard"><h3 class="sub-h">' + esc(tx(hour ? 'Guard objections per hour, today' : 'Guard objections per day')) + '</h3>' + costLegend(list, 'g') +
+    costBars(rows, list, costGuardCount, hour, 'Guard objections ' + span + ', ' + sum, opts) + costTable(rows, list, costGuardCount, costCount, hour) + '</section>';
+}
 function costObjRuns(d) { return d && Array.isArray(d.objectionRuns) ? d.objectionRuns : null; }
 function costFilterIs(kind, value) { return !!COSTS_FILTER && COSTS_FILTER.kind === kind && COSTS_FILTER.value === value; }
 function costFilterBtn(kind, value, text, title) {
@@ -123,6 +141,10 @@ var COST_FILTERS = {
     label: function (v) { return tx(costLabel(COST_GUARD_CATEGORIES, v)); },
     runs: function (d, v) { return (costObjRuns(d) || []).filter(function (r) { return r && r.objections && Number(r.objections[v]) > 0; }); },
     valid: function (d, v) { var g = (d.sources || []).filter(function (s) { return s.source === 'guard'; })[0]; return !!(costObjRuns(d) && g && g.categories && Number(g.categories[v]) > 0); }},
+  card: {one: 'run on this card', many: 'runs on this card', empty: 'No runs in this range.',
+    label: function (v) { return costCardName(v); },
+    runs: function (d, v) { return (d.runs || []).filter(function (r) { return r && Array.isArray(r.keys) && r.keys.indexOf(v) >= 0; }); },
+    valid: function (d, v) { return costHasCard(d, v); }},
   source: {one: 'run from this source', many: 'runs from this source', empty: 'No runs in this range.',
     label: function (v) { return costLabel(COST_SOURCES, v); },
     runs: function (d, v) { return (d.runs || []).filter(function (r) { return r && r.source === v; }); },
@@ -132,6 +154,7 @@ var COST_FILTERS = {
     runs: function (d, v) { return (d.runs || []).filter(function (r) { return r && r.by === v; }); },
     valid: function (d, v) { return costHasRuns(d, 'by', v); }}
 };
+function costHasCard(d, key) { return (d.runs || []).some(function (r) { return r && Array.isArray(r.keys) && r.keys.indexOf(key) >= 0; }); }
 function costFiltered(d) { var f = COSTS_FILTER && COST_FILTERS[COSTS_FILTER.kind]; return f ? f.runs(d, COSTS_FILTER.value) : null; }
 function costShownRuns(d) { return costFiltered(d) || d.runs || []; }
 function costGuard(s, d) {
@@ -170,7 +193,7 @@ function costWhat(r) {
   return keys.map(costCardLink).join(', ');
 }
 function costTop(d) {
-  var cards = d.topCards.length ? d.topCards.map(function (c) { return '<tr><td class="ckey">' + costCardLink(c.key) + '</td><td class="num">' + esc(c.runs) + '</td><td class="num">' + esc(costUsd(c.usd)) + '</td></tr>'; }).join('') : '<tr class="empty"><td colspan="3">No card spend in this range.</td></tr>';
+  var cards = d.topCards.length ? d.topCards.map(function (c) { return '<tr><td class="ckey">' + costCardLink(c.key) + '</td><td class="num">' + (c.runs > 0 && costHasCard(d, c.key) ? costFilterBtn('card', c.key, esc(c.runs), 'Show the runs on this card') : esc(c.runs)) + '</td><td class="num">' + esc(costUsd(c.usd)) + '</td></tr>'; }).join('') : '<tr class="empty"><td colspan="3">No card spend in this range.</td></tr>';
   var people = d.topAskers.length ? d.topAskers.map(function (p) { return '<tr><td>' + (costHasRuns(d, 'by', p.by) ? costFilterBtn('by', p.by, esc(costBy(p.by)), 'Show the runs by this person') : esc(costBy(p.by))) + '</td><td class="num">' + esc(p.runs) + '</td><td class="num">' + esc(p.calls) + '</td><td class="num">' + esc(costUsd(p.usd)) + '</td></tr>'; }).join('') : '<tr class="empty"><td colspan="4">Nobody asked in this range.</td></tr>';
   return '<div class="cpair"><section id="costs-cards"><h3 class="sub-h">Top cards</h3><div class="box"><table><thead><tr><th>Card</th><th class="num">Runs</th><th class="num">Spend</th></tr></thead><tbody>' + cards + '</tbody></table></div></section>' +
     '<section id="costs-people"><h3 class="sub-h">Top askers</h3><div class="box"><table><thead><tr><th>Who</th><th class="num">Runs</th><th class="num">Calls</th><th class="num">Spend</th></tr></thead><tbody>' + people + '</tbody></table></div></section></div>';
@@ -253,13 +276,15 @@ function renderCosts(d) {
   var writeTotal = d.cache.reduce(function (a, r) { return a + COST_RUN_SOURCES.reduce(function (b, x) { return b + (r.writeUsd[x.id] || 0); }, 0); }, 0);
   box.innerHTML = costStrip(d) +
     '<section id="costs-spend"><h3 class="sub-h">' + (hour ? 'Spend per hour, today' : 'Spend per day') + '</h3>' + costLegend(COST_SOURCES, 's') + costBars(d.perBucket, COST_SOURCES, spend, hour, 'Spend ' + span + ' by source, ' + costUsd(d.total.usd)) + costTable(d.perBucket, COST_SOURCES, spend, costUsd, hour) + '</section>' +
-    '<section id="costs-sources"><h3 class="sub-h">By source</h3>' + costSources(d) + '</section>' +
+    '<section id="costs-sources"><h3 class="sub-h">By source</h3>' + costSources(d) + '</section>' + costGuardChart(d, hour, span) +
     '<div class="cpair"><section id="costs-hit"><h3 class="sub-h">Cache hit share</h3>' + costLegend(COST_RUN_SOURCES, 's') + costLine(d.cache, COST_RUN_SOURCES, hour, 'Cache hit share ' + span + ' by source') + costTable(d.cache, COST_RUN_SOURCES, function (r, id) { return r.hit[id]; }, costPct, hour) + '</section>' +
     '<section id="costs-writes"><h3 class="sub-h">Cache-write spend</h3>' + costLegend(COST_RUN_SOURCES, 's') + costBars(d.cache, COST_RUN_SOURCES, writes, hour, 'Cache-write spend ' + span + ' by source, ' + costUsd(writeTotal)) + costTable(d.cache, COST_RUN_SOURCES, writes, costUsd, hour) + '</section></div>' +
     '<p class="panel-note">The gate and small talk are not cached, so they are left out of the two cache charts.</p>' +
     costTop(d) + costRuns(d);
   var count = document.getElementById('count-costs');
   if (count) count.textContent = costUsd(d.today.spent);
+  if (COSTS_FILTER) COSTS_LINK = true;
+  if (curTab === 'costs') markTab();
   costObjWire(box, d);
 }
 function costFilterFind(box, f) {
@@ -270,6 +295,7 @@ function costObjWire(box, d) {
     b.addEventListener('click', function () {
       var pick = {kind: b.dataset.filter, value: b.dataset.value};
       COSTS_FILTER = costFilterIs(pick.kind, pick.value) ? null : pick;
+      COSTS_WANT = null;
       var y = window.scrollY;
       renderCosts(d);
       window.scrollTo(0, y);
@@ -282,6 +308,7 @@ function costObjWire(box, d) {
   if (all) all.addEventListener('click', function () {
     var was = COSTS_FILTER;
     COSTS_FILTER = null;
+    COSTS_WANT = null;
     renderCosts(d);
     var back = costFilterFind(box, was);
     if (back) back.focus();
@@ -292,11 +319,13 @@ function costObjWire(box, d) {
 function costLocked(code) {
   var box = document.getElementById('costs');
   COSTS_LOCKED = true;
+  COSTS_WANT = null;
   box.innerHTML = '<p class="panel-note costs-locked">' + (code === 401 ? 'Log in to see costs.' : 'Costs are not open to this account.') + '</p>';
   document.getElementById('count-costs').textContent = '–';
 }
 function costFailed(box) {
   COSTS = null;
+  COSTS_WANT = null;
   box.innerHTML = '<p class="muted">Costs are not available right now.</p>';
 }
 function costsCount() {
@@ -343,6 +372,7 @@ function loadCosts() {
     if (d && d.locked) { COSTS = null; costLocked(d.locked); return; }
     if (!d || !Array.isArray(d.perBucket)) { costFailed(box); return; }
     COSTS = d;
+    if (COSTS_WANT) { COSTS_FILTER = COSTS_WANT; COSTS_WANT = null; }
     renderCosts(d);
   }, function () {
     if (seq !== COSTS_SEQ) return;
@@ -354,13 +384,39 @@ document.querySelectorAll('#costs-range button').forEach(function (b) {
   b.addEventListener('click', function () {
     COSTS_DAYS = Number(b.dataset.days);
     save('skopax-costs-days', String(COSTS_DAYS));
+    COSTS_LINK = true;
+    COSTS_WANT = null;
+    markTab();
     loadCosts();
   });
 });
 document.addEventListener('skopax:admin', function (e) {
-  if ((e.detail && e.detail.on) || !COSTS || !costObjRuns(COSTS)) return;
+  if ((e.detail && e.detail.on) || !COSTS) return;
+  var guard = (COSTS.sources || []).filter(function (x) { return x && x.source === 'guard'; })[0];
+  var had = !!costObjRuns(COSTS) || COSTS.guardPerBucket !== undefined || !!(guard && guard.categories !== undefined);
   delete COSTS.objectionRuns;
-  if (!COSTS_LOCKED && document.getElementById('costs-runs')) renderCosts(COSTS);
+  delete COSTS.guardPerBucket;
+  if (guard) delete guard.categories;
+  if (had && !COSTS_LOCKED && document.getElementById('costs-runs')) renderCosts(COSTS);
 });
+function costsDecode(raw) {
+  try { return decodeURIComponent(raw); } catch (e) { return null; }
+}
+function costsLink(raw) {
+  var parts = String(raw).split('/');
+  COSTS_WANT = null;
+  if (parts.length < 2) return;
+  COSTS_LINK = true;
+  COSTS_FILTER = null;
+  var m = /^(\d{1,2})d$/.exec(parts[1]), days = m ? Number(m[1]) : 0;
+  if (COST_RANGES.indexOf(days) >= 0) COSTS_DAYS = days;
+  var value = parts.length === 4 ? costsDecode(parts[3]) : null;
+  if (value && Object.prototype.hasOwnProperty.call(COST_FILTERS, parts[2])) COSTS_WANT = {kind: parts[2], value: value};
+}
+function costsPath() {
+  if (!COSTS_LINK) return 'costs';
+  var f = COSTS_FILTER || COSTS_WANT;
+  return 'costs/' + COSTS_DAYS + 'd' + (f ? '/' + f.kind + '/' + encodeURIComponent(f.value) : '');
+}
 markCostsTab(false);
 markCostRange();

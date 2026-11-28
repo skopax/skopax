@@ -320,6 +320,8 @@ STATIC = (
       choice_labels={'fix': 'Fix automatically', 'review': 'Send to an admin'}),
     T('core.org-about', 'org_about', INV, 'About your company', 'A few sentences about the company and what {product} watches: products, main services, who uses them. Given to the investigator and the topic gate', 'text'),
     T('investigate.daily-usd', 'investigate_daily_usd', INV, 'Daily limit ($)', 'Daily spend cap shared by the investigator and the self-review; 0 stops them all', 'float', 0, 500),
+    T('investigate.cost-alert-percent', 'investigate_cost_alert_percent', INV, 'Cost alert (% of the daily limit)',
+      "Posts one Slack message a day when today's spend reaches this share of the daily limit; 0 turns it off", 'int', 0, 100),
     T('investigate.max-cards', 'investigate_max_cards', INV, 'Cards per run', 'How many open cards one investigator run takes at most', 'int', 1, 20),
     T('investigate.refire-hours', 'investigate_refire_hours', INV, 'Hours before a reopened card is investigated again',
       'A warning card that clears and comes back keeps its earlier finding for this long instead of being investigated again. Critical cards and cards that got worse are always investigated', 'float', 1, 720),
