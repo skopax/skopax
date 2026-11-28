@@ -2,6 +2,31 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.7.5 (2026-11-28)
+
+### Added
+
+- Guard samples, off by default, so the guard can be measured on your own answers. Set Keep guard samples (days) in Admin > Investigator (`guard.keep-samples-days`, or `GUARD_KEEP_SAMPLES_DAYS`) to 1 to 30: each guard check of a run that is not a private chat then keeps what the guard model received (the question, and for answers the answer, the tool data digest and the context) with its verdict, for that many days. Only admins can read them, with `GET /api/admin/guard-samples`, and remove them all with `DELETE /api/admin/guard-samples`; reads and deletions are recorded with the count only. Private chats, including chats over MCP and in Slack direct messages, are never kept. An answer the guard held or masked is kept as the guard saw it, so keep the period short and delete the samples when you are done.
+- The cost alert also mails the admins once a day when a mail server is configured, whether or not Slack is used. It goes to active admins with a valid address and carries the spend, the limit, the share and a link to Costs.
+- History: with the Guard objected filter on, a Load older button pages back beyond the newest 100 runs the guard objected to.
+
+### Changed
+
+- Costs: the heading of a filtered run list is one translated sentence, so each language words it its own way.
+- Costs: the By source table keeps each row on one line. The Models cell shows the two most used models and the number of others, with the full list on hover, and the objection tag in a filtered run list sits beside the source name.
+- Costs: a source that is never cached, such as the gate or the guard, shows a dash for Cache hit instead of 0 %.
+- The cost alert setting's help now says it sends a Slack message and a mail to the admins.
+
+### Fixed
+
+- Costs: investigator runs showed the stored name `pod` in the Who column, the filter heading and the CSV. They show the investigator's name.
+- History: when the Guard objected list could not be loaded, the page said no recent run had a guard objection. It now says the list could not be loaded.
+- The Slack cost alert left a broken link when the base URL held a character that Slack treats as part of the link syntax. The link line is left out in that case.
+
+### Upgrading
+
+- Nothing to set and no migration; old and new pods can run side by side during a rolling update. Guard samples stay off until `guard.keep-samples-days` is set above 0. If the cost alert is on (`investigate.cost-alert-percent` above 0) and a mail server is configured, the admins now also get the alert by mail.
+
 ## 0.7.4 (2026-11-28)
 
 ### Added
