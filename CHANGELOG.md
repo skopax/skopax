@@ -2,6 +2,28 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.7.4 (2026-11-28)
+
+### Added
+
+- Costs: for admins, a Guard objections per day chart (per hour on the 1-day range), stacked by category, with the same Table fold as the other charts. It shows whether a change to the guard model or its settings made objections go up or down.
+- Costs: the run count of a card in Top cards filters the Runs table to the runs on that card, like sources, people and objections. Download CSV follows it.
+- Costs: the range and the active filter live in the address, for example `#t=costs/7d/source/slack`, so a reload or a pasted link opens the same view. A filter that does not fit the loaded data, such as an objection filter for someone who is not an admin, is dropped. A plain `#t=costs` link works as before.
+- A Slack cost alert, off by default. Set `investigate.cost-alert-percent` in Admin > Investigator > Spend and limits (or `INVESTIGATE_COST_ALERT_PERCENT`) to a share from 1 to 100: when today's AI spend reaches that share of the daily limit, one message a day goes to the Slack channel with the amounts and a link to Costs. It posts only while Slack auto-send is on, and at most once a day however many pods run.
+
+### Changed
+
+- Costs: the guard objection counts per category are shown to admins only, like guard categories everywhere else. Before, every logged-in user saw the counts on the Guard line.
+- History: the Guard objected filter is answered by the server, so it lists the newest 100 runs the guard objected to however far back they are, not only those among the newest 100 runs. It stays admin-only and private chats stay masked.
+
+### Fixed
+
+- Costs: Show all runs and Download CSV sat one pixel apart in the Runs heading.
+
+### Upgrading
+
+- Nothing to set and no migration; old and new pods can run side by side during a rolling update. The cost alert stays off until `investigate.cost-alert-percent` is set above 0.
+
 ## 0.7.3 (2026-11-28)
 
 ### Added
