@@ -2,19 +2,22 @@ import datetime as dt
 import json
 import logging
 import string
+import time
 from pathlib import Path
 
 import pytest
 
 from tests.conftest import AUTH
 from tests.test_page_scan_seams import running
+from tests.test_part_mail import WEEKLY, Box, outbox
 from tests.fake_slack import fake_slack
-from skopax import clock, costalert, messages
+from skopax import clock, costalert, mail, messages, partmail
 from skopax.config import load_settings
 from skopax.slack import SlackDown, SlackError
 from skopax.store import Store
 
 BASE = 'https://skopax.example.com'
+ALICE, BOB = 'alice@example.com', 'bob@example.com'
 MON_1000 = dt.datetime(2026, 11, 23, 10, 0, tzinfo=dt.timezone.utc).timestamp()
 MON_2300 = dt.datetime(2026, 11, 23, 23, 0, tzinfo=dt.timezone.utc).timestamp()
 TUE_0100 = dt.datetime(2026, 11, 24, 1, 0, tzinfo=dt.timezone.utc).timestamp()
@@ -25,10 +28,12 @@ class Closed:
 
 
 class Alert:
-    def __init__(self, store: Store, percent=80, limit=10.0, slack=None, base_url=BASE, autosend=True):
+    def __init__(self, store: Store, percent=80, limit=10.0, slack=None, base_url=BASE, autosend=True, box=None, admins=(ALICE, BOB), mail_on=True):
         self.slack, self.post, self.api = slack or fake_slack()
-        self.percent, self.limit, self.autosend = percent, limit, autosend
-        self.alert = costalert.CostAlert(store, self.slack, lambda: self.percent, lambda: self.limit, lambda: self.autosend, base_url)
+        self.percent, self.limit, self.autosend, self.box, self.mail_on = percent, limit, autosend, box, mail_on
+        self.people = list(admins)
+        held = partmail.PartMail(lambda: self.box, lambda: self.mail_on, dict) if box is not None else None
+        self.alert = costalert.CostAlert(store, self.slack, lambda: self.percent, lambda: self.limit, lambda: self.autosend, base_url, mail=held, admins=lambda: self.people)
 
 
 def spend(store: Store, usd: float, now: float = MON_1000) -> None:
@@ -77,7 +82,7 @@ def test_the_tunable_sits_after_the_daily_limit_and_rejects_values_outside_zero_
     # then
     assert (item['label'], item['kind'], item['default'], item['low'], item['high'], item['group'], item['card'], item['unit']) == (
         'Cost alert (% of the daily limit)', 'int', '0', 0, 100, 'Investigator', 'Spend and limits', '%')
-    assert item['help'] == "Posts one Slack message a day when today's spend reaches this share of the daily limit; 0 turns it off"
+    assert item['help'] == "Sends one Slack message and one mail to the admins a day when today's spend reaches this share of the daily limit; 0 turns it off"
     assert keys.index('investigate.cost-alert-percent') == keys.index('investigate.daily-usd') + 1
     assert (too_high.status_code, negative.status_code, fraction.status_code, fine.status_code) == (422, 422, 422, 200)
 
@@ -239,6 +244,34 @@ def test_the_message_says_the_amounts_the_stop_and_links_to_costs(store: Store):
     assert a.post.posted[-1]['channel'] == '#ops'
 
 
+@pytest.mark.parametrize('base', ['https://a.example.com/x|y', 'https://a.example.com/<x', 'https://a.example.com/x>', 'https://a.example.com/a b', 'https://a.example.com/a\tb',
+                                  'https://a.example.com/a\nb', 'https://a.example.com/a\x07b', 'https://a.example.com/a\u00a0b', 'https://a.example.com/a\u2028b'])
+def test_a_base_url_that_would_break_the_slack_link_leaves_the_link_out(store: Store, base: str):
+    # given
+    spend(store, 9)
+    a = Alert(store, base_url=base)
+
+    # when
+    a.alert.run_once(MON_1000)
+
+    # then
+    assert text_of(a).count('\n') == 1 and '<' not in text_of(a) and '|' not in text_of(a)
+
+
+@pytest.mark.parametrize('base, link', [('https://skopax.example.com/', '<https://skopax.example.com/#t=costs|Open Costs>'), ('http://skopax.local:8080', '<http://skopax.local:8080/#t=costs|Open Costs>'),
+                                        ('https://x.example.com/?a=1&b=2', '<https://x.example.com/?a=1&amp;b=2/#t=costs|Open Costs>')])
+def test_a_normal_base_url_keeps_the_link(store: Store, base: str, link: str):
+    # given
+    spend(store, 9)
+    a = Alert(store, base_url=base)
+
+    # when
+    a.alert.run_once(MON_1000)
+
+    # then
+    assert text_of(a).split('\n')[-1] == link
+
+
 def test_the_share_is_a_whole_number_rounded_down(store: Store):
     # given
     spend(store, 8.99)
@@ -391,3 +424,248 @@ def test_the_job_is_registered_and_follows_the_setting(store: Store, tmp_path):
 
     # then
     assert costalert.RUN not in off and saved.status_code == 200 and costalert.RUN in on and live == 80
+
+
+def mails(a: Alert) -> list[dict]:
+    return a.box.sent
+
+
+def keys(store: Store) -> tuple[bool, bool]:
+    day = clock.day(MON_1000)
+    return store.has_run(f'{costalert.RUN}:{day}'), store.has_run(f'{costalert.MAIL_RUN}:{day}')
+
+
+def test_mail_only_fires_once_to_the_admins_and_claims_only_the_mail_key(store: Store):
+    # given
+    spend(store, 8.5)
+    a = Alert(store, slack=(Closed(), None, None), box=Box())
+
+    # when
+    a.alert.run_once(MON_1000)
+    again = a.alert.run_once(MON_1000 + 300)
+
+    # then
+    assert a.alert.enabled is False and a.alert.mailing is True and a.alert.scheduled is True and again is None
+    assert [m['to'] for m in mails(a)] == [[ALICE], [BOB]] and keys(store) == (False, True)
+    assert all(m['subject'] == '[Skopax] AI spend reached 85 % of the daily limit' and m['kind'] == partmail.MAIL_KIND for m in mails(a))
+
+
+def test_slack_only_is_unchanged_when_mail_is_not_set_up(store: Store):
+    # given
+    spend(store, 9)
+    a = Alert(store, box=Box(ready=False))
+
+    # when
+    a.alert.run_once(MON_1000)
+
+    # then
+    assert len(a.post.posted) == 1 and mails(a) == [] and a.box.tried == [] and keys(store) == (True, False)
+
+
+def test_both_paths_fire_once_each_with_their_own_claim(store: Store):
+    # given
+    spend(store, 9)
+    a = Alert(store, box=Box())
+
+    # when
+    a.alert.run_once(MON_1000)
+    a.alert.run_once(MON_1000 + 300)
+
+    # then
+    assert len(a.post.posted) == 1 and len(mails(a)) == 2 and keys(store) == (True, True)
+
+
+def test_a_slack_post_that_never_left_is_retried_without_mailing_again(store: Store):
+    # given
+    spend(store, 9)
+    failure = SlackDown('Slack is down')
+    failure.__cause__ = ConnectionRefusedError(61, 'refused')
+    a = Alert(store, slack=fake_slack(post_fail=failure), box=Box())
+
+    # when
+    a.alert.run_once(MON_1000)
+    a.post.fail = False
+    a.alert.run_once(MON_1000 + 300)
+
+    # then
+    assert len(a.post.posted) == 1 and len(mails(a)) == 2 and keys(store) == (True, True)
+
+
+def test_a_mail_that_fails_does_not_block_slack_and_is_not_tried_again_today(store: Store, caplog):
+    # given
+    spend(store, 9)
+    a = Alert(store, box=Box(down=True))
+    caplog.set_level(logging.WARNING, 'skopax.partmail')
+
+    # when
+    a.alert.run_once(MON_1000)
+    a.alert.run_once(MON_1000 + 300)
+
+    # then
+    assert len(a.post.posted) == 1 and a.box.tried == [ALICE] and keys(store) == (True, True)
+    assert len(caplog.messages) == 1 and ALICE not in caplog.text and BOB not in caplog.text
+
+
+def test_one_refused_recipient_does_not_stop_the_others(store: Store):
+    # given
+    spend(store, 9)
+    a = Alert(store, box=Box(refuse=(ALICE,)))
+
+    # when
+    a.alert.run_once(MON_1000)
+
+    # then
+    assert a.box.tried == [ALICE, BOB] and [m['to'] for m in mails(a)] == [[BOB]]
+
+
+def test_a_mail_stage_that_raises_never_escapes_the_job_and_slack_still_posts(store: Store, caplog):
+    # given
+    spend(store, 9)
+    a = Alert(store, box=Box())
+    a.alert.admins = lambda: (_ for _ in ()).throw(RuntimeError('db down'))
+    caplog.set_level(logging.WARNING, 'skopax.costalert')
+
+    # when
+    out = a.alert.run_once(MON_1000)
+
+    # then
+    assert out is not None and len(a.post.posted) == 1 and mails(a) == [] and caplog.messages
+
+
+def test_the_recipients_are_the_active_admins_with_an_address_and_nobody_else():
+    # given
+    users = [{'email': 'Carl@Example.com', 'role': 'admin'}, {'email': ALICE, 'role': 'admin'}, {'email': 'alice@example.com', 'role': 'admin'}, {'email': 'op@example.com', 'role': 'operator'},
+             {'email': 'view@example.com', 'role': 'viewer'}, {'email': 'off@example.com', 'role': 'admin', 'disabled': True}, {'email': '', 'role': 'admin'}, {'role': 'admin'},
+             {'email': 'not an address', 'role': 'admin'}, None]
+
+    # when
+    found = costalert.admin_addresses(users)
+
+    # then
+    assert found == ['carl@example.com', ALICE]
+
+
+def test_the_mail_has_the_two_sentences_a_link_to_costs_and_no_names_or_cards(store: Store):
+    # given
+    spend(store, 8.5)
+    a = Alert(store, box=Box(), admins=(ALICE,))
+
+    # when
+    a.alert.run_once(MON_1000)
+
+    # then
+    [one] = mails(a)
+    assert "Today's AI spend is $8.50 of the $10.00 daily limit (85 %)." in one['text']
+    assert 'At the limit the investigator stops, and with the guard on questions are refused and answers are held.' in one['text']
+    assert f'{BASE}/#t=costs' in one['text'] and f'href="{BASE}/#t=costs"' in one['html']
+    assert 'responsible' not in one['text'] and 'card tags' not in one['text']
+    assert 'admin' in one['text']
+
+
+def test_the_mail_has_no_link_without_a_base_url(store: Store):
+    # given
+    spend(store, 9)
+    a = Alert(store, box=Box(), base_url='', admins=(ALICE,))
+
+    # when
+    a.alert.run_once(MON_1000)
+
+    # then
+    [one] = mails(a)
+    assert '#t=costs' not in one['text'] and '#t=costs' not in one['html']
+
+
+def test_the_mail_follows_the_language_of_the_install(store: Store):
+    # given
+    pack = json.loads(Path(costalert.__file__).parent.joinpath('locale', 'de', 'messages.json').read_text(encoding='utf-8'))
+    messages.set_catalogs([('de', {k: v for k, v in pack.items() if k.startswith(('costalert.', 'mail.costalert.', 'mail.footer'))})])
+    spend(store, 8.5)
+    a = Alert(store, box=Box(), admins=(ALICE,))
+
+    # when
+    with messages.speaking('de'):
+        a.alert.run_once(MON_1000)
+
+    # then
+    [one] = mails(a)
+    assert one['subject'] == '[Skopax] ' + pack['mail.costalert.subject'].format(share=85)
+    assert pack['costalert.spend'].format(spent='8.50', limit='10.00', share=85) in one['text'] and "Today's" not in one['text']
+
+
+def test_every_pack_words_the_mail_with_the_same_placeholders():
+    # given
+    keys_ = [k for k in messages.MESSAGES if k.startswith('mail.costalert.')]
+    names = {k: {f[1] for f in string.Formatter().parse(messages.MESSAGES[k]) if f[1]} for k in keys_}
+    packs = {lang: json.loads(Path(costalert.__file__).parent.joinpath('locale', lang, 'messages.json').read_text(encoding='utf-8')) for lang in ('de', 'es', 'fr', 'tr')}
+
+    # then
+    assert len(keys_) == 4
+    for lang, pack in packs.items():
+        for k in keys_:
+            assert {f[1] for f in string.Formatter().parse(pack[k]) if f[1]} == names[k], (lang, k)
+
+
+def test_nothing_is_claimed_or_sent_when_neither_path_is_enabled(store: Store):
+    # given
+    spend(store, 9)
+    a = Alert(store, autosend=False, box=Box(ready=False))
+
+    # when
+    out = a.alert.run_once(MON_1000)
+
+    # then
+    assert a.alert.scheduled is False and out is None and keys(store) == (False, False) and a.post.calls == [] and a.box.tried == []
+
+
+def test_mail_stays_off_while_the_share_or_the_limit_is_off_and_below_the_share(store: Store):
+    # given
+    a = Alert(store, box=Box(), percent=0)
+    spend(store, 7)
+
+    # when
+    off = a.alert.run_once(MON_1000)
+    a.percent = 80
+    below = a.alert.run_once(MON_1000)
+
+    # then
+    assert a.alert.mailing is True and off is None and below is None and a.box.tried == [] and keys(store) == (False, False)
+
+
+def test_the_job_is_scheduled_when_only_mail_is_on(store: Store, tmp_path, outbox):
+    # when
+    with running(store, tmp_path, plugins=(WEEKLY,), investigate_cost_alert_percent=80, investigate_daily_usd=10.0) as c:
+        names = {j.name for j in c.app.state.scheduler.jobs}
+        state = c.app.state.cost_alert
+
+    # then
+    assert costalert.RUN in names and state.enabled is False and state.mailing is True
+
+
+def test_the_admin_mail_goes_with_the_responsibles_mail_switch_off_and_a_ready_mail_server(store: Store, tmp_path, outbox):
+    # given
+    spend(store, 9, time.time())
+
+    # when
+    with running(store, tmp_path, plugins=(WEEKLY,), investigate_cost_alert_percent=80, investigate_daily_usd=10.0, tags_mail=False) as c:
+        alert = c.app.state.cost_alert
+        alert.admins = lambda: [ALICE]
+        alert.run_once()
+
+    # then
+    assert [m['to'] for m in outbox.sent] == [[ALICE]] and store.has_run(f'{costalert.MAIL_RUN}:{clock.day(time.time())}')
+
+
+def test_nothing_is_sent_or_claimed_with_the_switch_on_but_no_mail_server(store: Store, tmp_path, outbox):
+    # given
+    outbox.is_ready = False
+    spend(store, 9, time.time())
+
+    # when
+    with running(store, tmp_path, plugins=(WEEKLY,), investigate_cost_alert_percent=80, investigate_daily_usd=10.0, tags_mail=True) as c:
+        alert = c.app.state.cost_alert
+        alert.admins = lambda: [ALICE]
+        alert.run_once()
+        scheduled = alert.scheduled
+
+    # then
+    assert outbox.tried == [] and scheduled is False and not store.has_run(f'{costalert.MAIL_RUN}:{clock.day(time.time())}')

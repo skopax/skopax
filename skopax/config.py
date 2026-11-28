@@ -238,6 +238,7 @@ class Settings:
     guard_check_answers: bool = False
     guard_mode: str = 'enforce'
     guard_on_hold: str = 'fix'
+    guard_keep_samples_days: int = 0
     investigate_slack_model: str = 'claude-sonnet-5-5'
     chat_model: str = 'claude-sonnet-5-5'
     chat_effort: str = 'medium'
@@ -866,6 +867,7 @@ def load_settings(fetch: Callable[[], dict[str, str]] | None = None, env: Mappin
         guard_check_answers=get('guard.check-answers', 'GUARD_CHECK_ANSWERS', 'false').strip().lower() == 'true',
         guard_mode=choice('guard.mode', get('guard.mode', 'GUARD_MODE', 'enforce'), GUARD_MODES),
         guard_on_hold=choice('guard.on-hold', get('guard.on-hold', 'GUARD_ON_HOLD', 'fix'), GUARD_ON_HOLD),
+        guard_keep_samples_days=clamped('guard.keep-samples-days', get('guard.keep-samples-days', 'GUARD_KEEP_SAMPLES_DAYS', '0').strip(), 0, 30, 0),
         investigate_gate_effort=get('investigate.gate-effort', 'INVESTIGATE_GATE_EFFORT', 'low').strip() or 'low',
         investigate_slack_model=get('investigate.slack-model', 'INVESTIGATE_SLACK_MODEL', 'claude-sonnet-5-5').strip(),
         chat_model=get('chat.model', 'CHAT_MODEL', 'claude-sonnet-5-5').strip(),

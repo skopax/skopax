@@ -1,3 +1,4 @@
+import datetime as dt
 import json
 
 import pytest
@@ -160,3 +161,120 @@ def test_a_card_key_and_the_held_flag_narrow_the_objected_list(store: Store):
     assert keyed == ['releasing', 'held', 'on-card']
     assert held == ['releasing', 'held']
     assert everything == ['releasing', 'held', 'chat', 'other-card', 'on-card']
+
+
+def many(store: Store, count: int, per_second: int = 1, trigger: str = 'alert') -> None:
+    base = dt.datetime(2026, 11, 20, 8, 0, 0, tzinfo=dt.timezone.utc)
+    for n in range(count):
+        stamp = (base + dt.timedelta(seconds=n // per_second)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        store.investigations.insert_one(run(f'p{n:03d}', {'questions': 'pass', 'answers': 'hold'}, trigger=trigger) | {'startedAt': stamp})
+
+
+def walk(c: TestClient) -> list[list[str]]:
+    pages, got = [], c.get('/api/investigations', params={'limit': 100, 'guard': 'objected'}, headers=AUTH).json()
+    while got and len(pages) < 6:
+        pages.append([r['id'] for r in got])
+        if len(got) < 100:
+            break
+        last = got[-1]['startedAt']
+        got = c.get('/api/investigations', params={'limit': 100, 'guard': 'objected', 'before': last, 'seen': [r['id'] for r in got if r['startedAt'] == last]}, headers=AUTH).json()
+    return pages
+
+
+def test_before_pages_through_250_objected_runs_in_three_requests(store: Store):
+    # given
+    many(store, 250)
+
+    # when
+    with TestClient(create_app(settings(), store)) as c:
+        pages = walk(c)
+
+    # then
+    assert [len(p) for p in pages] == [100, 100, 50]
+    flat = [i for p in pages for i in p]
+    assert flat == sorted(flat, reverse=True)
+    assert len(set(flat)) == 250
+
+
+def test_runs_sharing_a_start_second_across_a_page_edge_are_neither_lost_nor_doubled(store: Store):
+    # given
+    many(store, 250, per_second=7)
+
+    # when
+    with TestClient(create_app(settings(), store)) as c:
+        pages = walk(c)
+        first = c.get('/api/investigations', params={'limit': 100, 'guard': 'objected'}, headers=AUTH).json()
+
+    # then
+    assert first[-1]['startedAt'] == first[-2]['startedAt']
+    assert len({store.investigations.find_one({'_id': i})['startedAt'] for i in (pages[0][-1], pages[1][0])}) == 1
+    flat = [i for p in pages for i in p]
+    assert len(flat) == 250 and len(set(flat)) == 250
+    assert [len(p) for p in pages] == [100, 100, 50]
+
+
+def test_before_alone_is_strict(store: Store):
+    # given
+    many(store, 6, per_second=2)
+
+    # when
+    with TestClient(create_app(settings(), store)) as c:
+        got = c.get('/api/investigations', params={'guard': 'objected', 'before': '2026-11-20T08:00:01Z'}, headers=AUTH).json()
+
+    # then
+    assert [r['id'] for r in got] == ['p001', 'p000']
+
+
+def test_chats_on_older_pages_stay_masked(store: Store):
+    # given
+    many(store, 130, trigger='chat')
+
+    # when
+    with TestClient(create_app(settings(), store)) as c:
+        got = c.get('/api/investigations', params={'limit': 100, 'guard': 'objected', 'before': '2026-11-20T08:02:00Z'}, headers=AUTH).json()
+
+    # then
+    assert len(got) == 100 and all(r['trigger'] == 'chat' for r in got)
+    assert [c for c in CANARIES if c in json.dumps(got, default=str)] == []
+
+
+@pytest.mark.parametrize('before', ['yesterday', '2026-11-20', '2026-11-20T08:00:00', '2026-11-20T08:00:00+00:00', '2026-11-20T08:00:00.5Z', '2026-13-40T08:00:00Z', '2026-11-20T25:00:00Z', '{"$gt": ""}', '\uff12026-11-20T08:00:00Z', ''])
+def test_a_bad_before_gets_422(store: Store, before: str):
+    # given
+    many(store, 3)
+
+    # when
+    with TestClient(create_app(settings(), store)) as c:
+        got = c.get('/api/investigations', params={'guard': 'objected', 'before': before}, headers=AUTH)
+
+    # then
+    assert got.status_code == 422
+
+
+def test_before_without_guard_gets_422_and_seen_without_before_gets_422(store: Store):
+    # given
+    many(store, 3)
+
+    # when
+    with TestClient(create_app(settings(), store)) as c:
+        plain = c.get('/api/investigations', params={'before': '2026-11-20T08:00:01Z'}, headers=AUTH)
+        orphan = c.get('/api/investigations', params={'guard': 'objected', 'seen': ['p001']}, headers=AUTH)
+        weird = c.get('/api/investigations', params={'guard': 'objected', 'before': '2026-11-20T08:00:01Z', 'seen': ['{"$ne": 1}']}, headers=AUTH)
+
+    # then
+    assert plain.status_code == 422 and orphan.status_code == 422 and weird.status_code == 422
+
+
+def test_an_operator_cannot_page_older_objections(store: Store):
+    # given
+    many(store, 3)
+    Users(store.db).create(OPERATOR, 'Olga Page', 'operator')
+    operator = login_cookie(store, OPERATOR, 'operator')
+
+    # when
+    with TestClient(create_app(sso_settings(), store)) as c:
+        c.cookies.set(SESSION_COOKIE, operator)
+        denied = c.get('/api/investigations', params={'guard': 'objected', 'before': '2026-11-20T08:00:01Z'})
+
+    # then
+    assert denied.status_code == 403

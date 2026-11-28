@@ -8,6 +8,9 @@ var POD_OPEN = {};
 var INV_OP = null;
 var POD_OUT = {done: 'k-good', running: 'k-info', stopped: 'k-muted', skipped: 'k-muted', abandoned: 'k-muted', capped: 'k-warn', failed: 'k-crit', refused: 'k-crit', held: 'k-warn', releasing: 'k-info', discarded: 'k-muted'};
 var POD_GUARD_ONLY = false;
+var POD_PAGE = 100;
+var POD_HELD_IDS = null, POD_END = false, POD_REREAD = {};
+var POD_OLDER = [], POD_FIRST = [], POD_MORE = false, POD_BUSY = false, POD_OLDER_ERR = false, POD_FAIL = false, POD_GEN = 0;
 var POD_SHOWN = 30;
 var GUARD_FULL = {}, GUARD_ASKED = {}, GUARD_SAID = {}, GUARD_KEPT = {}, GUARD_FOCUS = null, GUARD_HELD_SAY = 'Investigation held for review.';
 function guardAdmin() { return typeof ADMIN_OK !== 'undefined' && ADMIN_OK === true; }
@@ -41,7 +44,8 @@ function guardNeedsFull(r) {
 }
 function heldChats() {
   if (!guardAdmin()) return Promise.resolve([]);
-  return fetch('/api/investigations?held=true&limit=200', {credentials: 'same-origin'}).then(function (r) { return r.ok ? r.json() : []; }, function () { return []; }).then(function (rows) {
+  return fetch('/api/investigations?held=true&limit=200', {credentials: 'same-origin'}).then(function (r) { return r.ok ? r.json() : null; }, function () { return null; }).then(function (rows) {
+    POD_HELD_IDS = Array.isArray(rows) ? rows.filter(function (r) { return r && r.id; }).map(function (r) { return r.id; }) : null;
     return (Array.isArray(rows) ? rows : []).filter(function (r) { return r && r.trigger === 'chat'; });
   });
 }
@@ -139,6 +143,7 @@ function heldAct(r, act, b) {
       guardForget(r.id);
       keep(body);
       said(tx(act === 'release' ? 'Answer released' : 'Answer discarded'));
+      podSettled(r.id, act, body);
       loadInvestigations();
       return;
     }
@@ -164,6 +169,7 @@ document.addEventListener('skopax:admin', function () {
   GUARD_WAS_ADMIN = guardAdmin();
   if (!GUARD_WAS_ADMIN) {
     POD_GUARD_ONLY = false;
+    podDropOlder();
     GUARD_FULL = {};
     GUARD_ASKED = {};
     GUARD_SAID = {};
@@ -367,9 +373,108 @@ function guardObjected(r) {
   var g = guardOf(r), v = g ? guardVerdict(g) : '';
   return !!r && (r.outcome === 'held' || r.outcome === 'releasing' || (!!g && (g.noted === true || (!!v && !/passed$/.test(v)))));
 }
+function podDropOlder() {
+  POD_GEN += 1;
+  POD_OLDER = [];
+  POD_FIRST = [];
+  POD_MORE = false;
+  POD_END = false;
+  POD_REREAD = {};
+  POD_BUSY = false;
+  POD_OLDER_ERR = false;
+  POD_FAIL = false;
+}
+function podByTime(a, b) {
+  var x = String(a.startedAt || ''), y = String(b.startedAt || '');
+  if (x !== y) return y.localeCompare(x);
+  return String(b.id || '').localeCompare(String(a.id || ''));
+}
 function podShownRows() {
-  var rows = POD_GUARD_ONLY && guardAdmin() ? INV_ROWS.filter(guardObjected) : INV_ROWS;
-  return rows.slice(0, POD_SHOWN).concat(rows.slice(POD_SHOWN).filter(function (r) { return r && r.outcome === 'held'; }));
+  if (POD_GUARD_ONLY && guardAdmin()) {
+    if (POD_FAIL) return [];
+    var seen = {}, rows = [];
+    INV_ROWS.filter(guardObjected).concat(POD_OLDER.filter(guardObjected)).forEach(function (r) { if (r && r.id && !seen[r.id]) { seen[r.id] = 1; rows.push(r); } });
+    return POD_OLDER.length ? rows.sort(podByTime) : rows;
+  }
+  var all = INV_ROWS;
+  return all.slice(0, POD_SHOWN).concat(all.slice(POD_SHOWN).filter(function (r) { return r && r.outcome === 'held'; }));
+}
+function podOldestPaged() {
+  var pool = POD_FIRST.concat(POD_OLDER).filter(function (r) { return r && r.id && r.startedAt; }).sort(podByTime);
+  return pool.length ? pool[pool.length - 1] : null;
+}
+function podLoadOlder() {
+  var oldest = podOldestPaged();
+  if (!oldest || POD_BUSY || !POD_GUARD_ONLY || !guardAdmin()) return;
+  var gen = POD_GEN, pool = POD_FIRST.concat(POD_OLDER);
+  var url = '/api/investigations?limit=' + POD_PAGE + '&guard=objected&before=' + encodeURIComponent(oldest.startedAt) + pool.filter(function (r) { return r.startedAt === oldest.startedAt; }).map(function (r) { return '&seen=' + encodeURIComponent(r.id); }).join('');
+  POD_BUSY = true;
+  POD_OLDER_ERR = false;
+  podRenderKeepingFocus();
+  var done = function (rows) {
+    if (gen !== POD_GEN || !POD_GUARD_ONLY || !guardAdmin()) return;
+    POD_BUSY = false;
+    if (rows) {
+      var seen = {};
+      POD_FIRST.concat(POD_OLDER).forEach(function (r) { seen[r.id] = 1; });
+      rows.forEach(function (r) { if (r && r.id && !seen[r.id]) { seen[r.id] = 1; POD_OLDER.push(r); } });
+      POD_MORE = rows.length >= POD_PAGE;
+      if (!POD_MORE) POD_END = true;
+    } else POD_OLDER_ERR = true;
+    podRenderKeepingFocus();
+  };
+  fetch(url, {credentials: 'same-origin'}).then(function (r) { return r.ok ? r.json() : null; }, function () { return null; }).then(function (rows) { done(Array.isArray(rows) ? rows : null); });
+}
+function podRenderKeepingFocus() {
+  var had = !!(document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('pod-older-btn'));
+  renderPodRuns();
+  var b = document.querySelector('#pod-list .pod-older-btn');
+  if (had && b && !b.disabled) b.focus();
+}
+function podSettle(old, rec) {
+  var n = Object.assign({}, old);
+  ['outcome', 'recap', 'guard', 'error', 'proposal'].forEach(function (k) { if (rec[k] !== undefined) n[k] = rec[k]; else delete n[k]; });
+  if (rec.held && rec.outcome === 'held') n.held = rec.held; else delete n.held;
+  delete n._stale;
+  return n;
+}
+function podOlderReplace(id, make) {
+  var hit = false;
+  POD_OLDER = POD_OLDER.map(function (r) { if (r.id !== id) return r; hit = true; return make(r); });
+  return hit;
+}
+function podSettled(id, act, body) {
+  var rec = body && typeof body === 'object' && body.id === id ? body : {outcome: act === 'release' ? 'done' : 'discarded'};
+  if (podOlderReplace(id, function (r) { return podSettle(r, rec); })) renderPodRuns();
+}
+function podCheckStale() {
+  if (!POD_HELD_IDS) return;
+  var gen = POD_GEN;
+  var fresh = function (o) { if (!o._stale) return o; var n = Object.assign({}, o); delete n._stale; return n; };
+  var cleared = false;
+  POD_OLDER.forEach(function (r) { if (r._stale && POD_HELD_IDS.indexOf(r.id) >= 0 && podOlderReplace(r.id, fresh)) cleared = true; });
+  if (cleared) renderPodRuns();
+  POD_OLDER.forEach(function (r) {
+    if ((r.outcome !== 'held' && r.outcome !== 'releasing') || POD_HELD_IDS.indexOf(r.id) >= 0 || POD_REREAD[r.id]) return;
+    POD_REREAD[r.id] = 1;
+    fetch('/api/investigations/' + encodeURIComponent(r.id), {credentials: 'same-origin'}).then(function (x) { return x.ok ? x.json() : null; }, function () { return null; }).then(function (rec) {
+      delete POD_REREAD[r.id];
+      if (gen !== POD_GEN || !POD_GUARD_ONLY || !guardAdmin()) return;
+      var ok = rec && typeof rec === 'object' && rec.id === r.id;
+      if (ok && (rec.outcome === 'held' || rec.outcome === 'releasing')) { if (r._stale && podOlderReplace(r.id, fresh)) renderPodRuns(); return; }
+      if (podOlderReplace(r.id, function (o) { return ok ? podSettle(o, rec) : Object.assign({}, o, {_stale: true}); })) renderPodRuns();
+    });
+  });
+}
+function podOlderRow() {
+  var li = el('li', 'pod-older'), b = el('button', 'btn sec small pod-older-btn');
+  b.type = 'button';
+  b.textContent = tx('Load older');
+  b.disabled = POD_BUSY;
+  b.addEventListener('click', podLoadOlder);
+  li.append(b);
+  if (POD_OLDER_ERR) li.append(el('span', 'muted pod-older-err', ' ' + tx('Older runs could not be loaded.')));
+  return li;
 }
 function podGuardToggle() {
   var b = el('button', 'btn sec small pod-guard-only');
@@ -379,6 +484,7 @@ function podGuardToggle() {
   b.setAttribute('aria-pressed', String(POD_GUARD_ONLY));
   b.addEventListener('click', function () {
     POD_GUARD_ONLY = !POD_GUARD_ONLY;
+    podDropOlder();
     renderPodRuns();
     var again = document.querySelector('#pod-ctl .pod-guard-only');
     if (again) again.focus();
@@ -451,7 +557,7 @@ function renderPodRuns() {
   list.innerHTML = '';
   var rn = document.getElementById('hist-runs-n');
   if (rn) rn.textContent = shown.length ? String(shown.length) : '';
-  if (!shown.length) list.appendChild(el('li', 'muted', POD_GUARD_ONLY && guardAdmin() ? tx('No recent run had a guard objection.') : 'No investigations yet.'));
+  if (!shown.length) list.appendChild(el('li', 'muted', POD_GUARD_ONLY && guardAdmin() ? tx(POD_FAIL ? 'The guard objections could not be loaded.' : 'No recent run had a guard objection.') : 'No investigations yet.'));
   shown.forEach(function (r) {
     var li = el('li', 'hrow'), d = el('details');
     li.dataset.run = r.id;
@@ -460,7 +566,7 @@ function renderPodRuns() {
     var thread = slackAsk && slackThread(r.ask.thread) ? ' · <a href="' + esc(r.ask.thread) + '" target="_blank" rel="noopener">thread</a>' : '';
     var what = priv ? '<span class="muted">private chat message</span>' : r.ask ? '<b>' + (slackAsk ? 'Slack request' : 'Request') + '</b> by ' + esc(r.ask.by || 'an operator') + ': ' + esc(r.ask.text) + ((r.keys || []).length ? ' · ' + cardNames(r.keys) : '') + thread : cardNames(r.keys);
     var n = (r.screenshots || []).length;
-    var answer = r.outcome === 'held' ? heldHtml(r, true) : (priv ? '' : r.recap ? '<p class="' + (r.ask ? 'answer' : 'recap') + '">' + linkify(r.recap).replace(/\n/g, '<br>') + '</p>' : '<p class="muted">' + (r.outcome === 'running' ? 'Working on it…' : 'No answer text.') + '</p>') +
+    var answer = r.outcome === 'held' ? heldHtml(r, !r._stale) : (priv ? '' : r.recap ? '<p class="' + (r.ask ? 'answer' : 'recap') + '">' + linkify(r.recap).replace(/\n/g, '<br>') + '</p>' : '<p class="muted">' + (r.outcome === 'running' ? 'Working on it…' : 'No answer text.') + '</p>') +
       (GUARD_SAID[r.id] ? heldSaidHtml(r.id, 'p') : '');
     d.innerHTML = '<summary class="chev"><span class="when"><b>' + esc(dayhm(r.startedAt)) + '</b></span><span class="st ' + (POD_OUT[r.outcome] || 'k-muted') + '">' + esc(r.outcome || '') + '</span><span class="tag plain">' + esc(r.mode) + '</span>' +
       '<span class="hw">' + what + '</span><span class="muted">' + usdText(r.usd) + '</span>' + (n ? '<span class="tag plain shots-n">' + n + ' screenshot' + (n === 1 ? '' : 's') + '</span>' : '') + '</summary>' +
@@ -477,6 +583,7 @@ function renderPodRuns() {
     li.appendChild(d);
     list.appendChild(li);
   });
+  if (POD_GUARD_ONLY && guardAdmin() && !POD_FAIL && POD_MORE) list.appendChild(podOlderRow());
   if (window.__skopaxGate) window.__skopaxGate();
   if (back) back.focus({preventScroll: true});
   if (GUARD_FOCUS) {
@@ -497,7 +604,7 @@ function pluginTilesChanged(list) {
 }
 function loadInvestigations() {
   var chats = POD_GUARD_ONLY && guardAdmin();
-  Promise.all([
+  return Promise.all([
     fetch(chats ? '/api/investigations?limit=100&guard=objected' : '/api/investigations?limit=100&chats=false', {credentials: 'same-origin'}).then(function (r) { return r.ok ? r.json() : (chats ? null : []); }, function (e) { if (chats) return null; throw e; }),
     fetch('/api/server', {credentials: 'same-origin'}).then(function (r) { return r.ok ? r.json() : {}; }),
     fetch('/api/investigator/usage?days=7', {credentials: 'same-origin'}).then(function (r) { return r.ok ? r.json() : null; }, function () { return null; }),
@@ -506,11 +613,27 @@ function loadInvestigations() {
   ]).then(function (got) {
     if (chats !== (POD_GUARD_ONLY && guardAdmin())) return;
     var rows = Array.isArray(got[0]) ? got[0] : [];
+    var failed = chats && !Array.isArray(got[0]);
+    if (failed) podDropOlder();
+    if (failed) POD_FAIL = true;
+    else if (chats) {
+      POD_FAIL = false;
+      if (POD_OLDER.length) {
+        var fresh = {}, have = {};
+        rows.forEach(function (r) { fresh[r.id] = 1; });
+        POD_OLDER = POD_OLDER.filter(function (r) { return !fresh[r.id]; });
+        have = {};
+        rows.concat(POD_OLDER).forEach(function (r) { have[r.id] = 1; });
+        POD_FIRST.forEach(function (r) { if (r && r.id && !have[r.id]) { have[r.id] = 1; POD_OLDER.push(r); } });
+      }
+      POD_FIRST = rows;
+      if (!POD_END && !POD_OLDER.length) POD_MORE = rows.length >= POD_PAGE;
+    }
     if (!chats || Array.isArray(got[0])) rows = heldMerge(rows, got[4]);
     var info = got[1] && !Array.isArray(got[1]) ? got[1].investigate || null : null;
     var usage = got[2] && !Array.isArray(got[2]) && typeof got[2].runs === 'number' ? got[2] : null;
     var cards = got[3] && typeof got[3] === 'object' && !Array.isArray(got[3]) ? got[3] : null;
-    var sig = JSON.stringify([rows.map(function (r) { return [r.id, r.outcome, !!(r.proposal && r.proposal.confirmedAt), guardVerdict(guardOf(r))]; }), info, usage && [usage.runs, usage.usd], cards]);
+    var sig = JSON.stringify([rows.map(function (r) { return [r.id, r.outcome, !!(r.proposal && r.proposal.confirmedAt), guardVerdict(guardOf(r))]; }), info, usage && [usage.runs, usage.usd], cards, POD_FAIL, POD_MORE]);
     if (got[1] && !Array.isArray(got[1]) && Array.isArray(got[1].plugins)) pluginTilesChanged(got[1].plugins);
     SERVER_TZ = got[1] && !Array.isArray(got[1]) && typeof got[1].tz === 'string' ? got[1].tz : '';
     INV_USAGE = usage;
@@ -530,6 +653,7 @@ function loadInvestigations() {
       s.n += 1; s.usd += Number(r.usd || 0);
     }); });
     if (sig !== INV_SIG) { INV_SIG = sig; bumpRender(); renderPodRuns(); liveness(); repaintCards(); }
+    if (chats) podCheckStale();
   }, function () {});
 }
 var CARDS_RETRY = 0;
