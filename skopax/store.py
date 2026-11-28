@@ -128,6 +128,10 @@ CHAT_RUN_FIELDS = {'actionId': 1, 'outcome': 1, 'recap': 1, 'usd': 1, 'cardActio
 CHAT_SCAN = 1000
 CHAT_RUN_PUBLIC = ('id', 'mode', 'trigger', 'pod', 'room', 'startedAt', 'endedAt', 'outcome', 'usd', 'turns', 'model', 'effort', 'models', 'usage', 'advisorCalls')
 NOT_CHAT = {'trigger': {'$ne': 'chat'}}
+SAMPLE_KINDS = ('question', 'answer')
+SAMPLE_DAYS_MAX = 30
+SAMPLE_LIMIT_MAX = 1000
+SAMPLE_PUBLIC = {'at': 1, 'kind': 1, 'model': 1, 'mode': 1, 'verdict': 1, 'category': 1, 'masked': 1, 'question': 1, 'answer': 1, 'digest': 1, 'context': 1}
 CHAT_GUARD = ('questions', 'answers', 'masked', 'watch', 'outcome', 'category', 'noted')
 CHAT_GUARD_STEPS = ('first', 'fix')
 CHAT_GUARD_STEP = ('questions', 'answers')
@@ -512,6 +516,7 @@ class Store:
         self.embed_tombstones = db['embed_tombstones']
         self.embed_queue = db['embed_queue']
         self.log_templates = db['log_templates']
+        self.guard_samples = db['guard_samples']
 
     def ensure_indexes(self) -> None:
         self.runs.create_index('at', expireAfterSeconds=RUN_KEEP_DAYS * 86400)
@@ -549,6 +554,8 @@ class Store:
         ttl_index(self.plugin_memos, 'atDt', PLUGIN_MEMO_KEEP_DAYS * 86400)
         self.screenshots.create_index([('runId', ASCENDING)])
         self.notices.create_index('at', expireAfterSeconds=NOTICE_KEEP_DAYS * 86400)
+        self.guard_samples.create_index('expiresAt', expireAfterSeconds=0)
+        self.guard_samples.create_index([('at', DESCENDING), ('_id', DESCENDING)])
         self.notices.create_index([('user', ASCENDING), ('at', DESCENDING), ('_id', DESCENDING)])
         self.notices.create_index([('user', ASCENDING), ('read', ASCENDING)])
         self.embeddings.create_index([('fp', ASCENDING), ('seq', ASCENDING)])
@@ -1310,6 +1317,23 @@ class Store:
         at = now or utc_now()
         self.ledger.insert_one({**row, '_id': new_id(), 'at': iso(at), 'atDt': at})
 
+    def add_guard_sample(self, doc: dict, days: int, now: dt.datetime | None = None) -> str:
+        at = now or utc_now()
+        row = {**doc, '_id': new_id(), 'at': iso(at), 'expiresAt': at + dt.timedelta(days=days)}
+        self.guard_samples.insert_one(row)
+        return row['_id']
+
+    def guard_samples_list(self, days: int, kind: str | None, limit: int, now: dt.datetime | None = None) -> list[dict]:
+        at = now or utc_now()
+        query: dict = {'expiresAt': {'$gt': at}, 'at': {'$gte': iso(at - dt.timedelta(days=days))}}
+        if kind in SAMPLE_KINDS:
+            query['kind'] = kind
+        found = self.guard_samples.find(query, SAMPLE_PUBLIC, sort=[('at', DESCENDING), ('_id', DESCENDING)], limit=limit)
+        return [{'id': d['_id']} | {k: v for k, v in d.items() if k != '_id'} for d in found]
+
+    def delete_guard_samples(self) -> int:
+        return self.guard_samples.delete_many({}).deleted_count
+
     def backfill_candidates(self) -> list[dict]:
         done = set(self.ledger.distinct('runId'))
         return [d for d in self.investigations.find({'usd': {'$gt': 0}}) if d['_id'] not in done]
@@ -1692,12 +1716,18 @@ class Store:
                 'keys': sorted(({**k, 'usd': round(k['usd'], 4)} for k in keys.values()), key=lambda k: (-k['usd'], -k['runs'], k['key']))[:USAGE_TOP_KEYS],
                 'slowest': sorted(slowest, key=lambda c: (-c['ms'], c['tool'], str(c['run'])))[:USAGE_TOP_SLOW]}
 
-    def list_investigations(self, key: str | None, limit: int, page: bool = False, chats: bool = True, held: bool = False, objected: bool = False) -> list[dict]:
+    def list_investigations(self, key: str | None, limit: int, page: bool = False, chats: bool = True, held: bool = False, objected: bool = False,
+                           before: str | None = None, seen=()) -> list[dict]:
         query = {'keys': key} | NOT_CHAT if key else ({} if chats else NOT_CHAT)
         if held:
             query = query | {'outcome': {'$in': list(HELD_OUTCOMES)}}
         if objected:
             query = query | GUARD_OBJECTED
+        if before is not None:
+            older = {'startedAt': {'$lt': before}}
+            if seen:
+                older = {'$or': [older, {'startedAt': before, '_id': {'$nin': [str(i) for i in seen]}}]}
+            query = {'$and': [query, older]}
         rows = [self._run(d) for d in self.investigations.find(query, RUN_PAGE_FIELDS if page else None, sort=[('startedAt', DESCENDING), ('_id', DESCENDING)], limit=limit)]
         if page:
             for r in rows:

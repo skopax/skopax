@@ -21,7 +21,9 @@ from skopax.features import off_text
 from skopax.investigator import pricing, prompt, select, similar
 from skopax.investigator.flags import REQUESTS, SOFT, asked, scan
 from skopax.investigator.runner import Result, RunConfig, Runner
+from skopax.investigator import samples
 from skopax.investigator.guard import CATEGORIES, MASK_TEXT, apply_mask
+from skopax.investigator.guard import hidden as guard_spans
 from skopax.investigator.tools import Effects, Sources, Toolbox, applied_writes, leaves, masked_leaves
 from skopax.investigator.toolset import Run, asked_gate
 from skopax.investigator.web import own_domains as own_web_domains, web_from
@@ -802,7 +804,7 @@ class Investigator:
             return None
         watching = getattr(watch, 'watching', False) is True
         out = {'questions': None, 'answers': answers, 'question': self._guard_question(ask, report, cards), 'context': self._guard_context(cards), 'ms': 0, 'model': '', 'reason': '',
-               'category': 'none', 'refused': None, 'watch': watching, 'fixing': getattr(watch, 'fixing', False) is True, 'retry': None}
+               'category': 'none', 'refused': None, 'private': samples.private_run(action), 'watch': watching, 'fixing': getattr(watch, 'fixing', False) is True, 'retry': None}
         if not questions:
             return out
         try:
@@ -812,6 +814,8 @@ class Investigator:
             log.warning('the question check of run %s failed: %s', run_id, error_kind(e))
             verdict, failure, reason, ms, model, category = 'refuse', 'api', '', 0, '', 'other'
         out.update(ms=int(ms or 0), model=str(model or ''), reason=guard_reason(reason), category=guard_category(category, verdict, failure))
+        if not failure:
+            samples.keep(self.store, self.settings, out, lambda: samples.sample_of(run_id, 'question', 'watch' if watching else 'enforce', out['model'], verdict, out['category'], 0, ask))
         if failure:
             out.update(questions='failed', refused=None if watching else said(action, 'slackevents.guard.unavailable'))
         elif verdict == 'pass':
@@ -892,6 +896,7 @@ class Investigator:
         queued = toolbox is not None and bool(toolbox.held)
         offers = '\n'.join(f'{k}: {t}' for k, v in proposed.items() for t in leaves(v))
         whole = result.recap + (f'\n\nProposals:\n{offers}' if offers else '') + (f'\n\nCard writes waiting for this check:\n{toolbox.held_text()}' if queued else '')
+        digest = ''
         try:
             digest = toolbox.digest() if toolbox is not None else ''
             got = self.guard.answer(guarded['question'], whole, digest, run_id, context=guarded.get('context') or '')
@@ -903,6 +908,8 @@ class Investigator:
         out.update(ms=out['ms'] + int(ms or 0), model=str(model or out['model'] or ''), reason=guard_reason(reason) or out['reason'], category=guard_category(category, verdict, failure))
         if failure:
             return 'failed', (), whole, queued
+        samples.keep(self.store, self.settings, guarded, lambda: samples.sample_of(run_id, 'answer', 'watch' if guarded.get('watch') else 'enforce', out['model'], verdict, out['category'],
+                                                                                   len(guard_spans(whole, spans)) if verdict == 'mask' else 0, guarded['question'], whole, digest, guarded.get('context') or ''))
         return (verdict if verdict in ('pass', 'mask') else 'hold'), spans, whole, queued
 
     def _settle(self, run_id: str, toolbox, result: Result, guarded: dict, proposed: dict, out: dict) -> tuple[str, dict]:

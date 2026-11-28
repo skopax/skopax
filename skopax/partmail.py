@@ -49,14 +49,15 @@ def row_html(r: Row) -> str:
     return linked(r.lead, r.link, f'color:{INK};') + badge(r.sev, r.sev_text) + esc(r.rest)
 
 
-def button(link: str) -> str:
+def button(link: str, label: str = '') -> str:
     return cell(f'<a href="{esc(link)}" style="display:inline-block;background-color:{BUTTON};color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:bold;">'
-                f'{esc(msg("mail.part.board"))}</a>', f'padding-top:16px;padding-bottom:24px;{SIDE}background-color:{PAPER};')
+                f'{esc(label or msg("mail.part.board"))}</a>', f'padding-top:16px;padding-bottom:24px;{SIDE}background-color:{PAPER};')
 
 
-def compose(subject: str, head: str, title: str, sections: Iterable[Section], intro: str = '', board: str | None = None) -> tuple[str, str, str]:
+def compose(subject: str, head: str, title: str, sections: Iterable[Section], intro: str = '', board: str | None = None, why: str = '', board_label: str = '') -> tuple[str, str, str]:
     sections = list(sections)
-    footer, why, attribution = msg('mail.footer'), msg('mail.part.why'), brand.attribution_line()
+    footer, why, attribution = msg('mail.footer'), why or msg('mail.part.why'), brand.attribution_line()
+    label = board_label or msg('mail.part.board')
     subject = flat(subject)[:SUBJECT_MAX]
     parts = [head, '', title] + (['', intro] if intro else [])
     rows = head_cells(head, title) + ([line_cell(esc(intro))] if intro else [])
@@ -72,8 +73,8 @@ def compose(subject: str, head: str, title: str, sections: Iterable[Section], in
             rows.append(line_cell(row_html(r)))
     found = web(board)
     if found:
-        parts += ['', f"{msg('mail.part.board')}: {found}"]
-        rows.append(button(found))
+        parts += ['', f'{label}: {found}']
+        rows.append(button(found, label))
     parts += [''] + footer_lines([footer, why], attribution)
     rows.append(footer_cell(footer, attribution, f'<br>{esc(why)}'))
     return subject, '\n'.join(parts) + '\n', framed(subject, ''.join(rows))

@@ -11,7 +11,7 @@ var COSTS_LINK = false;
 var COSTS_RUN_CAP = 100;
 var COSTS_DAYS = (function () { var d = parseInt(load('skopax-costs-days'), 10); return COST_RANGES.indexOf(d) >= 0 ? d : 7; })();
 var COST_SHOWN_BY = {'Claude (self-review)': 'AI (self-review)', 'Claude': 'the investigator'};
-function costBy(by) { return isTokenActor(by) ? tokenActorLabel(by, 'API calls') : COST_SHOWN_BY[by] || (isInvestigatorBy(by) ? investigatorName() : by); }
+function costBy(by) { return isTokenActor(by) ? tokenActorLabel(by, 'API calls') : COST_SHOWN_BY[by] || (by === 'pod' || isInvestigatorBy(by) ? investigatorName() : by); }
 function costLabel(list, id) { var x = list.filter(function (s) { return s.id === id; })[0]; return x ? x.label : id; }
 function costPct(v) { return v == null ? '–' : Math.round(v * 100) + ' %'; }
 function costUsd(v) { return v == null ? '–' : '$' + (v > 0 && v < 0.01 ? Number(v).toFixed(4) : Number(v).toFixed(2)); }
@@ -32,6 +32,16 @@ function costStrip(d) {
 }
 var COST_RUN_SOURCES = COST_SOURCES.filter(function (s) { return s.id !== 'gate' && s.id !== 'smalltalk' && s.id !== 'pagescan' && s.id !== 'selfreview' && s.id !== 'threadsummary' && s.id !== 'guard'; });
 function costModel(m) { return String(m || '?').replace(/^claude-/, ''); }
+var COST_MODELS_SHOWN = 2;
+function costModelsCell(names) {
+  var more = names.length - COST_MODELS_SHOWN;
+  var text = names.slice(0, COST_MODELS_SHOWN).join(' \u00b7 ') + (more > 0 ? ' +' + more : '');
+  return '<td class="cmodels"' + (more > 0 ? ' title="' + esc(names.join(' \u00b7 ')) + '"' : '') + '>' + esc(text || '\u2013') + '</td>';
+}
+function costUsedModels(models) {
+  return Object.keys(models || {}).map(function (m, i) { return {m: m, n: Number(models[m]) || 0, i: i}; }).sort(function (a, b) { return b.n - a.n || a.i - b.i; }).map(function (x) { return costModel(x.m) + ' ' + models[x.m]; });
+}
+function costRunSource(id) { return COST_RUN_SOURCES.some(function (s) { return s.id === id; }); }
 function costTick(t, hour) {
   if (hour) return t.slice(11, 13) + ':00';
   var p = t.split('-');
@@ -114,7 +124,7 @@ function costAdvisor(s) {
   return '<tr class="csrc-advisor" data-advisor="' + esc(s.source) + '"><td class="cadv">advisor</td><td class="num">' + esc(a.calls) + '</td><td class="num">' + esc(a.runs == null ? '–' : a.runs) + '</td><td class="num"><b>' + esc(costUsd(a.usd)) + '</b>' +
     (a.estimatedUsd > 0 ? ' <span class="cest">est.</span>' : '') + '</td>' +
     COST_PARTS.map(function () { return '<td class="num">–</td>'; }).join('') +
-    '<td class="num">–</td><td class="num">–</td><td class="cmodels">' + esc(models.map(costModel).join(' · ') || '–') + '</td></tr>';
+    '<td class="num">–</td><td class="num">–</td>' + costModelsCell(models.map(costModel)) + '</tr>';
 }
 var COST_GUARD_CATEGORIES = [{id: 'injection', label: 'injection'}, {id: 'harmful', label: 'harmful'}, {id: 'leak', label: 'leak'}, {id: 'contradicted', label: 'contradicted'}, {id: 'other', label: 'other'}];
 function costGuardList() { return COST_GUARD_CATEGORIES.map(function (k) { return {id: k.id, label: tx(k.label)}; }); }
@@ -137,19 +147,19 @@ function costFilterBtn(kind, value, text, title) {
 }
 function costHasRuns(d, field, value) { return (d.runs || []).some(function (r) { return r && r[field] === value; }); }
 var COST_FILTERS = {
-  objection: {one: 'run with this objection', many: 'runs with this objection', empty: 'No run in this range had this objection.',
+  objection: {one: '{n} run with this objection: {label}', many: '{n} runs with this objection: {label}', empty: 'No run in this range had this objection.',
     label: function (v) { return tx(costLabel(COST_GUARD_CATEGORIES, v)); },
     runs: function (d, v) { return (costObjRuns(d) || []).filter(function (r) { return r && r.objections && Number(r.objections[v]) > 0; }); },
     valid: function (d, v) { var g = (d.sources || []).filter(function (s) { return s.source === 'guard'; })[0]; return !!(costObjRuns(d) && g && g.categories && Number(g.categories[v]) > 0); }},
-  card: {one: 'run on this card', many: 'runs on this card', empty: 'No runs in this range.',
+  card: {one: '{n} run on this card: {label}', many: '{n} runs on this card: {label}', empty: 'No runs in this range.',
     label: function (v) { return costCardName(v); },
     runs: function (d, v) { return (d.runs || []).filter(function (r) { return r && Array.isArray(r.keys) && r.keys.indexOf(v) >= 0; }); },
     valid: function (d, v) { return costHasCard(d, v); }},
-  source: {one: 'run from this source', many: 'runs from this source', empty: 'No runs in this range.',
+  source: {one: '{n} run from this source: {label}', many: '{n} runs from this source: {label}', empty: 'No runs in this range.',
     label: function (v) { return costLabel(COST_SOURCES, v); },
     runs: function (d, v) { return (d.runs || []).filter(function (r) { return r && r.source === v; }); },
     valid: function (d, v) { return costHasRuns(d, 'source', v); }},
-  by: {one: 'run by this person', many: 'runs by this person', empty: 'No runs in this range.',
+  by: {one: '{n} run by this person: {label}', many: '{n} runs by this person: {label}', empty: 'No runs in this range.',
     label: function (v) { return costBy(v); },
     runs: function (d, v) { return (d.runs || []).filter(function (r) { return r && r.by === v; }); },
     valid: function (d, v) { return costHasRuns(d, 'by', v); }}
@@ -174,7 +184,7 @@ function costSources(d) {
     d.sources.map(function (s) {
       return '<tr data-source="' + esc(s.source) + '"><td><i class="sw s-' + esc(s.source) + '"></i>' + esc(costLabel(COST_SOURCES, s.source)) + '</td><td class="num">' + esc(s.calls) + '</td><td class="num">' + (s.runs > 0 && costHasRuns(d, 'source', s.source) ? costFilterBtn('source', s.source, esc(s.runs), 'Show the runs from this source') : esc(s.runs)) + '</td><td class="num"><b>' + esc(costUsd(s.usd.total)) + '</b></td>' +
         COST_PARTS.map(function (p) { return '<td class="num">' + esc(costUsd(s.usd[p.id])) + '</td>'; }).join('') +
-        '<td class="num">' + esc(costPct(s.cacheHit)) + '</td><td class="num">' + esc(costUsd(s.avgRun)) + '</td><td class="cmodels">' + esc(Object.keys(s.models).map(function (m) { return costModel(m) + ' ' + s.models[m]; }).join(' · ') || '–') + '</td></tr>' + costAdvisor(s) + costGuard(s, d);
+        '<td class="num">' + esc(costRunSource(s.source) ? costPct(s.cacheHit) : '–') + '</td><td class="num">' + esc(costUsd(s.avgRun)) + '</td>' + costModelsCell(costUsedModels(s.models)) + '</tr>' + costAdvisor(s) + costGuard(s, d);
     }).join('') + '</tbody></table></div>';
 }
 function costCardName(key) {
@@ -247,18 +257,23 @@ function costSave(d, list) {
   a.remove();
   setTimeout(function () { URL.revokeObjectURL(url); }, 0);
 }
+function costHeading(f, n, label) {
+  var want = n === 1 ? f.one : f.many, said = tx(want);
+  if (said.indexOf('{n}') < 0 || said.indexOf('{label}') < 0) said = want;
+  return said.split(/(\{n\}|\{label\})/).map(function (p) { return p === '{n}' ? esc(n) : p === '{label}' ? esc(label) : esc(p); }).join('');
+}
 function costRuns(d) {
   var f = COSTS_FILTER && COST_FILTERS[COSTS_FILTER.kind];
   var objs = costFiltered(d);
   var list = objs || d.runs;
   var body = list.length ? list.map(function (r) {
     return '<tr data-run="' + esc(r.id) + '"><td class="when"><a class="run-link" href="/api/investigations/' + encodeURIComponent(r.id) + '" target="_blank" rel="noopener" data-json="Run record" title="Open the full run record">' + esc(dayhm(r.at)) + '</a></td>' +
-      '<td>' + esc(costLabel(COST_SOURCES, r.source)) + (r.outcome && r.outcome !== 'done' ? ' <span class="tag plain">' + esc(r.outcome) + '</span>' : '') + costObjTag(r) + '</td><td>' + esc(costBy(r.by) || '–') + '</td>' +
+      '<td class="csource">' + esc(costLabel(COST_SOURCES, r.source)) + (r.outcome && r.outcome !== 'done' ? ' <span class="tag plain">' + esc(r.outcome) + '</span>' : '') + costObjTag(r) + '</td><td>' + esc(costBy(r.by) || '–') + '</td>' +
       '<td class="cwhat" title="' + esc(r.what) + '">' + costWhat(r) + '</td><td class="cmodel">' + esc(costModel(r.model) + (r.effort ? ' · ' + r.effort : '')) + (r.advisorCalls > 0 ? ' · <span class="cadv"' + (r.advisorModel ? ' title="' + esc(costModel(r.advisorModel)) + '"' : '') + '>advisor</span> ' + esc(r.advisorCalls) : '') + '</td>' +
       '<td class="num">' + esc(r.toolCalls == null ? '–' : r.toolCalls) + '</td><td class="num">' + esc(r.seconds == null ? '–' : secs(r.seconds)) + '</td><td>' + costSplit(r.usd) + '</td><td class="num"><b>' + esc(costUsd(r.usd.total)) + '</b></td></tr>';
   }).join('') : '<tr class="empty"><td colspan="9">' + esc(f ? tx(f.empty) : 'No runs in this range.') + '</td></tr>';
   var csv = ' <button type="button" class="btn sec small ccsv"' + (list.length ? '' : ' disabled') + '>' + esc(tx('Download CSV')) + '</button>';
-  var head = f ? esc(objs.length) + ' ' + esc(tx(objs.length === 1 ? f.one : f.many)) + ': ' + esc(f.label(COSTS_FILTER.value)) + ' <button type="button" class="btn sec small cobj-all">' + esc(tx('Show all runs')) + '</button>' + csv
+  var head = f ? costHeading(f, objs.length, f.label(COSTS_FILTER.value)) + ' <button type="button" class="btn sec small cobj-all">' + esc(tx('Show all runs')) + '</button>' + csv
     : 'Runs <span class="count">' + esc(d.runs.length) + '</span>' + csv;
   var capped = costRunsCapped(d) ? '<p class="panel-note muted ccapped">' + esc(tx('Only the newest 100 runs are listed. Download CSV has every run in the range.')) + '</p>' : '';
   return '<section id="costs-runs"' + (f ? ' data-filter="' + esc(COSTS_FILTER.kind) + '"' : '') + '><h3 class="sub-h">' + head + '</h3>' + capped + costLegend(COST_PARTS, 'p') +

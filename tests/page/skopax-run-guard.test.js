@@ -87,7 +87,7 @@ function objectedOnServer(r) {
 
 async function boot(o) {
   const errors = [], gets = [], posts = [];
-  const srv = {runs: runs().concat(o.extra || []), chats: JSON.parse(JSON.stringify(CHATS)), answer: null};
+  const srv = {runs: runs().concat(o.extra || []), chats: JSON.parse(JSON.stringify(CHATS)), answer: null, guardFail: null, olderFail: null, oneFail: false};
   const vc = new VirtualConsole();
   vc.on('jsdomError', (e) => errors.push(String(e.message || e)));
   const html = pageHtml(TEMPLATE).replace('/*__SKOPAX_DATA__*/', JSON.stringify(stateWith()).replace(/<\//g, '<\\/'));
@@ -118,6 +118,7 @@ async function boot(o) {
         }
         gets.push(url);
         const one = /^\/api\/investigations\/([^/?]+)$/.exec(url);
+        if (one && srv.oneFail) return {ok: false, status: 500, json: async () => ({})};
         if (one) { const r = srv.runs.concat(srv.chats).find((x) => x.id === decodeURIComponent(one[1])); return ok(o.admin ? full(r) : viewed(r)); }
         if (url.startsWith('/api/investigations?') && url.includes('held=true')) {
           if (!o.admin) return {ok: false, status: 403, json: async () => ({detail: 'Admins only'})};
@@ -126,7 +127,13 @@ async function boot(o) {
         if (o.holdChats && url.startsWith('/api/investigations?') && url.includes('guard=objected')) await o.holdChats;
         if (url.startsWith('/api/investigations?') && url.includes('guard=objected')) {
           if (!o.admin || o.guardDenied) return {ok: false, status: 403, json: async () => ({detail: 'Admins only'})};
-          return ok(srv.runs.concat(srv.chats).filter(objectedOnServer).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)).slice(0, 100));
+          const q = new URL(url, 'https://skopax.example.com').searchParams;
+          if (srv.guardFail === 'net') throw new TypeError('network down');
+          if (srv.guardFail) return {ok: false, status: srv.guardFail, json: async () => ({detail: 'no'})};
+          if (q.has('before') && srv.olderFail) return {ok: false, status: srv.olderFail, json: async () => ({detail: 'no'})};
+          const before = q.get('before'), seen = q.getAll('seen');
+          const older = (r) => before === null || r.startedAt < before || (r.startedAt === before && !seen.includes(r.id));
+          return ok(srv.runs.concat(srv.chats).filter(objectedOnServer).filter(older).sort((a, b) => (a.startedAt === b.startedAt ? (a.id < b.id ? 1 : -1) : (a.startedAt < b.startedAt ? 1 : -1))).slice(0, 100));
         }
         const body = url.startsWith('/api/me') ? {loginEnabled: true, user: o.user === false ? null : 'dora.lane@example.com', operator: !!o.operator, admin: !!o.admin, jira: false}
           : url.startsWith('/api/rev') ? {rev: 5} : url.startsWith('/api/investigations') ? srv.runs : url.startsWith('/api/server') ? {investigate: {mode: 'live', enabled: true, stopped: null, spentToday: 1, cap: 20}} : [];
@@ -532,10 +539,10 @@ async function aDeniedObjectedListShowsTheEmptyLineAndNoChats() {
   //then
   assert.ok(admin.gets.some((g) => g === '/api/investigations?limit=100&guard=objected'));
   assert.deepStrictEqual(ids(), [], 'no run, and no chat, is shown when the filtered list is refused');
-  assert.strictEqual(admin.doc.querySelector('#pod-list li.muted').textContent, 'No recent run had a guard objection.');
+  assert.strictEqual(admin.doc.querySelector('#pod-list li.muted').textContent, 'The guard objections could not be loaded.');
   assert.deepStrictEqual(admin.errors, []);
   admin.dom.window.close();
-  return 'a refused Guard objected list shows the empty line and no chats';
+  return 'a refused Guard objected list shows the failure line and no chats';
 }
 
 async function aChatListStillOnItsWayIsDroppedWhenAdminIsLost() {
@@ -575,6 +582,308 @@ async function everyPackSaysTheHeldBadgeAndTheGuardFilter() {
   return 'German, Spanish, French and Turkish say the held count and the Guard objected filter';
 }
 
+const stamp = (n) => new Date(Date.UTC(2020, 0, 1) + n * 1000).toISOString().replace('.000Z', 'Z');
+function manyObjected(count, tie) {
+  const out = [];
+  for (let n = 1; n <= count; n++) {
+    out.push({id: 'g' + String(n).padStart(3, '0'), mode: 'live', keys: [], startedAt: stamp(tie && n === tie ? tie + 1 : n), outcome: 'done', usd: 0.01, toolCalls: 0, recap: 'Older.', writes: [], flags: [],
+      ask: {text: 'Older question', by: 'dora.lane'}, guard: {questions: 'pass', answers: 'mask', masked: 1}});
+  }
+  return out;
+}
+const listed = (doc) => [...doc.querySelectorAll('#pod-list li.hrow')].map((li) => li.dataset.run);
+const olderBtn = (doc) => doc.querySelector('#pod-list .pod-older button');
+const toggleOf = (doc) => doc.querySelector('#pod-ctl .pod-guard-only');
+const asked = (gets) => gets.filter((g) => g.includes('guard=objected'));
+
+async function aFailedObjectedListSaysSoAndTheNextLoadReplacesIt() {
+  //given
+  const admin = await boot({admin: true, operator: true});
+  admin.srv.guardFail = 403;
+
+  //when
+  toggleOf(admin.doc).click();
+  await wait(250);
+  const denied = [admin.doc.querySelector('#pod-list li.muted').textContent, listed(admin.doc).length, admin.doc.getElementById('hist-runs-n').textContent];
+  admin.srv.guardFail = 'net';
+  await admin.w.loadInvestigations();
+  await wait(250);
+  const offline = [admin.doc.querySelector('#pod-list li.muted').textContent, listed(admin.doc).length];
+  admin.srv.guardFail = 500;
+  await admin.w.loadInvestigations();
+  await wait(250);
+  const broken = [admin.doc.querySelector('#pod-list li.muted').textContent, listed(admin.doc).length];
+  admin.srv.guardFail = null;
+  await admin.w.loadInvestigations();
+  await wait(250);
+
+  //then
+  assert.deepStrictEqual(denied, ['The guard objections could not be loaded.', 0, ''], 'a 403 says the list could not be loaded');
+  assert.deepStrictEqual(offline, ['The guard objections could not be loaded.', 0], 'a network error says so too');
+  assert.deepStrictEqual(broken, ['The guard objections could not be loaded.', 0], 'and a 5xx');
+  assert.ok(!admin.doc.querySelector('#pod-list li.muted'), 'the next good load replaces the line');
+  assert.ok(listed(admin.doc).length === 5 && listed(admin.doc).indexOf('c1') >= 0, 'with the rows back: ' + listed(admin.doc).join(','));
+  assert.deepStrictEqual(admin.errors, []);
+  admin.dom.window.close();
+  return 'a failed Guard objected list says the guard objections could not be loaded, with no rows, and the next load replaces it';
+}
+
+async function anEmptyObjectedAnswerKeepsItsOwnLine() {
+  //given
+  const admin = await boot({admin: true, operator: true});
+  admin.srv.runs = admin.srv.runs.filter((r) => r.id === 'p1' || r.id === 'r0');
+  admin.srv.chats = [];
+
+  //when
+  toggleOf(admin.doc).click();
+  await wait(250);
+
+  //then
+  assert.strictEqual(admin.doc.querySelector('#pod-list li.muted').textContent, 'No recent run had a guard objection.');
+  assert.ok(!olderBtn(admin.doc));
+  admin.dom.window.close();
+  return 'a successful empty answer keeps the empty line';
+}
+
+async function theLoadOlderButtonShowsOnAFullPageOnlyAndAppendsWithoutDuplicates() {
+  //given
+  const few = await boot({admin: true, operator: true, extra: manyObjected(20)});
+  const admin = await boot({admin: true, operator: true, extra: manyObjected(105, 10)});
+
+  //when
+  toggleOf(few.doc).click();
+  toggleOf(admin.doc).click();
+  await wait(300);
+  const firstPage = listed(admin.doc);
+  const btn = olderBtn(admin.doc);
+  const label = btn && btn.textContent;
+  btn.click();
+  const busy = olderBtn(admin.doc) && olderBtn(admin.doc).disabled;
+  await wait(300);
+  const all = listed(admin.doc);
+  const call = asked(admin.gets).filter((g) => g.includes('before=')).pop();
+
+  //then
+  assert.ok(!olderBtn(few.doc), 'a short page has no button');
+  assert.strictEqual(firstPage.length, 100);
+  assert.strictEqual(label, 'Load older');
+  assert.strictEqual(busy, true, 'the button is disabled while loading');
+  assert.strictEqual(new URL(call, 'https://x.example.com').searchParams.get('before'), stamp(11), 'it asks for runs before the oldest row shown');
+  assert.deepStrictEqual(new URL(call, 'https://x.example.com').searchParams.getAll('seen'), ['g011'], 'and names the rows already shown at that second');
+  assert.strictEqual(all.length, 100 + 10, 'the older rows are appended');
+  assert.strictEqual(new Set(all).size, all.length, 'without duplicates');
+  assert.strictEqual(admin.doc.getElementById('hist-runs-n').textContent, String(all.length), 'the count is the rows listed');
+  assert.ok(!olderBtn(admin.doc), 'a short page hides the button');
+  assert.deepStrictEqual(admin.errors.concat(few.errors), []);
+  admin.dom.window.close();
+  few.dom.window.close();
+  return 'Load older shows on a full page only, asks for the next page, appends without duplicates and hides on a short page';
+}
+
+async function runsSharingASecondAcrossThePageEdgeAreNeitherLostNorDoubled() {
+  //given
+  const admin = await boot({admin: true, operator: true, extra: manyObjected(105, 10)});
+
+  //when
+  toggleOf(admin.doc).click();
+  await wait(300);
+  const first = listed(admin.doc);
+  olderBtn(admin.doc).click();
+  await wait(300);
+  const all = listed(admin.doc);
+
+  //then
+  assert.ok(first.includes('g011') && !first.includes('g010'), 'g010 shares its second with g011 and falls behind the edge');
+  assert.ok(all.includes('g010'), 'it is not lost');
+  assert.strictEqual(all.filter((x) => x === 'g010').length, 1);
+  assert.strictEqual(all.length, 110);
+  assert.strictEqual(new Set(all).size, 110);
+  admin.dom.window.close();
+  return 'runs sharing a start second across the page edge are neither lost nor doubled';
+}
+
+async function aRefreshKeepsTheOlderRowsAndAFailedOlderRequestSaysSo() {
+  //given
+  const admin = await boot({admin: true, operator: true, extra: manyObjected(250)});
+  toggleOf(admin.doc).click();
+  await wait(300);
+  admin.srv.olderFail = 500;
+
+  //when
+  olderBtn(admin.doc).click();
+  await wait(300);
+  const failed = [admin.doc.querySelector('#pod-list .pod-older').textContent, olderBtn(admin.doc).disabled, listed(admin.doc).length];
+  admin.srv.olderFail = null;
+  olderBtn(admin.doc).click();
+  await wait(300);
+  const loaded = listed(admin.doc).length;
+  admin.srv.runs.push(Object.assign({}, admin.srv.runs[0], {id: 'newest', startedAt: iso(-1), outcome: 'done', guard: {questions: 'pass', answers: 'mask', masked: 1}}));
+  await admin.w.loadInvestigations();
+  await wait(300);
+  const after = listed(admin.doc);
+
+  //then
+  assert.ok(/Older runs could not be loaded\./.test(failed[0]) && /Load older/.test(failed[0]), 'the failure is said next to the button');
+  assert.deepStrictEqual(failed.slice(1), [false, 100], 'the button works again and the list is kept');
+  assert.strictEqual(loaded, 200);
+  assert.strictEqual(after.length, 201, 'a refresh brings the new run and keeps the older rows');
+  assert.strictEqual(after[0], 'newest');
+  assert.strictEqual(new Set(after).size, after.length);
+  assert.ok(!/could not be loaded/.test(admin.doc.querySelector('#pod-list .pod-older').textContent), 'the next success clears the failure');
+  assert.deepStrictEqual(admin.errors, []);
+  admin.dom.window.close();
+  return 'a failed older request keeps the list and says so, and a refresh keeps the older rows';
+}
+
+async function turningTheFilterOffOrLosingAdminDropsTheOlderRows() {
+  //given
+  const off = await boot({admin: true, operator: true, extra: manyObjected(130)});
+  const lost = await boot({admin: true, operator: true, extra: manyObjected(130)});
+  for (const b of [off, lost]) { toggleOf(b.doc).click(); await wait(300); olderBtn(b.doc).click(); await wait(300); }
+  const before = listed(off.doc).length;
+
+  //when
+  toggleOf(off.doc).click();
+  await wait(300);
+  const normal = listed(off.doc), normalBtn = !!olderBtn(off.doc);
+  toggleOf(off.doc).click();
+  await wait(300);
+  const again = [listed(off.doc).length, !!olderBtn(off.doc)];
+  lost.w.setAdminAccess(false);
+  await wait(300);
+
+  //then
+  assert.ok(before > 100);
+  assert.ok(normal.length < 40 && !normalBtn, 'off returns to the normal list');
+  assert.deepStrictEqual(again, [100, true], 'turning it on again starts from the first page');
+  assert.ok(listed(lost.doc).length < 40 && !olderBtn(lost.doc), 'losing admin drops the older rows');
+  assert.deepStrictEqual(off.errors.concat(lost.errors), []);
+  off.dom.window.close();
+  lost.dom.window.close();
+  return 'turning the filter off or losing admin drops the older rows';
+}
+
+async function everyPackSaysTheOlderRunsStrings() {
+  //given
+  const all = await Promise.all(['de', 'es', 'fr', 'tr'].map((lang) => boot({admin: true, operator: true, lang, extra: manyObjected(105)})));
+  for (const b of all) { toggleOf(b.doc).click(); await wait(300); b.srv.olderFail = 500; olderBtn(b.doc).click(); await wait(300); }
+
+  //then
+  all.forEach((b) => {
+    const line = b.doc.querySelector('#pod-list .pod-older').textContent;
+    assert.ok(!/Load older|could not be loaded/.test(line), 'translated: ' + line);
+    assert.ok(line.length > 10);
+    b.srv.guardFail = 500;
+  });
+  for (const b of all) { await b.w.loadInvestigations(); await wait(250); assert.ok(!/could not be loaded/.test(b.doc.querySelector('#pod-list li.muted').textContent), 'translated failure line'); }
+  all.forEach((b) => { assert.deepStrictEqual(b.errors, []); b.dom.window.close(); });
+  return 'German, Spanish, French and Turkish say Load older and the two failure lines';
+}
+
+
+function withHeld(rows, id) {
+  return rows.map((r) => (r.id === id ? Object.assign({}, r, {outcome: 'held', recap: WAITING, held: {until: iso(-1400)}, guard: {questions: 'pass', answers: 'hold', masked: 0}}) : r));
+}
+async function withOlderHeld(extra) {
+  const admin = await boot({admin: true, operator: true, extra: withHeld(manyObjected(105), 'g005')});
+  toggleOf(admin.doc).click();
+  await wait(300);
+  olderBtn(admin.doc).click();
+  await wait(300);
+  return admin;
+}
+
+async function aHeldRunOnAnOlderPageStopsShowingAsHeldWhenThisAdminReleasesIt() {
+  //given
+  const admin = await withOlderHeld();
+  await open(admin.w, rowOf(admin.doc, 'g005'));
+  assert.ok(rowOf(admin.doc, 'g005').querySelector('.held-release'), 'the older held run offers Release');
+
+  //when
+  rowOf(admin.doc, 'g005').querySelector('.held-release').click();
+  await wait(300);
+  const d = rowOf(admin.doc, 'g005');
+
+  //then
+  assert.strictEqual(d.querySelector('summary .st').textContent, 'done');
+  assert.ok(!d.querySelector('.held-release') && !d.querySelector('.held-discard'));
+  assert.strictEqual(toggleOf(admin.doc).getAttribute('aria-pressed'), 'true', 'the filter was not toggled');
+  assert.deepStrictEqual(admin.errors, []);
+  admin.dom.window.close();
+  return 'a held run on an older page is settled at once when this admin releases it';
+}
+
+async function anOlderHeldRunThatLeavesTheHeldListIsReadAgainAndIfThatFailsLosesItsButtons() {
+  //given
+  const admin = await withOlderHeld();
+  const other = await withOlderHeld();
+  admin.srv.runs = admin.srv.runs.map((r) => (r.id === 'g005' ? Object.assign({}, r, {outcome: 'discarded', held: undefined, recap: 'The answer was not released.'}) : r));
+  other.srv.runs = other.srv.runs.map((r) => (r.id === 'g005' ? Object.assign({}, r, {outcome: 'discarded', held: undefined}) : r));
+  other.srv.oneFail = true;
+
+  //when
+  await admin.w.loadInvestigations();
+  await other.w.loadInvestigations();
+  await wait(400);
+  const a = rowOf(admin.doc, 'g005'), b = rowOf(other.doc, 'g005');
+
+  //then
+  assert.strictEqual(a.querySelector('summary .st').textContent, 'discarded', 'the run is read again and updated');
+  assert.ok(admin.gets.includes('/api/investigations/g005'));
+  assert.strictEqual(b.querySelector('summary .st').textContent, 'held', 'a failed re-read leaves the row');
+  assert.ok(!b.querySelector('.held-release') && !b.querySelector('.held-discard'), 'but never offers an action on it');
+  assert.deepStrictEqual(admin.errors.concat(other.errors), []);
+  admin.dom.window.close();
+  other.dom.window.close();
+  return 'an older held run that left the held list is re-read, and without the re-read it loses its buttons';
+}
+
+async function aRowWhoseReReadFailedGetsItsButtonsBackOnceItIsInTheHeldListAgain() {
+  //given
+  const admin = await withOlderHeld();
+  const kept = admin.srv.runs.find((r) => r.id === 'g005');
+  admin.srv.runs = admin.srv.runs.map((r) => (r.id === 'g005' ? Object.assign({}, r, {outcome: 'discarded', held: undefined}) : r));
+  admin.srv.oneFail = true;
+  await admin.w.loadInvestigations();
+  await wait(400);
+  const gone = !rowOf(admin.doc, 'g005').querySelector('.held-release');
+
+  //when
+  admin.srv.runs = admin.srv.runs.map((r) => (r.id === 'g005' ? kept : r));
+  admin.srv.oneFail = false;
+  await admin.w.loadInvestigations();
+  await wait(400);
+  await open(admin.w, rowOf(admin.doc, 'g005'));
+
+  //then
+  assert.ok(gone, 'the failed re-read took the buttons away');
+  assert.ok(rowOf(admin.doc, 'g005').querySelector('.held-release') && rowOf(admin.doc, 'g005').querySelector('.held-discard'), 'a row that is in the held list again offers its actions again');
+  assert.deepStrictEqual(admin.errors, []);
+  admin.dom.window.close();
+  return 'a row whose re-read failed gets its buttons back once it is in the held list again';
+}
+
+async function onceTheEndIsReachedLoadOlderStaysGoneAfterARefresh() {
+  //given
+  const admin = await boot({admin: true, operator: true, extra: manyObjected(105)});
+  toggleOf(admin.doc).click();
+  await wait(300);
+  olderBtn(admin.doc).click();
+  await wait(300);
+  assert.ok(!olderBtn(admin.doc));
+
+  //when
+  admin.srv.runs.push(Object.assign({}, admin.srv.runs[0], {id: 'newest', startedAt: iso(-1), outcome: 'done', guard: {questions: 'pass', answers: 'mask', masked: 1}}));
+  await admin.w.loadInvestigations();
+  await wait(300);
+
+  //then
+  assert.ok(listed(admin.doc).includes('newest'));
+  assert.ok(!olderBtn(admin.doc), 'the end stays reached');
+  admin.dom.window.close();
+  return 'Load older does not come back after the end was reached';
+}
+
 (async () => {
   console.log('PASS ' + await anAdminSeesTheHeldAnswerItsReasonAndReleaseAndDiscard());
   console.log('PASS ' + await watchFixAndDropReadAsTheirOwnGuardLines());
@@ -596,4 +905,15 @@ async function everyPackSaysTheHeldBadgeAndTheGuardFilter() {
   console.log('PASS ' + await aDeniedObjectedListShowsTheEmptyLineAndNoChats());
   console.log('PASS ' + await aChatListStillOnItsWayIsDroppedWhenAdminIsLost());
   console.log('PASS ' + await everyPackSaysTheHeldBadgeAndTheGuardFilter());
+  console.log('PASS ' + await aFailedObjectedListSaysSoAndTheNextLoadReplacesIt());
+  console.log('PASS ' + await anEmptyObjectedAnswerKeepsItsOwnLine());
+  console.log('PASS ' + await theLoadOlderButtonShowsOnAFullPageOnlyAndAppendsWithoutDuplicates());
+  console.log('PASS ' + await runsSharingASecondAcrossThePageEdgeAreNeitherLostNorDoubled());
+  console.log('PASS ' + await aRefreshKeepsTheOlderRowsAndAFailedOlderRequestSaysSo());
+  console.log('PASS ' + await turningTheFilterOffOrLosingAdminDropsTheOlderRows());
+  console.log('PASS ' + await everyPackSaysTheOlderRunsStrings());
+  console.log('PASS ' + await aHeldRunOnAnOlderPageStopsShowingAsHeldWhenThisAdminReleasesIt());
+  console.log('PASS ' + await anOlderHeldRunThatLeavesTheHeldListIsReadAgainAndIfThatFailsLosesItsButtons());
+  console.log('PASS ' + await onceTheEndIsReachedLoadOlderStaysGoneAfterARefresh());
+  console.log('PASS ' + await aRowWhoseReReadFailedGetsItsButtonsBackOnceItIsInTheHeldListAgain());
 })().catch((e) => { console.error('FAIL', e.message); console.error(e); process.exit(1); });

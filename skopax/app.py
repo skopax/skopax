@@ -147,7 +147,7 @@ from skopax import ssobutton, workspaceicon
 from skopax.ssoicon import ICON_MAX as SSO_ICON_MAX, IconRefused, SsoIcon, check as icon_check
 from skopax.sso import FIELDS as SSO_FIELDS, SECRET_FIELD as SSO_SECRET_FIELD, SECRET_ID as SSO_SECRET_ID, SECRET_MAX as SSO_SECRET_MAX, InvalidSecret, SignOn, SourceOwned as SecretOwned, SsoConfig, SsoHttp, SsoSecret, TestBusy as SsoTestBusy
 from skopax.throttle import KEY_MAX, Throttle
-from skopax.store import CARD_HISTORY_MAX, HELD_OUTCOMES, SEVERITY_HIGH_MARK, SEVERITY_RESCORE_MARK, TAG_HUE_NAMES, ActionMoved, ChatPrivate, Conflict, NotFound, Store, iso, new_id, utc_now
+from skopax.store import CARD_HISTORY_MAX, HELD_OUTCOMES, SAMPLE_DAYS_MAX, SAMPLE_LIMIT_MAX, SEVERITY_HIGH_MARK, SEVERITY_RESCORE_MARK, TAG_HUE_NAMES, ActionMoved, ChatPrivate, Conflict, NotFound, Store, iso, new_id, utc_now
 
 OPEN_PATHS = ('/actuator/health', '/actuator/health/*', '/static/*', '/icons/*', '/favicon.ico', '/plugins/*', '/manifest.webmanifest', '/setup', '/login', '/login/sso', '/authorized', '/logout', '/mcp',
               '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/*', '/login/sso-icon')
@@ -795,7 +795,9 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
                                      mail=part_mail, mail_on=lambda: features.on(tagreport.FEATURE))
     warn_digest = warndigest.WarnDigest(store, slack, lambda: settings.warn_digest_at, lambda: features.on(warndigest.FEATURE) and features.on('slack-autosend'), base_url,
                                         mail=part_mail, mail_on=lambda: features.on(warndigest.FEATURE))
-    cost_alert = costalert.CostAlert(store, slack, lambda: settings.investigate_cost_alert_percent, lambda: settings.investigate_daily_usd, lambda: features.on('slack-autosend'), base_url)
+    cost_alert = costalert.CostAlert(store, slack, lambda: settings.investigate_cost_alert_percent, lambda: settings.investigate_daily_usd, lambda: features.on('slack-autosend'), base_url,
+                                    mail=partmail.PartMail(lambda: mail_out.mailer(runtime), lambda: True, dict, left_out=disabled_people),
+                                    admins=lambda: costalert.admin_addresses(users.list()))
     clear_notes = ClearNotes(store, slack, settings.slack_clear_note_minutes, title_prefix=settings.jira_title_prefix)
     jira_links = JiraLinks(store, jira, settings.jira_links, notes, base_url, settings.jira_developer_field)
     backlinks = Backlinks(store, jira, base_url, mode=lambda: settings.jira_backlink, projects=live_projects,
@@ -2895,10 +2897,19 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
 
     @app.get('/api/investigations')
     def get_investigations(request: Request, key: str | None = None, limit: Annotated[int, Query(ge=1, le=200)] = 50, chats: bool = True, held: bool = False,
-                           guard: Annotated[Literal['objected'] | None, Query()] = None, authorization: Annotated[str | None, Header()] = None) -> list[dict]:
+                           guard: Annotated[Literal['objected'] | None, Query()] = None, before: Annotated[str | None, Query(pattern=r'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$')] = None,
+                           seen: Annotated[list[Annotated[str, Query(pattern=r'^[A-Za-z0-9_.:-]{1,80}$')]] | None, Query(max_length=200)] = None,
+                           authorization: Annotated[str | None, Header()] = None) -> list[dict]:
         if (held or guard) and not reads_access(request, authorization):
             raise HTTPException(status.HTTP_403_FORBIDDEN, 'Admins only')
-        return unshot(store.list_investigations(key, limit, page=True, chats=chats or guard is not None, held=held, objected=guard == 'objected'), reads_access(request, authorization))
+        if before is not None:
+            try:
+                dt.datetime.strptime(before, '%Y-%m-%dT%H:%M:%SZ')
+            except ValueError:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, 'before is not a timestamp') from None
+        if (before is not None or seen) and (guard is None or (seen and before is None)):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, 'before needs guard=objected, and seen needs before')
+        return unshot(store.list_investigations(key, limit, page=True, chats=chats or guard is not None, held=held, objected=guard == 'objected', before=before, seen=seen or ()), reads_access(request, authorization))
 
     @app.get('/api/card-history')
     def get_card_history(request: Request, key: Annotated[str, Query(min_length=1, max_length=400)], limit: Annotated[int, Query(ge=1, le=CARD_HISTORY_MAX)] = 100,
@@ -3413,6 +3424,20 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             return item
         name = slack.channel_name(item['value'])
         return {**item, 'channelName': name} if name else item
+
+    @app.get('/api/admin/guard-samples')
+    def get_admin_guard_samples(by: Annotated[str, Depends(require_admin)], days: Annotated[int, Query(ge=1, le=SAMPLE_DAYS_MAX)] = 7,
+                                kind: Annotated[Literal['question', 'answer'] | None, Query()] = None, limit: Annotated[int, Query(ge=1, le=SAMPLE_LIMIT_MAX)] = 200) -> list[dict]:
+        rows = store.guard_samples_list(days, kind, limit)
+        if rows:
+            store.add_activity(ADMIN_KIND, by, msg('guard.samples_read', count=len(rows)))
+        return rows
+
+    @app.delete('/api/admin/guard-samples')
+    def delete_admin_guard_samples(by: Annotated[str, Depends(require_admin)]) -> dict:
+        count = store.delete_guard_samples()
+        store.add_activity(ADMIN_KIND, by, msg('guard.samples_deleted', count=count))
+        return {'deleted': count}
 
     @app.get('/api/admin/settings')
     def get_admin_settings(by: Annotated[str, Depends(require_admin)]) -> dict:

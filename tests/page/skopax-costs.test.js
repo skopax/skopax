@@ -81,6 +81,8 @@ async function boot(opts) {
     url: 'https://skopax.example.com/' + (o.hash || ''), runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
       w.localStorage.setItem('skopax-live', '1');
+      if (o.i18n) { w.SKOPAX_I18N = o.i18n; w.document.cookie = 'skopax_lang=' + Object.keys(o.i18n)[0] + '; path=/'; }
+      else if (o.lang) { w.SKOPAX_I18N = {[o.lang]: JSON.parse(fs.readFileSync(require('path').join(__dirname, '..', '..', 'skopax', 'locale', o.lang, 'page.json'), 'utf8')).page}; w.document.cookie = 'skopax_lang=' + o.lang + '; path=/'; }
       if (o.days) w.localStorage.setItem('skopax-costs-days', o.days);
       w.scrollTo = () => {};
       w.Element.prototype.scrollIntoView = function () {};
@@ -568,7 +570,7 @@ async function theRunListShowsTheSplitBarAndLinksTheFullRunRecord() {
   const split = rows[0].querySelector('.csplit');
   //then
   assert.deepStrictEqual(rows.map((r) => r.dataset.run), ['r1', 'r4', 'r2']);
-  assert.deepStrictEqual(cells(rows[0]).slice(1), ['Investigator runs', 'pod', 'checkout-service / ERROR pattern', 'opus-5-5 \u00b7 medium \u00b7 advisor 2', '2', '95 s', '', '$1.50']);
+  assert.deepStrictEqual(cells(rows[0]).slice(1), ['Investigator runs', 'Investigator', 'checkout-service / ERROR pattern', 'opus-5-5 \u00b7 medium \u00b7 advisor 2', '2', '95 s', '', '$1.50']);
   assert.deepStrictEqual([link.getAttribute('href'), link.getAttribute('target'), link.getAttribute('rel')], ['/api/investigations/r1', '_blank', 'noopener'], 'the time opens the full run record');
   assert.deepStrictEqual([...split.children].map((b) => [b.className, b.style.width]), [['p-cacheRead', '40%'], ['p-input', '13.3%'], ['p-cacheWrite5m', '20%'], ['p-output', '26.7%']]);
   assert.strictEqual(split.title, 'Cache read $0.60 \u00b7 Input $0.20 \u00b7 Cache write $0.30 \u00b7 Cache write, long $0.00 \u00b7 Output $0.40 \u00b7 Web search $0.00');
@@ -1219,6 +1221,188 @@ async function plainCostsLinksAndHistoryKeepTheirOldShape() {
   console.log('PASS plain #t=costs and the History usage line keep working as before');
 }
 
+const TEMPLATES = [['run from this source', 'runs from this source'], ['run by this person', 'runs by this person'], ['run with this objection', 'runs with this objection'], ['run on this card', 'runs on this card']];
+
+async function aFilterHeadingIsOneSentenceThatEachLanguageWordsItself() {
+  //given
+  const tr = await boot({hash: '#t=costs', lang: 'tr'});
+  const de = await boot({hash: '#t=costs', lang: 'de'});
+  const plain = await boot({hash: '#t=costs', i18n: {de: {'{n} runs from this source: {label}': 'ohne Platzhalter', '{n} run from this source: {label}': 'nur {n}'}}});
+  await wait(200);
+  const head = (b) => b.doc.querySelector('#costs-runs h3').textContent;
+  const click = async (b, src) => { b.doc.querySelector('.csrc tr[data-source="' + src + '"] .cobj').click(); await wait(20); };
+  const turkish = TEMPLATES.map((t) => t.map((k) => tr.w.tx('{n} ' + k + ': {label}')));
+
+  //when
+  await click(tr, 'pod');
+  const trOne = head(tr);
+  await click(de, 'pod');
+  const deOne = head(de);
+  await click(plain, 'pod');
+  const fellBackOne = head(plain);
+  const manyBody = costsBody(7);
+  manyBody.runs = manyBody.runs.concat([Object.assign({}, manyBody.runs[0], {id: 'r5'})]);
+  de.w.renderCosts(manyBody);
+  const deMany = head(de);
+  plain.w.renderCosts(manyBody);
+  const fellBackMany = head(plain);
+
+  //then
+  assert.deepStrictEqual(turkish, [
+    ['Bu kaynaktan {n} \u00e7al\u0131\u015ft\u0131rma: {label}', 'Bu kaynaktan {n} \u00e7al\u0131\u015ft\u0131rma: {label}'],
+    ['Bu ki\u015fiden {n} \u00e7al\u0131\u015ft\u0131rma: {label}', 'Bu ki\u015fiden {n} \u00e7al\u0131\u015ft\u0131rma: {label}'],
+    ['Bu itiraz\u0131 alan {n} \u00e7al\u0131\u015ft\u0131rma: {label}', 'Bu itiraz\u0131 alan {n} \u00e7al\u0131\u015ft\u0131rma: {label}'],
+    ['Bu kartta {n} \u00e7al\u0131\u015ft\u0131rma: {label}', 'Bu kartta {n} \u00e7al\u0131\u015ft\u0131rma: {label}']]);
+  assert.ok(trOne.startsWith('Bu kaynaktan 1 \u00e7al\u0131\u015ft\u0131rma: '), trOne);
+  assert.ok(deOne.startsWith('1 Lauf aus dieser Quelle: '), deOne);
+  assert.ok(deMany.startsWith('2 L\u00e4ufe aus dieser Quelle: '), deMany);
+  assert.ok(fellBackOne.startsWith('1 run from this source: Investigator runs'), 'a template that lost its placeholders falls back to English: ' + fellBackOne);
+  assert.ok(fellBackMany.startsWith('2 runs from this source: Investigator runs'), fellBackMany);
+  assert.deepStrictEqual(tr.errors.concat(de.errors, plain.errors), []);
+  tr.dom.window.close();
+  de.dom.window.close();
+  plain.dom.window.close();
+  console.log('PASS a filter heading is one sentence that each language words itself');
+}
+
+async function theModelsCellShowsTheTwoMostUsedAndCountsTheRest() {
+  //given
+  const {dom, w, doc, errors} = await boot();
+  doc.getElementById('tab-costs').click();
+  await wait(100);
+  const body = costsBody(7);
+  body.sources[0].models = {'claude-haiku-5-5': 12, 'claude-sonnet-5-5': 153, 'claude-opus-5-5': 40, 'gpt-6.2-sol': 3};
+  body.sources[0].advisor = Object.assign({}, body.sources[0].advisor, {models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']});
+  body.sources[1].models = {'claude-opus-5-5': 1, 'claude-sonnet-5-5': 5};
+
+  //when
+  w.renderCosts(body);
+  const cell = doc.querySelector('.csrc tr[data-source="pod"] .cmodels');
+  const advisor = doc.querySelector('.csrc tr.csrc-advisor .cmodels');
+  const two = doc.querySelector('.csrc tr[data-source="page"] .cmodels');
+
+  //then
+  assert.strictEqual(cell.textContent, 'sonnet-5-5 153 \u00b7 opus-5-5 40 +2');
+  assert.strictEqual(cell.title, 'sonnet-5-5 153 \u00b7 opus-5-5 40 \u00b7 haiku-5-5 12 \u00b7 gpt-6.2-sol 3', 'the title lists every model');
+  assert.strictEqual(advisor.textContent, 'opus-5-5 \u00b7 sonnet-5-5 +1');
+  assert.strictEqual(advisor.title, 'opus-5-5 \u00b7 sonnet-5-5 \u00b7 haiku-5-5');
+  assert.strictEqual(two.textContent, 'sonnet-5-5 5 \u00b7 opus-5-5 1', 'two models show whole, with no +N');
+  assert.ok(!two.hasAttribute('title') || two.title === 'sonnet-5-5 5 \u00b7 opus-5-5 1');
+  assert.deepStrictEqual(errors, []);
+  dom.window.close();
+  console.log('PASS the models cell shows the two most used models and counts the rest');
+}
+
+async function theSourceTableAndTheRunSourceCellNeverWrapAndScrollInsideTheirBox() {
+  //given
+  const {dom, w, doc, errors} = await boot({hash: '#t=costs', guard: 'noted', objections: [objectionRun('o1', {contradicted: 2})]});
+  await wait(200);
+  doc.querySelector('.csrc-guard .cobj[data-value="contradicted"]').click();
+  await wait(20);
+  const style = (el) => w.getComputedStyle(el);
+  const row = doc.querySelector('.csrc tr[data-source="pod"]');
+  const numeric = [...row.querySelectorAll('td.num')];
+  const tag = doc.querySelector('#costs-runs .cobj-n');
+
+  //then
+  assert.ok(numeric.length >= 11 && numeric.every((td) => style(td).whiteSpace === 'nowrap'), 'every numeric cell stays on one line');
+  assert.strictEqual(style(row.firstElementChild).whiteSpace, 'nowrap', 'so does the source cell');
+  assert.strictEqual(style(row.querySelector('.cmodels')).whiteSpace, 'nowrap', 'and the models cell');
+  assert.strictEqual(style(doc.querySelector('.csrc-guard .cmodels')).whiteSpace, 'normal', 'the objection line may still wrap');
+  assert.strictEqual(style(tag.closest('td')).whiteSpace, 'nowrap', 'the source label and its objection tag stay on one line');
+  assert.ok(/^(auto|scroll)$/.test(style(doc.querySelector('#costs-sources .box')).overflowX), 'a wide table scrolls inside its box');
+  assert.ok(/^(auto|scroll)$/.test(style(doc.querySelector('#costs-runs .box')).overflowX));
+  assert.deepStrictEqual(errors, []);
+  dom.window.close();
+  console.log('PASS the source table and the run source cell never wrap and scroll inside their box');
+}
+
+async function aSourceThatIsNeverCachedShowsADashNotZeroPercent() {
+  //given
+  const {dom, w, doc, errors} = await boot();
+  doc.getElementById('tab-costs').click();
+  await wait(100);
+  const body = costsBody(7);
+  const never = ['gate', 'smalltalk', 'pagescan', 'selfreview', 'threadsummary', 'guard'];
+  const cached = ['pod', 'page', 'slack', 'chat', 'assess', 'mcp'];
+  body.sources = never.concat(cached).map((id, n) => Object.assign({}, body.sources[1], {source: id, cacheHit: n < never.length ? 0 : n === 6 ? 0.95 : 0}));
+
+  //when
+  w.renderCosts(body);
+  const shown = (id) => cells(doc.querySelector('.csrc tr[data-source="' + id + '"]'))[10];
+
+  //then
+  assert.deepStrictEqual(never.map(shown), never.map(() => '\u2013'), 'an uncached source has no hit share, whatever the payload holds');
+  assert.deepStrictEqual(cached.map(shown), ['95 %', '0 %', '0 %', '0 %', '0 %', '0 %'], 'a cached source keeps its real zero');
+  assert.deepStrictEqual(errors, []);
+  dom.window.close();
+  console.log('PASS a source that is never cached shows a dash, not 0 percent');
+}
+
+async function theInvestigatorShowsUnderItsNameForTheStoredValueAndTheLegacyOne() {
+  //given
+  const {dom, w, doc, errors} = await boot();
+  doc.getElementById('tab-costs').click();
+  await wait(100);
+  w.BRAND.podBy = 'Claude (pod)';
+  const got = [];
+  w.URL.createObjectURL = (b) => { got.push(b); return 'blob:costs'; };
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLAnchorElement.prototype.click = function () {};
+  const body = costsBody(7);
+  body.runs = [body.runs[0], Object.assign({}, body.runs[0], {id: 'r7', by: 'Claude (pod)'})];
+  body.topAskers = [{by: 'pod', runs: 1, calls: 1, usd: 0.4}, {by: 'Claude (pod)', runs: 1, calls: 1, usd: 0.3}];
+  const who = (b) => doc.querySelector('#costs-people .cobj[data-filter="by"][data-value="' + b + '"]');
+
+  //when
+  w.renderCosts(body);
+  const table = [...doc.querySelectorAll('#costs-runs tbody tr')].map((r) => cells(r)[2]);
+  const buttons = [who('pod').textContent, who('Claude (pod)').textContent];
+  who('pod').click();
+  await wait(20);
+  const heading = doc.querySelector('#costs-runs h3').textContent;
+  doc.querySelector('#costs-runs .ccsv').click();
+  const csv = (await got[0].text()).split('\r\n');
+
+  //then
+  assert.deepStrictEqual(table, ['Investigator', 'Investigator']);
+  assert.deepStrictEqual(buttons, ['Investigator', 'Investigator']);
+  assert.ok(heading.startsWith('1 run by this person: Investigator '), heading);
+  assert.ok(csv[1].startsWith('"' + body.runs[0].at + '","Investigator runs","Investigator",'), csv[1]);
+  assert.deepStrictEqual(errors, []);
+  dom.window.close();
+  console.log('PASS the investigator shows under its name for the stored value and the legacy one');
+}
+
+async function aTranslatedHeadingIsTextAndALabelIsNeverSubstitutedTwice() {
+  //given
+  const hostile = {'{n} run from this source: {label}': '<b>x</b> & {n} :: {label}'};
+  const {dom, w, doc, errors} = await boot({hash: '#t=costs', i18n: {de: hostile}});
+  await wait(200);
+  doc.querySelector('.csrc tr[data-source="pod"] .cobj').click();
+  await wait(20);
+  const h3 = doc.querySelector('#costs-runs h3');
+  const text = h3.firstChild.textContent;
+  const made = h3.querySelectorAll('b').length;
+  const body = costsBody(7);
+  body.topAskers = [{by: '{n} {label}', runs: 1, calls: 1, usd: 0.1}];
+  body.runs[0] = Object.assign({}, body.runs[0], {by: '{n} {label}'});
+
+  //when
+  w.renderCosts(body);
+  doc.querySelector('#costs-people .cobj[data-filter="by"]').click();
+  await wait(20);
+  const label = doc.querySelector('#costs-runs h3').firstChild.textContent;
+
+  //then
+  assert.strictEqual(made, 0, 'no element is created from the translation');
+  assert.ok(text.startsWith('<b>x</b> & 1 :: Investigator runs'), text);
+  assert.ok(label.startsWith('1 run by this person: {n} {label}'), label);
+  assert.deepStrictEqual(errors, []);
+  dom.window.close();
+  console.log('PASS a translated heading is text and a label is never substituted twice');
+}
+
 (async () => {
   await theCostsTabSitsNextToHistoryAndLoadsWhenOpened();
   await theRangeSwitchRefetchesAndRemembersTheChoice();
@@ -1262,4 +1446,10 @@ async function plainCostsLinksAndHistoryKeepTheirOldShape() {
   await badCostsLinksAreDroppedQuietly();
   await anAdminObjectionLinkWorksAndLosingAdminDropsItFromTheAddress();
   await plainCostsLinksAndHistoryKeepTheirOldShape();
+  await aFilterHeadingIsOneSentenceThatEachLanguageWordsItself();
+  await theModelsCellShowsTheTwoMostUsedAndCountsTheRest();
+  await theSourceTableAndTheRunSourceCellNeverWrapAndScrollInsideTheirBox();
+  await aSourceThatIsNeverCachedShowsADashNotZeroPercent();
+  await theInvestigatorShowsUnderItsNameForTheStoredValueAndTheLegacyOne();
+  await aTranslatedHeadingIsTextAndALabelIsNeverSubstitutedTwice();
 })().catch((e) => { console.error(e); process.exit(1); });

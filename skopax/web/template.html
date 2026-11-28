@@ -2363,8 +2363,9 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 #costs-runs .cobj-all, #costs-runs .ccsv { vertical-align: 1px; }
 #costs-runs .cobj-all { margin-left: 8px; }
 .csrc th, .csrc td, .cruns th, .cruns td { padding-inline: 8px; }
-.csrc td:first-child { white-space: nowrap; }
+.csrc td:first-child, .csrc td.num, .csrc td.cmodels:not([colspan]), .cruns td.csource { white-space: nowrap; }
 .cmodels { font-family: var(--font-data); font-size: 0.8rem; color: var(--fg-2); white-space: normal; }
+.cruns .cobj-n { margin-inline-start: 4px; }
 .cwhat { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cmodel { white-space: nowrap; }
 .csplit { display: inline-flex; gap: 2px; width: 80px; height: 10px; vertical-align: middle; }
