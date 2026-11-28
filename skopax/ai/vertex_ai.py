@@ -294,14 +294,15 @@ def google_credentials(conn: Connection, token_dir: str):
 
 
 class Locked(httpx2.BaseTransport):
-    def __init__(self, host: str, inner: httpx2.BaseTransport):
+    def __init__(self, host: str, inner: httpx2.BaseTransport, blocked: str = 'vertex.endpoint_blocked'):
         self.host = host
         self.inner = inner
+        self.blocked = blocked
 
     def handle_request(self, request: httpx2.Request) -> httpx2.Response:
         url = request.url
         if url.scheme != 'https' or url.host != self.host or url.port not in (None, 443):
-            raise httpx2.ConnectError(msg('vertex.endpoint_blocked'), request=request)
+            raise httpx2.ConnectError(msg(self.blocked), request=request)
         return self.inner.handle_request(request)
 
     def close(self) -> None:

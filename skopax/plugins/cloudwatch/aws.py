@@ -14,7 +14,7 @@ from skopax.contract import HttpError, Transport, Unreachable, send
 from skopax.kit import env as env_kit
 from skopax.redact import redact_secrets
 from skopax.remote import JSON_ACCEPT, PAGE_READ, Reply
-from skopax.plugins.cloudwatch.sigv4 import Credentials, signed_headers
+from skopax.kit.sigv4 import Credentials, signed_headers
 
 NAME = 'CloudWatch'
 TIMEOUT = 20

@@ -17,7 +17,7 @@ from packaging.version import InvalidVersion, Version
 import skopax
 from skopax.bounded import HOOK_TIMEOUT_S, Bound
 from skopax.chattext import STARTERS_MAX as CHAT_STARTERS_MAX, TEXT_MAX as CHAT_TEXT_MAX, chat_kept, chat_problem, tree_problem
-from skopax.contract import CATEGORIES, Corpus, ECHO_FIELD, NODE_FIELD, NODE_VIA, ROUTE_ECHO, EDITIONS, FIELD_KINDS, ID, SEPARATORS, SUGGEST_KINDS, KNOWLEDGE_INLINE_MAX, TOOL_KINDS, CardType, Check, Knowledge, Locale, OrgPack, Outbound, Panel, Plugin, Redaction, Setup, Tag, TagRule, Tool
+from skopax.contract import CATEGORIES, Corpus, ECHO_FIELD, NODE_FIELD, NODE_VIA, ROUTE_ECHO, EDITIONS, FIELD_KINDS, ID, SEPARATORS, SUGGEST_KINDS, KNOWLEDGE_INLINE_MAX, TOOL_KINDS, CardType, Check, Knowledge, Locale, OnCall, OrgPack, Outbound, Panel, Plugin, Redaction, Setup, Tag, TagRule, Tool
 from skopax.errkind import Authored, kind as exc_kind
 from skopax.messages import LANG_TAG, msg, refusal as message_refusal
 
@@ -39,11 +39,13 @@ BUILTIN: tuple[str, ...] = (
     'skopax.plugins.teams',
     'skopax.plugins.confluence',
     'skopax.plugins.argocd',
+    'skopax.plugins.railway',
     'skopax.plugins.capacity',
     'skopax.plugins.grafana',
     'skopax.plugins.zabbix',
     'skopax.plugins.loki',
     'skopax.plugins.cloudwatch',
+    'skopax.plugins.datadog',
     'skopax.plugins.kafka',
     'skopax.plugins.redis',
     'skopax.plugins.batch_jobs',
@@ -61,6 +63,7 @@ BUILTIN: tuple[str, ...] = (
     'skopax.plugins.safe_browsing',
     'skopax.plugins.app_stores',
     'skopax.plugins.crashlytics',
+    'skopax.plugins.sentry',
     'skopax.plugins.ga4',
     'skopax.plugins.gtm',
     'skopax.plugins.google_ads',
@@ -73,6 +76,7 @@ BUILTIN: tuple[str, ...] = (
     'skopax.plugins.sharepoint',
     'skopax.plugins.mail_server',
     'skopax.plugins.email_route',
+    'skopax.plugins.pagerduty',
 )
 CORE_PREFIXES = (
     'core',
@@ -96,7 +100,7 @@ CORE_PREFIXES = (
     'agent',
     'small-talk',
 )
-CORE_RAN = ('manual', 'slack-posts', 'selfreview', 'certs', 'jira-links', 'custom-checks')
+CORE_RAN = ('manual', 'slack-posts', 'selfreview', 'certs', 'jira-links', 'custom-checks', 'slo')
 BRIDGE_PREFIX = 'mcp_'
 CORE_STATE = frozenset({'anomalies', 'history', 'muted', 'retired', 'warned', 'summary', 'sources', 'serverPushes', 'serverPasses', 'initialized', 'conflict', 'rev', 'updatedAt', 'archiveHours', 'connected', '_id'})
 TOOL_NAME = re.compile(r'[a-zA-Z0-9_-]{1,64}')
@@ -138,7 +142,7 @@ LOCALE_NAMES = {'months': MONTHS, 'days': DAYS}
 LOOSE_DOLLAR = re.compile(r'\$(?![1-9])')
 SHOWN_MAX = 60
 PANEL_TAB = re.compile(r'[a-z][a-z0-9-]{1,30}')
-CORE_TABS = ('anoms', 'reqs', 'chat', 'inv', 'svcs', 'info', 'lat', 'rels', 'reps', 'slack', 'hist', 'acts', 'costs', 'tools', 'mcp', 'review', 'docs', 'prefs', 'settings', 'access', 'workspaces', 'integrations', 'features', 'ai', 'changes')
+CORE_TABS = ('anoms', 'reqs', 'chat', 'inv', 'svcs', 'info', 'lat', 'rels', 'reps', 'slack', 'hist', 'acts', 'costs', 'tools', 'mcp', 'slos', 'review', 'docs', 'prefs', 'settings', 'access', 'workspaces', 'integrations', 'features', 'ai', 'changes')
 NAV_GROUPS = ('main', 'observe', 'activity', 'connect', 'more')
 RESERVED_TABS = ()
 PAGE_LABEL_MAX = 24
@@ -792,6 +796,10 @@ def _card_type_ok(item: object) -> bool:
             and (item.alias == '' or (bool(TAG_ID.fullmatch(item.alias)) and item.alias != item.sig)))
 
 
+def _on_call_ok(item: object) -> bool:
+    return isinstance(item, OnCall) and callable(item.lookup) and (item.page is None or callable(item.page))
+
+
 def _card_types(plugin: Plugin) -> None:
     for check in plugin.checks:
         if not isinstance(check.own_findings, bool):
@@ -800,6 +808,8 @@ def _card_types(plugin: Plugin) -> None:
         raise _why('shape', what='card_text')
     if plugin.deploy_report is not None and not callable(plugin.deploy_report):
         raise _why('shape', what='deploy_report')
+    if plugin.on_call is not None and not _on_call_ok(plugin.on_call):
+        raise _why('shape', what='on_call')
     if not isinstance(plugin.card_types, (tuple, list)):
         raise _why('shape', what='card_types')
     seen = set()

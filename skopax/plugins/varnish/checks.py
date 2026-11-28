@@ -36,7 +36,8 @@ GET = 'varnish.method.keyword == "GET" AND varnish.cache_status.keyword IS NOT N
 MISSES_KQL = 'varnish.cache_status:"miss" and varnish.method:"GET"'
 COLUMNS = ('varnish.path', 'varnish.query_string', 'varnish.response_code', 'varnish.content_type')
 LINK_LABEL = 'Varnish misses in Kibana'
-NO_PEER = 'error: no Elasticsearch instance is chosen'
+NEED_SOURCE = 'Choose an Elasticsearch instance with the Varnish logs, a Prometheus instance with the Varnish exporter, or both.'
+NO_PEER = f'error: {NEED_SOURCE}'
 QUIET = 'ok \u00b7 no data'
 
 
@@ -143,7 +144,7 @@ def misses_link(target: Target, since: str) -> list[dict]:
     return card_urls(LINK_LABEL, discover_for(target.ui, MISSES_KQL, since, columns=COLUMNS))
 
 
-def evaluate_ratio(rows: dict, rules: Mapping[str, float], target: Target) -> tuple[dict | None, dict]:
+def evaluate_ratio(rows: dict, rules: Mapping[str, float], target: Target, noun: str = 'GET requests') -> tuple[dict | None, dict]:
     now, req = share(rows, 'now')
     d1, _ = share(rows, 'd1')
     d7, _ = share(rows, 'd7')
@@ -152,7 +153,7 @@ def evaluate_ratio(rows: dict, rules: Mapping[str, float], target: Target) -> tu
         return None, section
     sev = 'crit' if now < rules['crit_share'] * min(d1, d7) else 'warn'
     x = anomaly('varnish', 'varnish-hit', target.ns, target.svc, 'ratio', sev, round(now, 1), round(d1, 1), round(d7, 1), '%', 'Varnish hit ratio',
-                f'Varnish served {round(now)} % of {req:,} GET requests from cache in the last 60 min, against {round(d1)} % a day and {round(d7)} % a week earlier. '
+                f'Varnish served {round(now)} % of {req:,} {noun} from cache in the last 60 min, against {round(d1)} % a day and {round(d7)} % a week earlier. '
                 'More misses send more traffic to the backend. A VCL change, a new query value in links (query values are part of the cache key), or a cache purge does this.',
                 5, f'{sev.upper()} Varnish hit ratio {round(now)} % (1d {round(d1)} % / 7d {round(d7)} %)')
     return x, section
@@ -242,17 +243,17 @@ def reach(ctx: Context) -> tuple[Peer | None, Target | None]:
     return (peer, target_of(ctx.instance.config, peer.info.config)) if peer is not None else (None, None)
 
 
-def run_varnish(ctx: Context) -> Sweep:
+def run_varnish(ctx: Context, otherwise: Callable[[Context], Sweep] | None = None) -> Sweep:
     peer, target = reach(ctx)
     if peer is None:
-        return Sweep(PassResult('varnish', False, NO_PEER))
+        return otherwise(ctx) if otherwise is not None else Sweep(PassResult('varnish', False, NO_PEER))
     return run_ratio(client_for(peer.info, peer.http()), ctx.now, ctx.rules('rules'), target)
 
 
-def run_cache(ctx: Context) -> Sweep:
+def run_cache(ctx: Context, otherwise: Callable[[Context], Sweep] | None = None) -> Sweep:
     peer, target = reach(ctx)
     if peer is None:
-        return Sweep(PassResult('varnish-cache', False, NO_PEER))
+        return otherwise(ctx) if otherwise is not None else Sweep(PassResult('varnish-cache', False, NO_PEER))
     return run_daily(client_for(peer.info, peer.http()), ctx.now, ctx.rules('rules'), target)
 
 

@@ -140,6 +140,7 @@ function tabPath(id) {
   if (id === 'svcs') return kind === 'all' ? id : id + '/' + kind;
   if (id === 'chat') return chatPath();
   if (id === 'costs') return costsPath();
+  if (id === 'slos') return sloPath();
   if (id === 'access' && typeof ACCESS_TAB !== 'undefined' && ACCESS_TAB !== 'people') return id + '/' + ACCESS_TAB;
   return id;
 }
@@ -180,6 +181,7 @@ function openTabPath(raw) {
     return;
   }
   if (id === 'chat') openChatPath(parts.slice(1));
+  if (id === 'slos') sloWant(sub);
   if (id === 'integrations' && typeof intWant === 'function') intWant(sub === 'mcp' ? parts[2] || '' : '', sub === 'signin-expired');
   if (id === 'access' && typeof accWant === 'function') accWant(sub);
   showTab(id);
@@ -254,6 +256,7 @@ function showTab(id) {
   if ((id === 'reps' || id === 'rels' || id === 'slack') && reports) reports.refresh();
   if (typeof ntTab === 'function') ntTab(id === 'slack');
   if (id === 'costs') loadCosts();
+  if (id === 'slos') loadSlos();
   if (id === 'tools') loadTools();
   if (id === 'mcp') loadMcpInfo();
   if (id === 'reqs') loadRequests();

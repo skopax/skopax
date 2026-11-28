@@ -35,6 +35,7 @@ from skopax.cardposts import CardPosts, REDRAW_MARK, drawn_sig
 from skopax.codehosts import CodeHosts
 from skopax.auth import LOGIN_COOKIE, LOGIN_SECONDS, SESSION_COOKIE, bearer_token, safe_next
 from skopax import actions as page_actions
+from skopax.oncall import NOT_A_PERSON, NOT_PEOPLE, TOO_MANY, OnCalls
 from skopax import __version__, backfill, brand, causes, clock as clocks, costs, drafts, history, information, messages, redact as redaction, tags, toolusage
 from skopax.jiralinks import JiraLinks
 from skopax.jirafields import ROLES as JIRA_FIELD_ROLES, JiraFields, dialog_view, field_choices
@@ -79,7 +80,7 @@ from skopax.chatui.text import set_texts as set_chat_texts
 from skopax.assign import Assigner, Invalid as AssignInvalid, people_of, slug
 from skopax.jiralinks import ticket_projects
 from skopax.autoassign import AutoAssign
-from skopax.models import email_allowed, NoticesReadIn, NameIn, PasswordIn, AssigneeIn, ChatIn, ChatShareIn, ActionIn, ActionPatch, ActionStatus, Assessment, DeployIn, DeployReportIn, GateExamplesIn, InvestigateIn, PostdeployIgnoreIn, Note, ReportBriefIn, SelfReviewIn, ReportSlackDraftIn, SlackDraftIn, SlackHoldIn, SlackPostIn, SlackUpdateIn, SmallTalkIn, TagIn, TagOwnersIn, TagAutoIn, TagColorIn, BusinessIn, AdminSettingIn, InstanceIn, InstancePatch, PluginSwitchIn, PluginTestIn, FieldSuggestIn, TokenIn, UserIn, UserPatch, FeatureIn, AiKeyIn, AiKeyTestIn, AiConnectionIn, AiConnectionTestIn, VertexConnectionIn, VertexConnectionTestIn
+from skopax.models import email_allowed, NoticesReadIn, NameIn, PasswordIn, AssigneeIn, ChatIn, ChatShareIn, ActionIn, ActionPatch, ActionStatus, Assessment, DeployIn, DeployReportIn, GateExamplesIn, InvestigateIn, PostdeployIgnoreIn, Note, ReportBriefIn, SelfReviewIn, ReportSlackDraftIn, SlackDraftIn, SlackHoldIn, SlackPostIn, SlackUpdateIn, SmallTalkIn, TagIn, TagOwnersIn, TagAutoIn, TagColorIn, BusinessIn, AdminSettingIn, InstanceIn, InstancePatch, PluginSwitchIn, PluginTestIn, FieldSuggestIn, TokenIn, UserIn, UserPatch, FeatureIn, AiKeyIn, AiKeyTestIn, AiConnectionIn, AiConnectionTestIn, VertexConnectionIn, VertexConnectionTestIn, BedrockConnectionIn, BedrockConnectionTestIn
 from skopax.selfreview import BY as SELF_REVIEW_BY, SelfReview, self_service, gather as review_facts, review_slot_offset
 from skopax.slackhealth import OFFSET as SLACK_POSTS_OFFSET, PASS as SLACK_POSTS, PERIOD as SLACK_POSTS_PERIOD, slack_posts_pass
 from skopax.jiraaccess import PASS as JIRA_ACCESS, access_pass as jira_access_pass
@@ -130,15 +131,17 @@ from skopax.plugintools import PluginTools
 from skopax.runtime import Runtime, SuggestFailed
 from skopax.monitor import rules_of as monitor_rules
 from skopax.probe import CERT_RULES, Probe, cert_pass, core_targets, google_hosts, public as public_reach, summary as probe_summary
-from skopax import promqlroutes
+from skopax import promqlroutes, sloroutes
 from skopax.promqlchecks import JOB_OFFSET as CUSTOM_CHECKS_OFFSET, JOB_PERIOD as CUSTOM_CHECKS_PERIOD, PASS as CUSTOM_CHECKS, CustomChecks
+from skopax.slo import JOB_OFFSET as SLO_OFFSET, JOB_PERIOD as SLO_PERIOD, PASS as SLO_PASS, Slos
 from skopax.sweepout import Outputs
 from skopax.sweeps import Reads, Sweeper, owned, pass_name, watched
 from skopax.sealer import Sealer, master_key, stored_key
 from skopax import ai as ai_module, aiuses
-from skopax.ai import Clients, compat_ai, vertex_ai, route as ai_route
+from skopax.ai import Clients, bedrock_ai, compat_ai, vertex_ai, route as ai_route
 from skopax.aikey import AiConnections, AiKey, AiKeys, InvalidKey, TestBusy, UnknownConnection
 from skopax.vertexkey import VertexConnections
+from skopax.bedrockkey import BedrockConnections
 from skopax.remote import Transport
 from skopax.sessions import LOGIN_KIND, SESSION_KIND, Sessions, User, role_at_least, session_secret
 from skopax.roles import Resolvers, role_map
@@ -219,6 +222,7 @@ CLEAR_NOTE_OFFSET = 210
 PROBE_PERIOD = 900
 PROBE_OFFSET = 240
 ASK_WINDOW_S = 3600
+ONCALL_READS = 30
 PAGE_ASK_SOURCES = ('page', 'api')
 ACCESS_KIND = 'access'
 ADMIN_KIND = 'admin'
@@ -520,7 +524,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
                investigator: Investigator | None = None, anthropic_client=None, slack_socket=None,
                kube: Kube | None = None, operators_lookup: Callable[[str], bool] | None = None, registry: Registry | None = None,
                transport: Transport | None = None, sources: SourceSet | None = None, ai_factory: Callable[..., object] | None = None, openai_factory: Callable[..., object] | None = None,
-               compat_factory: Callable[..., object] | None = None, vertex_factory: Callable[..., object] | None = None, clients: Mapping[str, object] | None = None, probe: Probe | None = None, sso_http: SsoHttp | None = None,
+               compat_factory: Callable[..., object] | None = None, vertex_factory: Callable[..., object] | None = None, bedrock_factory: Callable[..., object] | None = None, clients: Mapping[str, object] | None = None, probe: Probe | None = None, sso_http: SsoHttp | None = None,
                clock: Callable[[], float] | None = None) -> FastAPI:
     clock = clock or time.time
     if settings is None:
@@ -1092,8 +1096,13 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     vertex_ai.bind(vertex_connections, lambda: settings.vertex_token_dir, vertex_factory)
     vertex_ai.register(ai_module)
     vertex_connections.changed = lambda: live.refresh(force=True)
-    vertex_connections.taken = lambda name: ai_connections.get(name) is not None
-    ai_connections.taken = lambda name: vertex_connections.get(name) is not None
+    bedrock_connections = BedrockConnections(db, get_sealer, lambda: stored_key(db), live.tunables, make=bedrock_factory)
+    bedrock_ai.bind(bedrock_connections, bedrock_factory)
+    bedrock_ai.register(ai_module)
+    bedrock_connections.changed = lambda: live.refresh(force=True)
+    vertex_connections.taken = lambda name: ai_connections.get(name) is not None or bedrock_connections.get(name) is not None
+    ai_connections.taken = lambda name: vertex_connections.get(name) is not None or bedrock_connections.get(name) is not None
+    bedrock_connections.taken = lambda name: ai_connections.get(name) is not None or vertex_connections.get(name) is not None
     try:
         ai_connections.refresh()
     except Exception as e:
@@ -1102,6 +1111,10 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         vertex_connections.refresh()
     except Exception as e:
         log.warning('the stored Vertex AI connections were not read at start, reading them again shortly: %s', kind(e))
+    try:
+        bedrock_connections.refresh()
+    except Exception as e:
+        log.warning('the stored Amazon Bedrock connections were not read at start, reading them again shortly: %s', kind(e))
     provider_keys = {ANTHROPIC: aikey.current, OPENAI: openai_key.current}
     keyed_clients = Clients(lambda: settings.ai_provider, provider_keys, lambda k: None, 10.0, 0, anthropic_client)
     live.keyed = keyed_clients.keyed
@@ -1166,11 +1179,23 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         if information.is_item(card):
             raise HTTPException(status.HTTP_409_CONFLICT, msg('cards.information_item', key=key))
 
+    on_calls = OnCalls(runtime, lambda: base_url)
+    oncall_throttle = Throttle(db, limit=ONCALL_READS, window_seconds=60)
+
+    def page_oncall(action: dict) -> str:
+        by = str(action.get('requestedBy') or '')
+        done = on_calls.page(store.anomaly(action['key']), by)
+        try:
+            store.add_activity('oncall', by, f"{done} \u00b7 {action['key']}", key=action['key'])
+        except Exception as e:
+            log.error('a page went out but its Activity line was not written: %s', kind(e))
+        return done
+
     def apply_card_action(action: dict) -> str:
         before = notes.watch(action)
         seen = notices.watch(action)
         linked = backlinks.watch(action)
-        result = page_actions.apply(store, action, jira, settings, notify=task_notice, extra_projects=plugin_projects(), name_of=user_name, meta=jira_fields.create_meta, field_kind=jira_fields.field_kind)
+        result = page_actions.apply(store, action, jira, settings, notify=task_notice, extra_projects=plugin_projects(), name_of=user_name, meta=jira_fields.create_meta, field_kind=jira_fields.field_kind, pager=page_oncall)
         notes.applied(action, before)
         notices.applied(action, seen)
         card_posts.after(action)
@@ -1431,6 +1456,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
 
     sweeper = Sweeper(runtime, store, server_apply, enrich=enrich_keys, outputs=Outputs(store, slack, attacher, base_url, lambda: settings.screenshot_max_per_day, auto=lambda: features.on('slack-autosend'), posting=posting_cards, mail=part_mail))
     custom_checks = CustomChecks(store, runtime, server_apply)
+    slos = Slos(store, runtime, server_apply)
 
     def refresh_languages() -> None:
         core = list(core_locales.packs())
@@ -1482,6 +1508,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         Job('probe', PROBE_PERIOD, PROBE_OFFSET, probe_run, enabled=lambda: settings.probe),
         Job('version-check', VERSION_PERIOD, VERSION_OFFSET + jitter_of(base_settings.mongo_uri + base_settings.mongo_db), versions.scheduled, lambda: features.on('update-check')),
         Job(CUSTOM_CHECKS, CUSTOM_CHECKS_PERIOD, CUSTOM_CHECKS_OFFSET, custom_checks.run_once, custom_checks.enabled),
+        Job(SLO_PASS, SLO_PERIOD, SLO_OFFSET, slos.run_once, slos.enabled),
         Job(tagreport.RUN, tagreport.PERIOD, tagreport.OFFSET, tag_report.run_once, lambda: tag_report.scheduled),
         Job(warndigest.RUN, warndigest.PERIOD, warndigest.OFFSET, warn_digest.run_once, lambda: warn_digest.scheduled),
         Job(costalert.RUN, costalert.PERIOD, costalert.OFFSET, cost_alert.run_once, lambda: cost_alert.scheduled),
@@ -1791,6 +1818,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             await asyncio.to_thread(openai_key.refresh)
             await asyncio.to_thread(ai_connections.refresh)
             await asyncio.to_thread(vertex_connections.refresh)
+            await asyncio.to_thread(bedrock_connections.refresh)
             await asyncio.to_thread(sso_secret.refresh)
             await asyncio.to_thread(lambda: slack.enabled and slack_people.lookup())
         except PyMongoError as e:
@@ -1837,6 +1865,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         openai_keying = asyncio.create_task(openai_key.loop())
         compat_keying = asyncio.create_task(ai_connections.loop())
         vertex_keying = asyncio.create_task(vertex_connections.loop())
+        bedrock_keying = asyncio.create_task(bedrock_connections.loop())
         sso_keying = asyncio.create_task(sso_secret.loop())
         deciding = None
         if instances.age() is not None or listen_mode == 'off':
@@ -1848,7 +1877,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             async with mcp_manager.run():
                 yield
         finally:
-            running = [t for t in (task, jobs, ticking, following, keying, openai_keying, compat_keying, vertex_keying, sso_keying, first_probe, first_version, deciding, redrawing) if t is not None]
+            running = [t for t in (task, jobs, ticking, following, keying, openai_keying, compat_keying, vertex_keying, bedrock_keying, sso_keying, first_probe, first_version, deciding, redrawing) if t is not None]
             for t in running:
                 t.cancel()
             await asyncio.gather(*running, return_exceptions=True)
@@ -1977,6 +2006,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     app.state.aikey = aikey
     app.state.ai_connections = ai_connections
     app.state.vertex_connections = vertex_connections
+    app.state.bedrock_connections = bedrock_connections
     app.state.openai_key = openai_key
     app.state.self_review = self_review
     app.state.replier = replier
@@ -2292,6 +2322,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             return JSONResponse({'detail': msg('compat.invalid')}, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
         if getattr(request.scope.get('route'), 'path', '').startswith('/api/admin/ai-vertex'):
             return JSONResponse({'detail': msg('vertex.invalid')}, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
+        if getattr(request.scope.get('route'), 'path', '').startswith('/api/admin/ai-bedrock'):
+            return JSONResponse({'detail': msg('bedrock.invalid')}, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
         if getattr(request.scope.get('route'), 'path', '').startswith('/api/admin/users'):
             return refused_user(e)
         return await refused_request(request, e)
@@ -2758,10 +2790,24 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             'admin': bool(user and user.admin),
             'chat': chat_at_boot,
         }
+        if user and on_calls.on():
+            out['onCall'] = True
         out['features'] = {f.id: features.on(f.id) for f in FEATURES}
         out['featureOff'] = {f.id: off_text(f.id) for f in FEATURES if not features.on(f.id)}
         out['instances'] = instance_menu(settings, live.instance_links(), workspace_icon_url())
         return out
+
+    @app.get('/api/oncall')
+    def get_oncall(key: Annotated[str, Query(min_length=1, max_length=500)], by: Annotated[str, Depends(require_login)]) -> dict:
+        if is_token(by):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, NOT_PEOPLE)
+        if oncall_throttle.reserve(f'oncall:{by}') is None:
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY)
+        try:
+            card = store.anomaly(key)
+        except NotFound:
+            return {'rows': []}
+        return {'rows': on_calls.rows(card) if information.is_card(card) else []}
 
     @app.get('/api/state')
     def get_state() -> dict:
@@ -3809,7 +3855,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             if t.plugin is None or not t.key.endswith('.model') or not live.plugin_value_given(t.key):
                 continue
             provider, model, fallback = plugin_ai.route(str(live.plugin_value(t.key) or ''), t.plugin)
-            if fallback or (model and provider != settings.ai_provider and not keyed_clients.keyed(provider)) or (str(provider).startswith('vertex:') and model and not known_model(str(model))):
+            if fallback or (model and provider != settings.ai_provider and not keyed_clients.keyed(provider)) or (str(provider).startswith(('vertex:', 'bedrock:')) and model and not known_model(str(model))):
                 out.append({'id': f'ai-plugin:{t.key}', 'level': 'warn', 'text': msg('ai.use_problem', use=f'{t.group}: {t.label}', problem=aiuses.problem_of('plugin', provider, model, fallback, settings.ai_provider, keyed=keyed_clients.keyed))})
         return out
 
@@ -3847,7 +3893,9 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         items += live.chat_effort_notices()
         items += aiuses.notices(ai_routes_listed(), settings.ai_provider, keyed_clients.keyed) + plugin_model_notices()
         items += [{'id': f'ai-connection:{name}', 'level': 'warn', 'text': msg('compat.unreadable', name=name)} for name in ai_connections.unreadable()]
-        items += [{'id': f'ai-name-clash:{name}', 'level': 'warn', 'text': msg('vertex.name_clash', name=name)} for name in sorted(set(vertex_connections.clashes()) | set(ai_connections.clashes()))]
+        items += [{'id': f'ai-name-clash:{name}', 'level': 'warn', 'text': msg('bedrock.name_clash' if name in bedrock_connections.clashes() else 'vertex.name_clash', name=name)}
+                  for name in sorted(set(vertex_connections.clashes()) | set(ai_connections.clashes()) | set(bedrock_connections.clashes()))]
+        items += [{'id': f'ai-bedrock:{name}', 'level': 'warn', 'text': msg('bedrock.unreadable', name=name)} for name in bedrock_connections.unreadable()]
         items += [{'id': f'ai-vertex:{name}', 'level': 'warn', 'text': msg('vertex.unreadable', name=name)} for name in vertex_connections.unreadable()]
         items += [{'id': f'ai-vertex-token:{name}', 'level': 'warn', 'text': msg('vertex.token_path_blocked' if vertex_ai.token_dir_ok(vertex_connections.token_dir()) else 'vertex.token_dir_invalid', name=name)} for name in vertex_connections.blocked()]
         slack_scopes = store.slack_scopes() if slack.enabled else {'missing': []}
@@ -4021,6 +4069,48 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         except Exception as e:
             log.warning('the connection test of %s could not run: %s', name, kind(e))
             return {'ok': False, 'tools': False, 'summary': msg('vertex.test_failed'), 'ms': 0}
+
+    @app.get('/api/admin/ai-bedrock')
+    def get_admin_ai_bedrock_list(by: Annotated[str, Depends(require_admin)]) -> dict:
+        return {'items': bedrock_connections.views()}
+
+    @app.get('/api/admin/ai-bedrock/{name}')
+    def get_admin_ai_bedrock(name: str, by: Annotated[str, Depends(require_admin)]) -> dict:
+        found = bedrock_connections.get(name)
+        if found is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, msg('bedrock.unknown'))
+        return found.view()
+
+    @app.put('/api/admin/ai-bedrock/{name}')
+    def put_admin_ai_bedrock(name: str, body: BedrockConnectionIn, by: Annotated[str, Depends(require_admin)]) -> dict:
+        try:
+            found = bedrock_connections.put(name, body.model_dump(), by)
+        except compat_ai.Refused as e:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, e.text) from None
+        store.add_activity(ADMIN_KIND, by, msg('bedrock.set', name=name))
+        log.info('Amazon Bedrock connection %s saved in Admin by %s', name, by)
+        return found
+
+    @app.delete('/api/admin/ai-bedrock/{name}', status_code=status.HTTP_204_NO_CONTENT)
+    def delete_admin_ai_bedrock(name: str, by: Annotated[str, Depends(require_admin)]) -> Response:
+        if bedrock_connections.delete(name, by):
+            store.add_activity(ADMIN_KIND, by, msg('bedrock.cleared', name=name))
+            log.info('Amazon Bedrock connection %s removed in Admin by %s', name, by)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @app.post('/api/admin/ai-bedrock/{name}/test')
+    def post_admin_ai_bedrock_test(name: str, body: BedrockConnectionTestIn, by: Annotated[str, Depends(require_admin)]) -> dict:
+        try:
+            return bedrock_connections.test(name, body.model_dump(exclude_none=True), lambda: store.add_activity(ADMIN_KIND, by, msg('bedrock.test_used', name=name)))
+        except compat_ai.Refused as e:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, e.text) from None
+        except UnknownConnection:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, msg('bedrock.unknown')) from None
+        except TestBusy:
+            raise HTTPException(status.HTTP_409_CONFLICT, msg('bedrock.test_busy')) from None
+        except Exception as e:
+            log.warning('the connection test of %s could not run: %s', name, kind(e))
+            return {'ok': False, 'tools': False, 'summary': msg('bedrock.test_failed'), 'ms': 0}
 
     def plugin_found(plugin_id: str):
         found = registry.get(plugin_id)
@@ -4440,6 +4530,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
 
     mcptools_routes.mount(app, mcptools_deps, require_admin)
     promqlroutes.mount(app, custom_checks, require_admin, lambda by, text: store.add_activity(ADMIN_KIND, by, text), lambda: scheduler.nudge(CUSTOM_CHECKS), reader=require_login)
+    sloroutes.mount(app, slos, require_admin, lambda by, text: store.add_activity(ADMIN_KIND, by, text), lambda: scheduler.nudge(SLO_PASS), reader=require_login)
 
     @app.get('/api/jira/search')
     def jira_search(q: Annotated[str, Query(max_length=120)], by: Annotated[str, Depends(require_operator)], type: Annotated[str, Query(max_length=10)] = '',
@@ -4731,6 +4822,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         action['requestedBy'] = by
         if via:
             action['via'] = via
+        if body.type == 'oncall' and (via or is_token(by)):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, NOT_A_PERSON)
         if body.type not in page_actions.ANY_RECORD:
             refuse_information(body.key)
         if body.type in INVESTIGATOR_WORK and not features.on('investigator'):
@@ -4958,6 +5051,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     mcp_bridge = mcpserver.Bridge(store=store, settings=settings, chat=lambda by, text, chat_id, cards, role: chat_post(by, text, chat_id, cards, via=mcpserver.MCP, role=role), chat_view=chat_view,
                                   act=lambda body, by: add_action(body, by, via=mcpserver.MCP), assign=assigner.assign, card_view=card_view, board=investigator_board,
                                   kick=lambda: investigator.kick(time.time()) if investigator.enabled else None, chat_used=chat_used, base=base_url, feature_on=features.on, registry=registry, plugin_on=plugin_state.enabled)
+    app.state.mcp_bridge = mcp_bridge
     mcp_manager = mcpserver.mount(app, mcp_bridge, mcp_auth, on=lambda: features.on('mcp'))
 
     return app

@@ -35,6 +35,8 @@ ALLOWED = {
     'skopax/mcpserver.py Tools.card_action: builds ToolError from e in ToolError(str(e.detail))': (1, 'the HTTPException comes from add_action, whose details are all fixed texts of app.py (FeatureOff and the action checks)'),
     'skopax/mcptools/bridge.py RunTools.call: builds ToolError from e in ToolError(read_refused(tool, e, secrets))':
         (1, "ReadRefused carries the outside server's own error words; read_refused scrubs the connection's secrets from them, redacts them, cuts them to 300 characters and frames them as outside data, as the isError branch does"),
+    "skopax/plugins/pagerduty/__init__.py page: builds Refused from e in Refused(trigger_refusal(e))":
+        (1, 'trigger_refusal picks one of five fixed sentences from the HTTP status alone; no word of the exception or of the PagerDuty answer reaches the text'),
     "skopax/plugins/sharepoint/client.py Graph._failed: builds SourceDown from wait in SourceDown(msg('sharepoint.throttled', seconds=wait if wait.isdigit() else '60'))":
         (1, 'wait is the Retry-After header, used only when it is all digits, else the fixed 60'),
     "skopax/plugins/sharepoint/client.py Graph.token: builds Denied from e in Denied(msg('sharepoint.token_refused', status=e.code, error=error_code(e)), 'token', 'Client secret')":

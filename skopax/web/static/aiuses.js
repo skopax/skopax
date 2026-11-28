@@ -12,7 +12,7 @@ var AIV_TESTING = {}, AIV_MODES = ['key', 'federation', 'pod'];
 var AIV_REGION_TEXT = {global: 'global (current models, no residency guarantee)', us: 'us (current models, processing stays in the US)', eu: 'eu (current models, processing stays in the EU)'};
 var AIV_REGION_NOTE = 'Current Claude models run on global, us and eu only; a single region serves older models. Choose eu to keep processing in the EU.';
 var AIC_NOT_FIT = 'Not fit for investigations: the model did not call the tool';
-var AIU_PROVIDERS = {anthropic: 'Anthropic', openai: 'OpenAI', vertex: 'Vertex AI'};
+var AIU_PROVIDERS = {anthropic: 'Anthropic', openai: 'OpenAI', vertex: 'Vertex AI', bedrock: 'Amazon Bedrock'};
 var AIU_GUARD = 'guard', AIU_GUARD_KEYS = ['guard.check-questions', 'guard.check-answers', 'guard.mode', 'guard.on-hold'];
 var AIU_GUARD_WATCH = 'Watch only: the guard records what it would have done but never refuses, hides or holds anything, so it protects nothing. Switch back to Enforce when you have seen enough.';
 var AIU_GUARD_SEES = 'The guard model reads questions, answers and the tool results behind them. If it runs on another provider, that provider receives this text.';
@@ -82,6 +82,7 @@ function aiuKey(n, id) {
 function aiuProvider(p) {
   if (AIU_PROVIDERS[p]) return AIU_PROVIDERS[p];
   if (p.indexOf('vertex:') === 0) return AIU_PROVIDERS.vertex;
+  if (p.indexOf('bedrock:') === 0) return AIU_PROVIDERS.bedrock;
   return p.indexOf('compat:') === 0 ? p.slice(7) : p;
 }
 function aiuSection() {

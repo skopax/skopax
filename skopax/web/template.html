@@ -1144,6 +1144,14 @@ a.shot.phone img { width: 60px; }
 .aiv-res { list-style: none; margin: 6px 0 0; padding: 0; font-size: 0.85rem; overflow-wrap: anywhere; }
 .aiv-res-m.bad { color: var(--crit); }
 .aiv-res-id { margin-right: 4px; }
+.brk-key-in { -webkit-text-security: disc; }
+.brk-card .ai-field input { max-width: 100%; }
+.brk-model .brk-m-name, .brk-model .brk-m-bid { flex: 1 1 180px; max-width: 280px; }
+.brk-model .brk-m-in, .brk-model .brk-m-out, .brk-model .brk-m-cr, .brk-model .brk-m-cw { flex: 0 1 110px; width: 110px; }
+.brk-model input { font: inherit; font-size: 0.88rem; color: var(--fg); background: var(--surface); border: 1px solid var(--line-2); border-radius: 4px; padding: 6px 10px; box-sizing: border-box; min-width: 0; }
+.brk-add > summary { cursor: pointer; padding: 10px 16px; border: 1px dashed var(--line-2); border-radius: 6px; font-weight: 600; }
+.brk-add[open] > summary { margin-bottom: 10px; }
+.brk-note, .brk-price-note { margin: 0; overflow-wrap: anywhere; }
 .aic-models-box { display: grid; gap: 6px; width: 100%; min-width: 0; font-size: 0.82rem; color: var(--fg-2); }
 .aic-models { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .aic-model { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
@@ -2384,6 +2392,40 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 #costs-runs .cobj-all { margin-left: 8px; }
 .csrc th, .csrc td, .cruns th, .cruns td { padding-inline: 8px; }
 .csrc td:first-child, .csrc td.num, .csrc td.cmodels:not([colspan]), .cruns td.csource { white-space: nowrap; }
+.slos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; max-width: 1080px; transition: opacity .15s ease; }
+.slos.loading { opacity: 0.55; }
+.slos-locked { padding: 18px 0; }
+.slo-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; min-width: 0; }
+.slo-sum { display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 0; font-size: 0.86rem; color: var(--fg-2); }
+.slo-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; min-width: 0; }
+.slo-row { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(110px, 1fr); gap: 8px 18px; align-items: center; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--line-2); border-radius: 6px; min-width: 0; }
+.slo-row[data-status="crit"] { border-left-color: var(--crit); }
+.slo-row[data-status="high"] { border-left-color: var(--high); }
+.slo-row[data-status="warn"] { border-left-color: var(--warn); }
+.slo-row[data-status="off"] { opacity: 0.7; }
+.slo-row[aria-current="true"] { outline: 2px solid var(--ring); outline-offset: 1px; }
+.slo-who { display: grid; gap: 4px; min-width: 0; justify-items: start; }
+.slo-name { font-weight: 600; overflow-wrap: anywhere; }
+.slo-name a { color: var(--fg); text-decoration: none; }
+.slo-name a:hover, .slo-name a:focus-visible { text-decoration: underline; text-underline-offset: 2px; }
+.slo-svc, .slo-window, .slo-reason, .slo-card, .slo-nochart { font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }
+.slo-att { font-family: var(--font-data); font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+.slo-meter { display: grid; gap: 3px; min-width: 0; }
+.slo-meter .cmeter { margin-top: 2px; }
+.slo-left { font-size: 0.82rem; font-weight: 600; }
+.slo-mins { font-size: 0.76rem; color: var(--muted); }
+.slo-burns { display: flex; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.slo-burn { font-size: 0.78rem; color: var(--muted); padding-left: 6px; border-left: 3px solid transparent; white-space: nowrap; }
+.slo-burn b { color: var(--fg); font-family: var(--font-data); font-weight: 600; font-variant-numeric: tabular-nums; }
+.slo-burn.hot { border-left-color: var(--high); }
+.slo-burn.hot b { font-weight: 800; }
+.slo-chart { display: block; width: 100%; height: 46px; overflow: visible; }
+.slo-chart .slo-ln { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.slo-chart .slo-zero { stroke: var(--line-2); stroke-width: 1; stroke-dasharray: 3 3; }
+.slo-edit { justify-self: start; }
+.slo-rules { margin: 0; font-size: 0.8rem; max-width: 95ch; }
+.slo-msg:empty { display: none; }
+@media (max-width: 900px) { .slo-row { grid-template-columns: minmax(0, 1fr); } }
 .cmodels { font-family: var(--font-data); font-size: 0.8rem; color: var(--fg-2); white-space: normal; }
 .cruns .cobj-n { margin-inline-start: 4px; }
 .cwhat { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2429,6 +2471,12 @@ a.btn.chat-link svg { width: 17px; height: 17px; flex: none; }
 .jira-form input { flex: 0 1 22rem; min-width: 0; }
 .jira-msg { font-size: 0.8rem; color: var(--crit); }
 .acts .sev-act { height: 30px; padding: 0 12px; font-size: 0.84rem; white-space: nowrap; }
+.acts .oncall { margin: 0 0 8px; flex: 0 0 100%; font-size: 0.86rem; color: var(--fg-2); }
+.acts .oncall-l { color: var(--muted); }
+.acts .oncall-who { font-weight: 600; color: var(--fg); }
+.acts .oncall-err { color: var(--warn); }
+.acts .oncall-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.acts .oncall-btn svg { width: 16px; height: 16px; flex: none; }
 .sev-form { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .btn.sev-pick[aria-pressed="true"], .btn.sev-pick[aria-pressed="true"]:hover, .btn.res-kind[aria-pressed="true"], .btn.res-kind[aria-pressed="true"]:hover { background: var(--btn-bg); color: var(--btn-fg); border-color: var(--btn-bg); }
 .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -2966,6 +3014,13 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
     <div class="costs" id="costs"><p class="muted">Loading costs&hellip;</p></div>
   </section>
 
+  <section class="panel" id="panel-slos" hidden>
+    <div class="toolbar slos-head">
+      <p class="panel-note">Per service: the SLO target, the error budget left in the window and how fast it is burning, from Prometheus, checked every 5 minutes.</p>
+    </div>
+    <div class="slos" id="slos"><p class="muted">Loading SLOs&hellip;</p></div>
+  </section>
+
   <section class="panel" id="panel-tools" hidden>
     <div class="toolbar">
       <p class="panel-note"><span>How often each tool's source was used, by the investigator and by the scheduled checks: calls, errors, time and the run types that use it.</span> <span class="q" tabindex="0" role="img" aria-label="About tools" title="Every investigator run (cards, Investigate clicks, page asks, Slack asks, chat, deploy-report assessments) keeps its tool calls with their time and error. The scheduled checks read the same sources, so each check run counts as one call of the tool for that source (run type Checks): Prometheus checks as promql, log and APM checks as esql and the others as their tools. Expand a row for the checks behind it. This page adds them up for the range: every defined tool is listed, so a tool nobody called shows 0 at the bottom. p50 and p95 are per call; a check run's time is the whole check. A grey off tag means the tool is not offered to the investigator because its key or setting is missing (hover for which); an amber unreachable tag means the source could not be reached from the pod running [[brand]] at the last reachability check. Held and Refused input are counted apart from Errors and are not failures of the tool: held means the planted-text guard saw text that reads like instructions to an AI and left one action out; refused input means the investigator sent an argument the tool does not accept and it was refused before any source was called. Click a row for what the investigator is told about the tool, its latest errors, held calls and refused inputs, and their run records.">?</span></p>
@@ -3324,10 +3379,12 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
 <script src="/static/live.js"></script>
 <script src="/static/investigations.js"></script>
 <script src="/static/costs.js"></script>
+<script src="/static/slo.js"></script>
 <script src="/static/admin.js"></script>
 <script src="/static/adminui.js"></script>
 <script src="/static/aiuses.js"></script>
 <script src="/static/guardsamples.js"></script>
+<script src="/static/bedrock.js"></script>
 <script src="/static/chips.js"></script>
 <script src="/static/admininst.js"></script>
 <script src="/static/integrations.js"></script>

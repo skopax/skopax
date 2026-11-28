@@ -16,7 +16,7 @@ IssueKey = Annotated[str, StringConstraints(pattern=r'^[A-Z][A-Z0-9]{1,9}-\d{1,7
 SignalName = Annotated[str, StringConstraints(pattern=r'^[a-z0-9-]{1,40}$')]
 CheckId = Annotated[str, StringConstraints(min_length=1, max_length=64)]
 WebLink = Annotated[str, StringConstraints(pattern=r'^https://\S+$', max_length=4000)]
-ActionType = Literal['dive', 'ask', 'mute', 'unmute', 'reopen', 'link', 'severity', 'known', 'resolve', 'take', 'group', 'ticket', 'postdeploy', 'assess', 'keep']
+ActionType = Literal['dive', 'ask', 'mute', 'unmute', 'reopen', 'link', 'severity', 'known', 'resolve', 'take', 'group', 'ticket', 'postdeploy', 'assess', 'keep', 'oncall']
 ActionStatus = Literal['requested', 'processing', 'done', 'failed', 'cancelled']
 
 
@@ -412,6 +412,37 @@ class VertexConnectionTestIn(BaseModel):
     region: str | None = Field(default=None, max_length=40)
     credentials: VertexCredentialsIn | None = None
     models: list[VertexModelIn] | None = Field(default=None, max_length=20)
+
+
+class BedrockModelIn(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    id: str = Field(max_length=100)
+    bedrockId: str = Field(max_length=200)
+    input: float | None = Field(default=None, ge=0, le=1000)
+    output: float | None = Field(default=None, ge=0, le=1000)
+    cacheRead: float | None = Field(default=None, ge=0, le=1000)
+    cacheWrite: float | None = Field(default=None, ge=0, le=1000)
+
+
+class BedrockCredentialsIn(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    keyId: str | None = Field(default=None, max_length=128)
+    secret: str | None = Field(default=None, max_length=200)
+    token: str | None = Field(default=None, max_length=4096)
+
+
+class BedrockConnectionIn(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    region: str = Field(max_length=40)
+    credentials: BedrockCredentialsIn | None = None
+    models: list[BedrockModelIn] = Field(default_factory=list, max_length=20)
+
+
+class BedrockConnectionTestIn(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    region: str | None = Field(default=None, max_length=40)
+    credentials: BedrockCredentialsIn | None = None
+    models: list[BedrockModelIn] | None = Field(default=None, max_length=20)
 
 
 class InstanceIn(BaseModel):

@@ -2,6 +2,31 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.7.8 (2026-11-29)
+
+### Added
+
+- Sentry plug-in: a card for each unresolved Sentry issue that is new, regressed or surging, checked every 30 minutes, with investigator tools to search issues, read one issue and list releases. Add an instance in Connect > Integrations with an auth token and the organization.
+- Datadog plug-in: a card for each Datadog monitor that is alerting, with its priority as the severity, checked every 15 minutes, with investigator tools. Pick your Datadog site from the list and enter an API key and an application key.
+- PagerDuty plug-in with the on-call line and paging from a card: a card shows who is on call for its service, and an operator or admin signed in on the page can page that on-call after a confirmation. Paging is off until it is switched on in the PagerDuty instance, and a service needs its own integration key. Plug-ins can supply the on-call through the new `on_call` hook, described in the plug-in docs.
+- SLOs page under More: define a service level objective against a Prometheus instance, and see attainment, the error budget left and the burn rates in 1 hour, 6 hours and 3 days, with a chart. A fast or slow burn opens a card. The investigator has a read-only `slos` tool.
+- Amazon Bedrock provider: run Claude through your own AWS account, in the region you pick. It is added in Admin like the other AI connections, with AWS credentials.
+- Railway plug-in: a card for each Railway service whose latest deploy failed or whose running service crashed, checked every 30 minutes, with a project or account token.
+- Docs for running Skopax on Railway: docs/railway.md walks through the image, the MongoDB service, the variables and the health path.
+- Helm chart, published as OCI to ghcr with each release: `oci://ghcr.io/skopax/charts/skopax`, versioned like Skopax, with example values in examples/k8s/helm.
+- Varnish metrics from the Prometheus varnish exporter, with the health check: the Varnish plug-in can read the hit ratio from a Prometheus instance when there is no Elasticsearch with the Varnish logs, and a new `varnish-health` check raises cards when Varnish or its backends are down, when backends fail, when sessions are lost, when threads fail or hit their limit, and when the cache evicts too much.
+
+### Changed
+
+- The page words On, Off, "{0} h" and "{0} days" are now translated on every page.
+
+### Upgrading
+
+- An existing integration instance named `slo` or starting with `slo-` is parked with a problem ("rename it"), and its open cards stay until stale expiry. A Varnish instance named `health` or starting with `health-` is treated the same way. Rename them before upgrading: add a new instance with another name and delete the old one.
+- The page words On, Off, "{0} h" and "{0} days" are now translated on every page, so a custom language pack may want its own words for them.
+- Amazon Bedrock needs AWS credentials, and the Helm chart is new; both are opt-in.
+- Nothing else to set and no migration; the new plug-ins and the SLOs do nothing until they are set up.
+
 ## 0.7.7 (2026-11-28)
 
 ### Added

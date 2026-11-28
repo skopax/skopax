@@ -11,7 +11,7 @@ async function initActions() {
   }
   function when(a) { return a[a.status + 'At'] || a.requestedAt; }
   var DID = {dive: ['Investigate', 'Investigated', 'Investigating…'], mute: ['Mute', 'Muted', 'Muting…'], unmute: ['Unmute', 'Unmuted', 'Unmuting…'], known: ['Known noise', 'Marked known', 'Marking known…'],
-    take: ['Start progress', 'Started', 'Starting…'], group: ['Group', 'Grouped', 'Grouping…'], resolve: ['Resolve', 'Resolved', 'Resolving…'], ticket: ['Create task', 'Task created', 'Creating task…']};
+    take: ['Start progress', 'Started', 'Starting…'], group: ['Group', 'Grouped', 'Grouping…'], resolve: ['Resolve', 'Resolved', 'Resolving…'], ticket: ['Create task', 'Task created', 'Creating task…'], oncall: ['Page on-call', 'Paged', 'Paging…']};
   function named(a) {
     var s = STATUS[a.status] || [String(a.status), 's-other'], d = DID[a.type];
     return !d || a.status === 'requested' ? s[0] : a.status === 'done' ? d[1] : a.status === 'processing' ? d[2] : d[0] + ' ' + s[0].toLowerCase();
@@ -617,6 +617,75 @@ async function initActions() {
     if (sr) sr.className = 'lbl';
     return b;
   }
+  var ONCALL = {};
+  var ONCALL_TTL_MS = 60000;
+  var ICON_BELL_RING = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>';
+  async function oncallRows(a) {
+    var held = ONCALL[a.key];
+    if (held && Date.now() - held.at < ONCALL_TTL_MS) return held.rows;
+    var rows = [];
+    try {
+      var r = await fetch('/api/oncall?key=' + encodeURIComponent(a.key), {headers: {'Accept': 'application/json'}, credentials: 'same-origin'});
+      if (r.ok) rows = ((await r.json()) || {}).rows || [];
+    } catch (e) {}
+    ONCALL[a.key] = {at: Date.now(), rows: Array.isArray(rows) ? rows : []};
+    return ONCALL[a.key].rows;
+  }
+  function oncallLine(row) {
+    var line = el('p', 'oncall acts-keep'), lead = el('span', 'oncall-l', 'On call:');
+    line.setAttribute('data-oncall', row.instance || '');
+    line.append(lead, document.createTextNode(' '));
+    if (row.error) { var bad = el('span', 'oncall-err'); bad.textContent = row.error; line.append(bad); return line; }
+    if (!row.names || !row.names.length) { line.append(el('span', 'oncall-none', 'nobody found')); return line; }
+    var who = el('span', 'oncall-who');
+    who.textContent = row.names.join(', ');
+    who.setAttribute('data-no-tx', '');
+    line.append(who);
+    if (row.until) {
+      var at = el('span', 'oncall-until');
+      at.setAttribute('data-no-tx', '');
+      at.textContent = dayhm(row.until);
+      line.append(document.createTextNode(' ('), el('span', null, 'until'), document.createTextNode(' '), at, document.createTextNode(')'));
+    }
+    return line;
+  }
+  function oncallConfirmText(row, a) {
+    var about = (a.num ? '#' + a.num + ' ' : '') + a.label, service = row.service || svcName(a);
+    return row.names && row.names.length ? 'This pages ' + row.names.join(', ') + ', who is on call for ' + service + ', about ' + about + '. They are alerted at once.'
+      : 'This pages the on-call of ' + service + ', about ' + about + '. They are alerted at once.';
+  }
+  function oncallControls(a, box, more, name) {
+    if (!me.onCall || !me.user || a.status !== 'open') return;
+    oncallRows(a).then(function (rows) {
+      if (!box.isConnected || !rows.length) return;
+      rows.forEach(function (row) { box.insertBefore(oncallLine(row), box.firstChild); });
+      var row = rows.filter(function (r) { return r.pageable && !r.error; })[0];
+      if (!row || !me.operator) return;
+      var go = btn('Page on-call', 'sec oncall-btn');
+      go.innerHTML = ICON_BELL_RING + '<span>Page on-call</span>';
+      go.dataset.tip = go.title = 'Page the on-call of this service in PagerDuty; you are asked to confirm first';
+      go.addEventListener('click', function () {
+        if (go.getAttribute('aria-disabled') === 'true') return;
+        confirmDialog('Page on-call?', oncallConfirmText(row, a), 'Page now').then(async function (ok) {
+          if (!ok) return;
+          var run = cardRun(a.key, function () { return api('POST', '/api/actions', {type: 'oncall', target: a.key, key: a.key, label: 'Page on-call: ' + name}); }, {quiet: true});
+          if (!run) return;
+          go.disabled = true;
+          try {
+            var res = await run;
+            if (res && res.status === 'done') noticeToast(res.result || 'Paged'); else failToast((res && res.result) || 'The page was not sent');
+          } catch (e) { if (!e || (e.code !== 401 && e.code !== 403)) failToast((e && e.detail) || 'The page was not sent'); }
+          go.disabled = false;
+          refresh();
+        });
+      });
+      var sep = el('div', 'cm-sep');
+      sep.setAttribute('role', 'separator');
+      go.setAttribute('role', 'menuitem');
+      go.tabIndex = -1;
+      more.box.append(sep, go);
+    });
+  }
   function panelActs(a, box, p, name) {
     box.classList.add('acts-grouped', 'acts-panel');
     var main = el('div', 'card-main');
@@ -658,6 +727,7 @@ async function initActions() {
     box.append(loginHint(a, !!(me.loginEnabled && !me.user)), main, more.wrap);
     keepers.forEach(function (n) { box.append(n); });
     box.append(foot);
+    oncallControls(a, box, more, name);
   }
   var ICON_SPARKLES = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5Q11 12 18 13Q11 14 10 21Q9 14 2 13Q9 12 10 5Z"></path><path d="M19 2v6"></path><path d="M16 5h6"></path></svg>';
   var ICON_BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>';
@@ -1535,6 +1605,7 @@ async function initActions() {
   setCostsAccess(!!me.user);
   if (typeof ntSignedIn === 'function') ntSignedIn(!!me.user);
   if (typeof setAdminAccess === 'function') setAdminAccess(me.admin);
+  if (typeof setSloAccess === 'function') setSloAccess(!!me.user);
   if (typeof setIntView === 'function') setIntView(!!me.user, !!me.admin);
   window.__skopaxRender = render;
   window.__skopaxLastLine = function (x, card) { return x && x.type ? lastLine(x, card) : ''; };

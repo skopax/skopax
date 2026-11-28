@@ -39,6 +39,7 @@ function setAdminAccess(on) {
     AIUSES = null;
     AICONN = null;
     AIVTX = null;
+    BRKTX = null;
     AIU_EDIT = {};
     AIU_PENDING = {};
     AIU_SAID = {};
@@ -217,13 +218,14 @@ async function loadAi(said, saidFor) {
   try {
     var failed = function (e) { return {failed: true, code: e && e.code}; };
     var r = await Promise.all([adminApi('GET', '/api/admin/anthropic-key'), adminApi('GET', '/api/admin/settings').catch(adminNone), adminApi('GET', '/api/admin/openai-key').catch(function () { return {failed: true}; }),
-      adminApi('GET', '/api/admin/ai-connections').catch(failed), adminApi('GET', '/api/admin/ai-uses').catch(failed), adminApi('GET', '/api/admin/ai-vertex').catch(failed)]);
+      adminApi('GET', '/api/admin/ai-connections').catch(failed), adminApi('GET', '/api/admin/ai-uses').catch(failed), adminApi('GET', '/api/admin/ai-vertex').catch(failed), adminApi('GET', '/api/admin/ai-bedrock').catch(failed)]);
     if (seq !== AIKEY_SEQ) return;
     AIKEY = keyStatus(r[0]);
     OAIKEY = r[2] && r[2].failed ? {failed: true} : keyStatus(r[2]);
     if (r[1]) ADMIN = r[1];
     AICONN = aicOf(r[3]);
     AIVTX = aivOf(r[5]);
+    BRKTX = brkOf(r[6]);
     AIU_FAILED = !!(r[4] && r[4].failed && r[4].code !== 404);
     AIUSES = r[4] && r[4].failed ? null : aiuOf(r[4]);
     markAdminCount();
@@ -1301,6 +1303,7 @@ function paintAiKey(said, saidFor) {
   box.appendChild(list);
   aicPaint(box, said, saidFor);
   aivPaint(box);
+  brkPaint(box);
 }
 function aiKeyFailed(kind) {
   var card = accText('section', kind.cls);

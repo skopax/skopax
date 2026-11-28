@@ -1,0 +1,11 @@
+{{- if .Values.settingsFile }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "skopax.fullname" . }}
+  labels:
+    {{- include "skopax.labels" . | nindent 4 }}
+data:
+  skopax.yaml: |
+    {{- .Values.settingsFile | trim | nindent 4 }}
+{{- end }}

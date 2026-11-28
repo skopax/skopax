@@ -67,6 +67,7 @@ Settings from the environment, the config file and plug-in sources, branding and
 - `SLACK_THREAD_SUMMARY` (`slack.thread-summary`): default `true`. Writes a short summary of a card's Slack thread onto the card after Skopax answers there and when the thread has been quiet for 30 minutes, and pauses while the investigator is off, stopped or capped; Admin > Settings > Slack lists it under Questions as Summarise Slack threads onto cards. See [Slack](plugins.md#slack).
 - `SKOPAX_ALERTS_WARN` (`alerts.warn`): empty by default. Alert names, separated by commas, whose `warning` label stays Warning instead of High, such as `*Forecast*, CephPoolGrowthForecast`; `*`, `?` and `[...]` match, case counts, at most 100 names, and an entry that is not an alert name is skipped with one log line. Admin > Settings > Cards lists it as Alerts kept at Warning. See [Severities](plugins.md#severities).
 - **Severities.** A card is Critical (`crit`), High (`high`), Warning (`warn`) or Info (`info`), in that order. High is for problems users feel now, such as 5xx and error-log spikes, a broken page or ad link, traffic down by more than half and a failed deploy; Warning is for forecasts, slow growth, cost and housekeeping. A card whose value doubles since it was last pushed moves one level up, from Warning to High and from High to Critical, and stays there while it lives; a severity set by hand is not moved. A WARN log pattern is High when it is new with at least 100 lines in the hour or at least 10 times its day or its week baseline with at least 50 lines, and a latency card is High at 3 times its baseline over at least 500 requests; these thresholds are fixed constants, not settings. See [Severities](plugins.md#severities).
+- **Upgrading to 0.7.8.** Nothing to set and no migration, and the new plug-ins, the SLOs page, Bedrock and the Helm chart do nothing until you set them up. An existing integration instance named `slo` or starting with `slo-` is parked with a problem ("rename it"), and its open cards stay until stale expiry; a Varnish instance named `health` or starting with `health-` is treated the same way. Rename them before upgrading. The page words On, Off, "{0} h" and "{0} days" are now translated on every page. Bedrock needs AWS credentials.
 - **Upgrading to 0.7.7.** Nothing to set and no migration; the weekly digest (`investigate.weekly-digest`) and the second guard model (`investigate.guard-second-model`) stay off until you set them. A guard model that declines to judge is counted for admins as declined to judge instead of other. During a rolling update a pod still on 0.7.6 shows a decline under other and can show people who are not admins the raw declined mark in the run data, so finish the rollout promptly.
 - **Upgrading to 0.7.6.** Nothing to set and no migration; old and new pods can run side by side during a rolling update. A guard model that declines to judge now counts as an objection, not a failed check; see [Guard model](setup.md#guard-model).
 - **Upgrading to 0.7.5.** Nothing to set and no migration; old and new pods can run side by side during a rolling update. Guard samples stay off until `guard.keep-samples-days` (`GUARD_KEEP_SAMPLES_DAYS`) is set above 0; they use a new `guard_samples` collection with an expiry index, created on start. If the cost alert is on and a mail server is configured, the admins now also get it by mail. `GET /api/investigations` takes `before` and `seen` together with `guard=objected` (admins only).
@@ -151,6 +152,25 @@ The Admin API (admin only, same-origin like the other Admin calls):
 - `DELETE /api/admin/ai-vertex/{name}`: remove one.
 - `POST /api/admin/ai-vertex/{name}/test`: test the saved connection, or values typed but not saved yet. It answers `{ok, tools, summary, models: [{id, ok, summary}], ms}`; a test of the saved connection is also kept as `lastTest`.
 
+## Claude on Amazon Bedrock
+
+Skopax can run Claude through your own AWS account on Amazon Bedrock, so prompts and answers are processed in the region you pick, under your AWS contract and billing. Each connection is saved in Admin > Investigator (see [Run Claude on Amazon Bedrock](setup.md#run-claude-on-amazon-bedrock)) and holds:
+
+- Name: the same rule as other connections (1 to 20 characters, lower-case letters, digits and dashes), and no other AI connection may have it. A model is named `<connection>/<model>`, such as `bedrock-eu/claude-opus-5-5`.
+- Region: an AWS region name such as `eu-central-1`. The endpoint is always `bedrock-runtime.<region>.amazonaws.com`; no other host is called, whatever the environment says.
+- Credentials: an access key ID and a secret access key, and a session token for temporary credentials. They are sealed with `SKOPAX_SECRET_KEY` and never returned by the API or written to logs. The IAM permission needed is `bedrock:InvokeModel` on the chosen models (and, for an inference profile, on the foundation models it routes to).
+- Models: up to 20, each with a Skopax name, the Bedrock model id or inference profile id (an id, not an ARN) and optional prices in USD per million tokens: `input` and `output` (both or neither), and `cacheRead` and `cacheWrite` (only with the first two; default a tenth and 1.25 times the input price). The prices are entered by you.
+
+A run on Bedrock gets tools, images, adaptive thinking and effort and prompt caching. It never sends web search, page reads (web fetch), server-side `fallbacks` or the advisor.
+
+The admin API (admin only):
+
+- `GET /api/admin/ai-bedrock`: `items` (every connection).
+- `GET /api/admin/ai-bedrock/{name}`: one connection as `{name, region, credentials: {set, token}, models: [{id, bedrockId, input, output, cacheRead, cacheWrite}], lastTest, company}`; there are no credentials in it.
+- `PUT /api/admin/ai-bedrock/{name}`: create or replace one with `{region, credentials: {keyId, secret, token}, models}`. Leave `credentials` out, or its fields empty, to keep the saved ones; a `token` alone replaces only the token.
+- `DELETE /api/admin/ai-bedrock/{name}`: remove one.
+- `POST /api/admin/ai-bedrock/{name}/test`: test the saved connection, or values typed but not saved yet. It answers `{ok, tools, summary, models: [{id, ok, summary}], ms}`; a test of the saved connection is also kept as `lastTest`.
+
 ## Where AI data goes
 
 Every model call sends the text the investigator works with (card details, tool results such as logs and metrics, the question, attached images where the model reads them) to the company that runs the model, after Skopax masks the secrets it recognises:
@@ -158,6 +178,7 @@ Every model call sends the text the investigator works with (card details, tool 
 - Anthropic models (`claude-*`) go to Anthropic.
 - OpenAI models (`gpt-*`) go to OpenAI.
 - A model of an OpenAI-compatible connection goes to the host of its base URL, such as `api.deepseek.com`, or stays on your network for a local Ollama.
+- A model of an Amazon Bedrock connection (`<connection>/<model>`) goes to Amazon Bedrock, in the AWS region of the connection and under your own AWS account.
 - A model of a Vertex AI connection (`<connection>/<model>`) goes to Google Cloud Vertex AI, in the location of the connection and under your own Google Cloud project: `eu` and `us` keep processing in that multi-region, a single region keeps it there, and `global` gives no residency guarantee; see [Run Claude on Vertex AI in your own Google Cloud](setup.md#run-claude-on-vertex-ai-in-your-own-google-cloud).
 
 Check the data terms of each company before you choose its models for a use. Langfuse tracing, when it is on, sends its own copy to the Langfuse host; see `langfuse.trace-content`.

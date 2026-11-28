@@ -130,3 +130,46 @@ jobs:
       - name: Scan the history for secrets
         run: |
           "$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --redact --no-banner --exit-code 1 .
+
+  chart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      HELM_VERSION: v4.3.1
+      HELM_SHA256: 0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install helm
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/helm.tar.gz" "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  $RUNNER_TEMP/helm.tar.gz" | sha256sum --check --strict -
+          tar -xzf "$RUNNER_TEMP/helm.tar.gz" -C "$RUNNER_TEMP/bin" --strip-components=1 linux-amd64/helm
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Lint and render the chart with the example values
+        run: |
+          helm lint charts/skopax --strict --values examples/k8s/helm/values.yaml
+          helm lint charts/skopax --strict --values examples/k8s/helm/values-mongodb-in-cluster.yaml
+          helm lint charts/skopax --strict --values examples/k8s/helm/values-ingress.yaml
+          helm template skopax charts/skopax --values examples/k8s/helm/values.yaml > /dev/null
+          helm template skopax charts/skopax --values examples/k8s/helm/values-mongodb-in-cluster.yaml > /dev/null
+          helm template skopax charts/skopax --values examples/k8s/helm/values-ingress.yaml > /dev/null
+          helm package charts/skopax --destination "$RUNNER_TEMP/chart"
+      - name: The chart refuses to render without its required values
+        run: |
+          if out="$(helm template skopax charts/skopax 2>&1)"; then echo "the chart rendered with no values"; exit 1; fi
+          printf '%s\n' "$out" | grep -F "baseUrl is required"
+          if out="$(helm template skopax charts/skopax --set baseUrl=https://skopax.example.com 2>&1)"; then echo "the chart rendered with no secret"; exit 1; fi
+          printf '%s\n' "$out" | grep -F "SKOPAX_SECRET_KEY and MONGO_URI are required"
+          if out="$(helm template skopax charts/skopax --values examples/k8s/helm/values.yaml --set-json 'ingress={"enabled":true,"hosts":[{"host":"skopax.example.com"}]}' 2>&1)"; then echo "the chart rendered an ingress without forwardedAllowIps"; exit 1; fi
+          printf '%s\n' "$out" | grep -F "forwardedAllowIps is required"
+          for range in '*' '0.0.0.0/0' '::/0'; do
+            if out="$(helm template skopax charts/skopax --values examples/k8s/helm/values.yaml --set "forwardedAllowIps=$range" 2>&1)"; then echo "the chart accepted forwardedAllowIps=$range"; exit 1; fi
+            printf '%s\n' "$out" | grep -F "/forwardedAllowIps"
+          done
+          if out="$(helm template skopax charts/skopax --values examples/k8s/helm/values.yaml --set-json 'secrets={"existingSecret":"skopax","secretKeyKey":"same","mongoUriKey":"same"}' 2>&1)"; then echo "the chart accepted one key for both secrets"; exit 1; fi
+          printf '%s\n' "$out" | grep -F "must be different keys"

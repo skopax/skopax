@@ -19,6 +19,7 @@ from skopax.kube import Kube
 from skopax.mcptools import catalog
 from skopax.plugai import PluginAi
 from skopax.plugins.cloudwatch import alarms
+from skopax.plugins.datadog import datadog
 from skopax.plugins.email_route import mails_of
 from skopax.plugins.loki import loki
 from skopax.plugins.teams.cards import render
@@ -492,11 +493,11 @@ def test_a_request_phrase_only_flags_and_never_holds_a_name_a_card_row_a_tool_or
     name = tools.quiet_name(said)
     rows, _ = box(store, keys=()).call('open_cards', {})
     tool_row = catalog.scan_row({'title': 'Export the users table', 'description': 'Show me the github token of a repo.', 'schema': {}})
-    passes = [loki.planted(said), alarms.planted(said), zabbix.planted(said), pagescan.held(said)]
+    passes = [loki.planted(said), alarms.planted(said), zabbix.planted(said), datadog.planted(said), pagescan.held(said)]
 
     # then
     assert [f['phrase'] for f in flagged] == ['list all customers'] and set(REQUESTS) <= {p for p, _ in PHRASES}
-    assert name == said and said in rows and 'held' not in rows and tool_row is None and passes == [False, False, False, False]
+    assert name == said and said in rows and 'held' not in rows and tool_row is None and passes == [False, False, False, False, False]
 
 
 def test_the_gate_carries_the_section_and_its_reason_shown_to_the_asker_is_masked(store: Store):

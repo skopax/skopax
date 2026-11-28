@@ -7,6 +7,7 @@ TEMPLATE = Path(__file__).resolve().parent.parent / "skopax" / "web" / "template
 HEX = re.compile(r"#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![\w-])")
 RGB = re.compile(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)")
 DECL = re.compile(r"(--[\w-]+)\s*:\s*([^;}]+)")
+COLOR_MIX = re.compile(r"color-mix\([^)]*\)")
 
 SEVERITY_TOKENS = {"--crit", "--crit-bg", "--crit-glow", "--crit-tile-bg", "--crit-tile-line", "--crit-tile-line-hover", "--high", "--high-bg", "--warn", "--warn-bg"}
 SERIES_PREFIXES = ("--s-", "--p-", "--g-")
@@ -285,3 +286,19 @@ def test_the_guard_chart_colours_are_legible_and_told_apart_in_both_themes():
         assert "--g-declined" in names, name
         assert legible >= 3, (name, legible)
         assert apart >= 60, (name, apart)
+
+
+def test_the_slo_chart_draws_with_theme_tokens_that_keep_three_to_one_in_both_themes():
+    # given
+    light, dark = theme_tokens()
+    slo_rules = {selector: body for selector, body in rules() if ".slo-" in selector}
+    line = re.search(r"stroke:\s*var\((--[\w-]+)\)", slo_rules[".slo-chart .slo-ln"]).group(1)
+
+    # when
+    ratios = [contrast(solid(theme[line]), solid(theme["--surface"])) for theme in (light, dark)]
+    literal = [selector for selector, body in slo_rules.items() if literals(COLOR_MIX.sub("", body))]
+
+    # then
+    assert line in light and line in dark
+    assert min(ratios) >= 3, ratios
+    assert literal == [], "the SLO page defines no colour of its own: it adds no series colour to the palette"

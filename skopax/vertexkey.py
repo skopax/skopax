@@ -80,7 +80,7 @@ class VertexConnections:
         clashed: set[str] = set()
         for doc in self.col.find({'_id': {'$regex': '^vertex[.]'}}):
             name = str(doc['_id'])[len(VERTEX_ID):]
-            if self.col.find_one({'_id': 'compat.' + name}, {'_id': 1}) is not None:
+            if any(self.col.find_one({'_id': other + name}, {'_id': 1}) is not None for other in ('compat.', 'bedrock.')):
                 clashed.add(name)
                 if name not in self._clashed:
                     log.warning('%s', msg('vertex.name_clash', name=name[:40]))

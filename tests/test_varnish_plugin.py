@@ -117,11 +117,11 @@ def test_varnish_identity_and_manifest():
     assert (manifest['name'], manifest['version'], manifest['category'], manifest['author'], manifest['licence'], manifest['core'], manifest['edition']) == (
         'Varnish', '0.1.0', 'web', 'Skopax', 'AGPL-3.0-only', '>=0.1,<0.8', 'community')
     assert manifest['capabilities'] == {'hosts': [], 'secrets': [], 'agentReads': False}
-    assert manifest['uses'] == ['elasticsearch'] and manifest['description'].endswith('.')
-    assert manifest['checks'] == [{'id': 'varnish', 'label': manifest['checks'][0]['label'], 'period': 900, 'offset': 720, 'ran': ['varnish']},
-                                  {'id': 'varnish-cache', 'label': manifest['checks'][1]['label'], 'period': 86400, 'offset': 25200, 'ran': ['varnish-cache']}]
-    assert [(c.sections, c.tool) for c in varnish.PLUGIN.checks] == [(('varnish',), 'esql'), (('varnishCache',), 'esql')]
-    assert [(r['id'], r['defaults']) for r in manifest['rules']] == [('rules', DEFAULT_RULES)]
+    assert manifest['uses'] == ['elasticsearch', 'prometheus'] and manifest['description'].endswith('.')
+    assert manifest['checks'][:2] == [{'id': 'varnish', 'label': manifest['checks'][0]['label'], 'period': 900, 'offset': 720, 'ran': ['varnish']},
+                                      {'id': 'varnish-cache', 'label': manifest['checks'][1]['label'], 'period': 86400, 'offset': 25200, 'ran': ['varnish-cache']}]
+    assert [(c.sections, c.tool) for c in varnish.PLUGIN.checks[:2]] == [(('varnish',), 'esql'), (('varnishCache',), 'esql')]
+    assert [(r['id'], r['defaults']) for r in manifest['rules']][:1] == [('rules', DEFAULT_RULES)]
     assert manifest['tools'] == [] and manifest['panels'] == [] and manifest['knowledge'] == ['varnish']
     assert registry.icon('varnish').startswith('<svg') and len(varnish.PLUGIN.knowledge[0].text.splitlines()) <= 40
     assert all(field in varnish.PLUGIN.knowledge[0].text for field in checks.FIELDS)
@@ -133,10 +133,10 @@ def test_varnish_defaults_are_neutral():
     kinds = {f.key: f.kind for f in varnish.PLUGIN.fields}
 
     # then
-    assert defaults == {'elasticsearch': '', 'index': '', 'namespace': '', 'service': 'varnish', 'personal-paths': ''}
-    assert kinds == {'elasticsearch': 'instance', 'index': 'text', 'namespace': 'text', 'service': 'text', 'personal-paths': 'regex'}
-    assert [f.key for f in varnish.PLUGIN.fields if f.required] == ['elasticsearch'] and [f.choices for f in varnish.PLUGIN.fields if f.kind == 'instance'] == [('elasticsearch',)]
-    assert varnish.PLUGIN.settings == () and {r.id: dict(r.defaults) for r in varnish.PLUGIN.rules} == {'rules': DEFAULT_RULES}
+    assert defaults == {'elasticsearch': '', 'prometheus': '', 'index': '', 'selector': '', 'namespace': '', 'service': 'varnish', 'personal-paths': ''}
+    assert kinds == {'elasticsearch': 'instance', 'prometheus': 'instance', 'index': 'text', 'selector': 'text', 'namespace': 'text', 'service': 'text', 'personal-paths': 'regex'}
+    assert [f.key for f in varnish.PLUGIN.fields if f.required] == [] and [f.choices for f in varnish.PLUGIN.fields if f.kind == 'instance'] == [('elasticsearch',), ('prometheus',)]
+    assert varnish.PLUGIN.settings == () and {r.id: dict(r.defaults) for r in varnish.PLUGIN.rules}['rules'] == DEFAULT_RULES
     assert checks.target_of({'elasticsearch': 'main'}, {'log-index': 'logs-*'}) == checks.Target('logs-*', '-', 'varnish', None, {'log-index': 'logs-*'})
 
 
