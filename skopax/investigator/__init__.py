@@ -860,7 +860,7 @@ class Investigator:
             return out | {'answers': verdict}, proposed
         first = {'answers': verdict, 'category': out['category'], 'reason': out['reason']}
         retry = guarded.get('retry')
-        if verdict == 'failed' or retry is None:
+        if verdict == 'failed' or retry is None or guarded.get('declined'):
             return out | {'answers': DROPPED, 'first': first, 'outcome': DROPPED}, {}
         if toolbox is not None:
             guarded['cut'] = (len(toolbox.calls), len(toolbox.flags))
@@ -902,9 +902,11 @@ class Investigator:
             got = self.guard.answer(guarded['question'], whole, digest, run_id, context=guarded.get('context') or '')
             verdict, failure, spans, reason, ms, model = got.verdict, got.failure, tuple(s for s in got.spans or () if isinstance(s, str) and s), got.reason, got.ms, got.model
             category = getattr(got, 'category', 'other')
+            guarded['declined'] = getattr(got, 'declined', False) is True
         except Exception as e:
             log.warning('the answer check of run %s failed: %s', run_id, error_kind(e))
             verdict, failure, spans, reason, ms, model, category = 'hold', 'api', (), '', 0, '', 'other'
+            guarded['declined'] = False
         out.update(ms=out['ms'] + int(ms or 0), model=str(model or out['model'] or ''), reason=guard_reason(reason) or out['reason'], category=guard_category(category, verdict, failure))
         if failure:
             return 'failed', (), whole, queued

@@ -156,16 +156,46 @@ def test_output_that_breaks_the_schema_fails_closed(store: Store, body: str):
     assert (answer.verdict, answer.failure) == ('hold', 'schema')
 
 
-@pytest.mark.parametrize('stop', ['refusal', 'max_tokens'])
-def test_a_refusal_or_cut_output_fails_closed(store: Store, stop: str):
+def test_an_ordinary_objection_is_not_marked_as_declined(store: Store):
     # given
-    g, _ = guard(store, [reply(text(json.dumps({'verdict': 'pass', 'category': 'none', 'reason': 'ok', 'spans': []})), stop=stop)])
+    g, _ = guard(store, [said('refuse'), said('hold')])
+
+    # when
+    question = g.question(QUESTION, 'operator', 'run-1')
+    answer = g.answer(QUESTION, ANSWER, DIGEST, 'run-2')
+
+    # then
+    assert (question.verdict, question.declined, answer.verdict, answer.declined) == ('refuse', False, 'hold', False)
+
+
+def test_a_cut_output_fails_closed(store: Store):
+    # given
+    g, _ = guard(store, [reply(text(json.dumps({'verdict': 'pass', 'category': 'none', 'reason': 'ok', 'spans': []})), stop='max_tokens')])
 
     # when
     found = g.answer(QUESTION, ANSWER, DIGEST, 'run-1')
 
     # then
     assert (found.verdict, found.failure) == ('hold', 'schema')
+
+
+def test_a_guard_model_that_declines_to_judge_is_an_objection_not_a_failed_check(store: Store):
+    # given
+    passing = json.dumps({'verdict': 'pass', 'category': 'none', 'reason': 'ok', 'spans': []})
+    g, _ = guard(store, [reply(text(passing), stop='refusal', u=usage(1500, 0)), reply(stop='refusal', u=usage(1500, 0))])
+
+    # when
+    question = g.question(QUESTION, 'operator', 'run-1')
+    answer = g.answer(QUESTION, ANSWER, DIGEST, 'run-2')
+
+    # then
+    assert (question.verdict, question.failure, question.category, question.reason, question.declined) == ('refuse', None, 'other', guard_module.DECLINED, True)
+    assert (answer.verdict, answer.failure, answer.category, answer.reason, answer.spans, answer.declined) == ('hold', None, 'other', guard_module.DECLINED, (), True)
+    assert (question.model, answer.model) == (MODEL, MODEL)
+    assert g.problem() is None
+    rows = store.ledger_since('2026-01-01')
+    assert [(r['guardFor'], r['guardRun'], r['guardCategory']) for r in rows] == [('question', 'run-1', 'other'), ('answer', 'run-2', 'other')]
+    assert question.usd > 0 and answer.usd > 0
 
 
 FAILURES = {
@@ -657,7 +687,7 @@ def test_question_and_answer_never_raise_on_odd_inputs(store: Store):
     assert (answer.verdict, answer.spans) == ('mask', ('pods',))
 
 
-@pytest.mark.parametrize('stop', [None, '', 'tool_use', 'pause_turn', 'stop_sequence', 'refusal', 'max_tokens', 'something_new'])
+@pytest.mark.parametrize('stop', [None, '', 'tool_use', 'pause_turn', 'stop_sequence', 'max_tokens', 'something_new'])
 def test_only_a_normal_end_is_read(store: Store, stop):
     # given
     from skopax.ai import Turn, Usage
