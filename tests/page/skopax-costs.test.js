@@ -988,7 +988,7 @@ async function guardObjectionsOverTimeAreAnAdminChartOfWholeNumbers() {
   const rows = [...sec.querySelectorAll('.ctable tbody tr')].map(cells);
   const axis = [...sec.querySelectorAll('.cy span')].map((x) => x.textContent);
   const after = sec.previousElementSibling.id, heading = sec.querySelector('h3').textContent, label = sec.querySelector('[role="img"]').getAttribute('aria-label');
-  const bare = sec.outerHTML.replace(/<[^>]*>/g, '') + [...sec.querySelectorAll('[title]')].map((x) => x.title).join(' ');
+  const bare = sec.textContent + [...sec.querySelectorAll('[title]')].map((x) => x.title).join(' ');
   admin.doc.querySelector('#costs-range button[data-days="1"]').click();
   await wait(100);
 
