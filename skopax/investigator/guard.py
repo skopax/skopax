@@ -42,6 +42,8 @@ FIX, REVIEW = 'fix', 'review'
 CUT = '\x00cut\x00'
 CONTEXT_MAX = 3000
 NORMAL_END = frozenset({'end_turn'})
+DECLINED_END = 'refusal'
+DECLINED = 'The guard model declined to judge this.'
 
 
 def schema_for(check: str) -> dict:
@@ -63,6 +65,13 @@ class Failed(Exception):
         self.said = said
 
 
+class Declined(Exception):
+    def __init__(self, model: str, usd: float):
+        super().__init__(DECLINED)
+        self.model = model
+        self.usd = usd
+
+
 def provider_said(e: BaseException) -> str:
     body = getattr(e, 'body', None)
     found = body.get('error', body) if isinstance(body, dict) else None
@@ -80,6 +89,7 @@ class Check:
     model: str
     failure: str | None
     category: str = NONE
+    declined: bool = False
 
 
 def hidden(answer: str, spans: tuple[str, ...]) -> list[tuple[int, int]]:
@@ -219,6 +229,10 @@ class Guard:
             model, usd, verdict, category, reason, spans = self._ask(check, run_id, inputs)
             if verdict == MASK:
                 verdict, spans = masked(answer, spans)
+        except Declined as e:
+            self.last_failure, self.last_said = None, ''
+            log.info('the guard model declined to judge a %s, which counts as an objection', check)
+            return Check(CLOSED[check], DECLINED, (), e.usd, int((time.monotonic() - started) * 1000), e.model, None, OTHER, True)
         except Failed as e:
             self.last_failure, self.last_said = e.code, e.said
             log.warning('guard %s check failed: %s', check, e.code)
@@ -256,6 +270,9 @@ class Guard:
             usd, priced_as = pricing.charge(model, ai.provider, resp.usage)
         except Exception:
             raise Failed(NO_PRICE) from None
+        if resp.stop == DECLINED_END:
+            self._spend(day, usd, ai.provider, model, resp.usage, priced_as, check, run_id, OTHER)
+            raise Declined(model, usd)
         if resp.stop not in NORMAL_END:
             self._spend(day, usd, ai.provider, model, resp.usage, priced_as, check, run_id, OTHER)
             raise Failed(SCHEMA, usd)

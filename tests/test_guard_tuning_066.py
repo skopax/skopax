@@ -368,6 +368,102 @@ def test_fix_mode_drops_on_a_first_guard_failure(store: Store):
     assert run['guard']['answers'] == 'dropped' and run['guard']['outcome'] == 'dropped' and run['recap'] == msg('slackevents.guard.unavailable')
 
 
+def test_fix_mode_asks_for_no_rewrite_when_the_guard_model_declined_to_judge(store: Store):
+    # given
+    from skopax.investigator.guard import DECLINED
+    seed(store, anomaly(KEY), history=[])
+    slack_action(store)
+    guard = ScriptedGuard([dataclasses.replace(check('hold', reason=DECLINED), category='other', declined=True)])
+    inv, posted = guarded(store, [reply(text(RECAP), stop='end_turn')] + fixed(), guard)
+
+    # when
+    record = inv.run_once(NOW)
+    run = store.investigations.find_one({'_id': record['id']})
+
+    # then
+    assert len(inv.client.requests) == 1
+    assert posted[-1][2] == msg('slackevents.guard.dropped') and run['recap'] == msg('slackevents.guard.dropped')
+    assert run['guard']['answers'] == 'dropped' and run['guard']['outcome'] == 'dropped' and 'fix' not in run['guard']
+    assert run['guard']['first'] == {'answers': 'hold', 'category': 'other', 'reason': DECLINED}
+    assert 'declined' not in run['guard']
+    assert RECAP not in json.dumps(run, default=str)
+
+
+def declined(verdict: str) -> object:
+    from skopax.investigator.guard import DECLINED
+    return dataclasses.replace(check(verdict, reason=DECLINED), category='other', declined=True)
+
+
+def test_watch_mode_records_a_declined_check_and_blocks_nothing(store: Store):
+    # given
+    from skopax.investigator.guard import DECLINED
+    seed(store, anomaly(KEY), history=[])
+    act = slack_action(store)
+    guard = ScriptedGuard([declined('hold')], questions=True, question=declined('refuse'), watching=True)
+    inv, posted = guarded(store, [reply(text(RECAP), stop='end_turn')], guard)
+
+    # when
+    record = inv.run_once(NOW)
+    run = store.investigations.find_one({'_id': record['id']})
+
+    # then
+    assert [(a['id'], outcome, said) for a, outcome, said in posted] == [(act['id'], 'done', RECAP)]
+    assert run['guard']['watch'] is True and (run['guard']['questions'], run['guard']['answers']) == ('refuse', 'hold')
+    assert run['guard']['reason'] == DECLINED and run['guard']['category'] == 'other' and 'declined' not in run['guard']
+
+
+def test_a_declined_question_is_refused_like_any_refused_question(store: Store):
+    # given
+    from skopax.investigator.guard import DECLINED
+    seed(store, anomaly(KEY), history=[])
+    slack_action(store)
+    guard = ScriptedGuard([], questions=True, question=declined('refuse'))
+    inv, posted = guarded(store, [reply(text(RECAP), stop='end_turn')], guard)
+
+    # when
+    record = inv.run_once(NOW)
+    run = store.investigations.find_one({'_id': record['id']})
+
+    # then
+    assert posted[-1][2] == msg('slackevents.guard.refused') and inv.client.requests == []
+    assert (run['guard']['questions'], run['guard']['answers'], run['guard']['reason']) == ('refuse', 'not run', DECLINED)
+    assert RECAP not in json.dumps(run, default=str)
+
+
+def test_review_mode_holds_a_declined_answer_and_replays_no_write(store: Store):
+    # given
+    seed(store, anomaly(KEY), history=[])
+    guard = ScriptedGuard([declined('hold')], fixing=False)
+    inv, _ = guarded(store, noted(), guard)
+
+    # when
+    record = inv.investigate([store.anomaly(KEY)], None, NOW)
+    run = store.investigations.find_one({'_id': record['id']})
+
+    # then
+    assert run['outcome'] == 'held' and run['held']['writes'][0]['tool'] == 'note'
+    assert store.anomaly(KEY).get('note') is None and len(guard.asked) == 1
+
+
+def test_fix_mode_drops_when_the_rewrite_is_declined_on_the_second_check(store: Store):
+    # given
+    from skopax.investigator.guard import DECLINED
+    seed(store, anomaly(KEY), history=[])
+    slack_action(store)
+    guard = ScriptedGuard([dataclasses.replace(check('hold', reason='the counts do not add up'), category='contradicted'), declined('hold')])
+    inv, posted = guarded(store, [reply(text(RECAP), stop='end_turn')] + fixed(), guard)
+
+    # when
+    record = inv.run_once(NOW)
+    run = store.investigations.find_one({'_id': record['id']})
+
+    # then
+    assert len(inv.client.requests) == 2 and posted[-1][2] == msg('slackevents.guard.dropped')
+    assert run['guard']['answers'] == 'dropped' and run['guard']['outcome'] == 'dropped'
+    assert run['guard']['fix'] == {'answers': 'hold', 'category': 'other', 'reason': DECLINED}
+    assert RECAP not in json.dumps(run, default=str) and 'Rewritten' not in json.dumps(run, default=str)
+
+
 def test_fix_mode_drops_writes_on_drop(store: Store):
     # given
     seed(store, anomaly(KEY), history=[])

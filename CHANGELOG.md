@@ -2,6 +2,17 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.7.6 (2026-11-28)
+
+### Fixed
+
+- A guard model that declines to judge was recorded as a failed check. Some models decline to answer at all when a question or an answer looks like an attack, and some providers filter such a request; the guard then showed "refused, the check failed", told the person the safety check was unavailable, and counted it as a failure on the Guard row. It is now an objection like any other: the question is refused, or the answer is held (Send to an admin) or dropped (Fix automatically), with the reason "The guard model declined to judge this." and the category other. In Watch only it is recorded as would have refused or would have held. Nothing that was blocked before gets through; a timeout, a cut-off reply or a reply in the wrong format is still a failed check.
+- With Fix automatically, an answer the guard model declined to judge is dropped without asking the investigator for a rewrite, since there is no detail to fix.
+
+### Upgrading
+
+- Nothing to set and no migration; old and new pods can run side by side during a rolling update.
+
 ## 0.7.5 (2026-11-28)
 
 ### Added
