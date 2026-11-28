@@ -304,6 +304,11 @@ STATIC = (
       'A separate model that checks questions before the investigator runs and answers before they are posted. None turns the guard off. '
       'The guard model reads questions, answers and the tool results behind them; if it runs on another provider, that provider receives this text', 'choice',
       choices=('',) + MODELS, choice_labels={'': 'None'}),
+    T('investigate.guard-second-model', 'investigate_guard_second_model', INV, 'Second guard model',
+      'Asked once, only when the guard model declines to judge; its verdict then counts, so it can pass what the first model would not judge; '
+      'if it also declines or its check fails, the question is refused or the answer held as before; empty: a decline is an objection; '
+      'if it runs on another provider, that provider receives the declined text', 'choice',
+      choices=('',) + MODELS, choice_labels={'': 'None'}),
     T('guard.check-questions', 'guard_check_questions', INV, 'Check questions',
       'The guard model checks each Slack, chat and MCP question the topic gate passes on, before the investigator runs; a refused question gets a fixed reply. '
       'It needs a guard model', 'bool'),
@@ -325,6 +330,8 @@ STATIC = (
     T('investigate.daily-usd', 'investigate_daily_usd', INV, 'Daily limit ($)', 'Daily spend cap shared by the investigator and the self-review; 0 stops them all', 'float', 0, 500),
     T('investigate.cost-alert-percent', 'investigate_cost_alert_percent', INV, 'Cost alert (% of the daily limit)',
       "Sends one Slack message and one mail to the admins a day when today's spend reaches this share of the daily limit; 0 turns it off", 'int', 0, 100),
+    T('investigate.weekly-digest', 'investigate_weekly_digest', INV, 'Weekly digest by mail',
+      "Mails the admins once a week, on Monday morning, with last week's AI spend, the sources that cost most, the guard objections and the answers still waiting for an admin; needs a mail server", 'bool'),
     T('investigate.max-cards', 'investigate_max_cards', INV, 'Cards per run', 'How many open cards one investigator run takes at most', 'int', 1, 20),
     T('investigate.refire-hours', 'investigate_refire_hours', INV, 'Hours before a reopened card is investigated again',
       'A warning card that clears and comes back keeps its earlier finding for this long instead of being investigated again. Critical cards and cards that got worse are always investigated', 'float', 1, 720),

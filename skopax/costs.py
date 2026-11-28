@@ -7,7 +7,15 @@ from skopax.jiralinks import SWEEP_BY
 from skopax.postdeploy import SERVER_BY
 from skopax import clock
 
-GUARD_CATEGORIES = tuple(c for c in CATEGORIES if c != NONE)
+DECLINED = 'declined'
+GUARD_CATEGORIES = tuple(c for c in CATEGORIES if c != NONE) + (DECLINED,)
+
+
+def guard_category(r: dict) -> str | None:
+    c = r.get('guardCategory')
+    if c == 'other' and r.get('guardDeclined') is True:
+        return DECLINED
+    return c if c in CATEGORIES else None
 
 ADVISOR = 'advisor'
 MACHINE_BY = frozenset({POD_BY, SERVER_BY, SWEEP_BY})
@@ -80,7 +88,7 @@ def summary(rows: list[dict], meta: dict[str, dict], today: str, days: int, spen
     first, bucket, keys = window(days, today)
     per = {k: dict.fromkeys(SOURCES, 0.0) for k in keys}
     cache = {k: {s: {'usd': money(), 'tokens': tokens()} for s in SOURCES} for k in keys}
-    src = {s: {'calls': 0, 'runs': set(), 'usd': money(), 'tokens': tokens(), 'models': {}, 'categories': {}, 'advisor': {'calls': 0, 'runs': set(), 'usd': 0.0, 'estimated': 0.0, 'models': set()}} for s in SOURCES}
+    src = {s: {'calls': 0, 'runs': set(), 'usd': money(), 'tokens': tokens(), 'models': {}, 'categories': {}, 'second': 0, 'advisor': {'calls': 0, 'runs': set(), 'usd': 0.0, 'estimated': 0.0, 'models': set()}} for s in SOURCES}
     advised = 0.0
     models: dict[str, dict] = {}
     cards: dict[str, dict] = {}
@@ -100,14 +108,17 @@ def summary(rows: list[dict], meta: dict[str, dict], today: str, days: int, spen
         by_advisor = r.get('role') == ADVISOR
         n = 0 if by_advisor else int(r.get('calls') or 1)
         x['calls'] += n
-        if s == GUARD and not by_advisor and r.get('guardCategory') in GUARD_CATEGORIES:
-            x['categories'][r['guardCategory']] = x['categories'].get(r['guardCategory'], 0) + n
+        kind = guard_category(r)
+        if s == GUARD and not by_advisor and r.get('guardSecond') is True and r.get('guardSecondUnjudged') is not True:
+            x['second'] += 1
+        if s == GUARD and not by_advisor and kind in GUARD_CATEGORIES:
+            x['categories'][kind] = x['categories'].get(kind, 0) + n
             when = bucket_of(r, bucket)
             if when in over_time:
-                over_time[when][r['guardCategory']] += n
+                over_time[when][kind] += n
             if r.get('guardRun'):
                 f = flagged.setdefault(r['guardRun'], {'at': r.get('at') or '', 'n': {}})
-                f['n'][r['guardCategory']] = f['n'].get(r['guardCategory'], 0) + n
+                f['n'][kind] = f['n'].get(kind, 0) + n
         add(x, r, not by_advisor)
         add(whole, r, not by_advisor)
         if by_advisor:
@@ -160,6 +171,7 @@ def summary(rows: list[dict], meta: dict[str, dict], today: str, days: int, spen
         by_source.append({'source': s, 'calls': x['calls'], 'runs': len(x['runs']), 'usd': rounded(x['usd']), 'cacheHit': hit_share(x['tokens']),
                           'avgRun': round(x['usd']['total'] / len(x['runs']), 4) if x['runs'] else None, 'models': x['models'],
                           **({'categories': {c: x['categories'][c] for c in GUARD_CATEGORIES if x['categories'].get(c)}} if s == GUARD and objections else {}),
+                          **({'secondOpinions': x['second']} if s == GUARD and objections else {}),
                           'advisor': {'calls': x['advisor']['calls'], 'runs': len(x['advisor']['runs']), 'usd': round(x['advisor']['usd'], 4), 'estimatedUsd': round(x['advisor']['estimated'], 4), 'models': sorted(x['advisor']['models'])} if x['advisor']['calls'] else None})
     limit = None if every_run else RUN_LIST
     newest = sorted(runs.values(), key=lambda run: run['at'], reverse=True)[:limit]

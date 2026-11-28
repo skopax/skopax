@@ -45,6 +45,7 @@ function setAdminAccess(on) {
     AIU_ADV_SAID = {};
     AIU_ADV_BUSY = {};
     if (typeof pqcClear === 'function') pqcClear();
+    if (typeof gsmClear === 'function') gsmClear();
     NOTES_SEQ++;
     adminNotes([]);
     if (ADMIN_TABS.indexOf(curTab) >= 0) showTab('anoms');
@@ -1153,12 +1154,13 @@ function renderAiRows(saved) {
     box.textContent = '';
     if (AIU_FAILED) box.appendChild(aiuFailed());
     if (AIUSES && AIUSES.length) box.appendChild(aiuSection());
-    if (!items.length) return;
+    if (!items.length) { gsmPlace(box); return; }
     var s = el('section', 'adm-grp ai-grp');
     s.dataset.group = AI_GROUP;
     s.appendChild(accText('h3', null, 'Investigator settings'));
     admCards(s, items);
     box.appendChild(s);
+    gsmPlace(box);
   });
 }
 function adminUnreveal(tab) { if (ADMIN_REVEAL && ADMIN_REVEAL.tab === tab) ADMIN_REVEAL = null; }

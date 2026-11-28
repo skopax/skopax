@@ -50,7 +50,8 @@ function costsBody(days, guard) {
       {source: 'gate', calls: 1, runs: 0, usd: money({input: 0.0002, output: 0.0001}), cacheHit: 0, avgRun: null, models: {'claude-haiku-5-5': 1}},
       {source: 'smalltalk', calls: 0, runs: 0, usd: money({}), cacheHit: null, avgRun: null, models: {}}].concat(guard ? [
       {source: 'guard', calls: 3, runs: 2, usd: money({input: 0.05, output: 0.01}), cacheHit: 0, avgRun: 0.03, models: {'gpt-6.2-sol': 3}, advisor: null,
-       categories: guard === 'noted' ? {contradicted: 2, injection: 1, '<b>bad</b>': 4} : {}}] : []),
+       categories: guard === 'noted' ? {contradicted: 2, injection: 1, '<b>bad</b>': 4} : guard === 'declined' ? {other: 1, declined: 2} : guard === 'second' ? {contradicted: 1} : {},
+       ...(guard === 'second' ? {secondOpinions: 3} : guard === 'second-only' ? {secondOpinions: 2} : guard === 'zero' ? {secondOpinions: 0} : {})}] : []),
     models: [{model: 'claude-opus-5-5', calls: 4, usd: 2.5}, {model: 'claude-sonnet-5-5', calls: 1, usd: 0.25}, {model: 'claude-haiku-5-5', calls: 1, usd: 0.0003}],
     topCards: [{key: KEY, runs: 3, usd: 1.9503}, {key: KEY2, runs: 1, usd: 0.2}],
     topAskers: [{by: 'dora.lane', runs: 1, calls: 1, usd: 0.4}, {by: 'adam.baker@example.com', runs: 1, calls: 2, usd: 0.2503}, {by: 'token', runs: 1, calls: 1, usd: 0.33}],
@@ -98,7 +99,7 @@ async function boot(opts) {
           if (guardSource && !o.objections) delete guardSource.categories;
           if (o.objections) {
             body.objectionRuns = o.objections;
-            body.guardPerBucket = body.perBucket.map((b) => Object.assign({t: b.t, injection: 0, harmful: 0, leak: 0, contradicted: 0, other: 0}, (o.guardOver || {})[body.perBucket.indexOf(b) - body.perBucket.length]));
+            body.guardPerBucket = body.perBucket.map((b) => Object.assign({t: b.t, injection: 0, harmful: 0, leak: 0, contradicted: 0, other: 0, declined: 0}, (o.guardOver || {})[body.perBucket.indexOf(b) - body.perBucket.length]));
           }
           if (path.includes('runs=all')) {
             if (!o.allRuns) return {ok: false, status: 500, json: async () => ({detail: 'no'})};
@@ -484,7 +485,7 @@ async function everyChartColourIsDefinedForLightAndBothDarkScopes() {
   //given
   const css = fs.readFileSync(TEMPLATE, 'utf8');
   const all = ['pod', 'page', 'slack', 'chat', 'assess', 'gate', 'smalltalk', 'pagescan', 'selfreview', 'mcp', 'guard'];
-  const categories = ['injection', 'harmful', 'leak', 'contradicted', 'other'];
+  const categories = ['injection', 'harmful', 'leak', 'contradicted', 'other', 'declined'];
   const tokens = all.map((s) => '--s-' + s).concat(PARTS.map((p) => '--p-' + p), categories.map((c) => '--g-' + c));
   //when
   const counts = tokens.map((t) => (css.match(new RegExp(t + ':', 'g')) || []).length);
@@ -997,13 +998,13 @@ async function guardObjectionsOverTimeAreAnAdminChartOfWholeNumbers() {
   //then
   assert.strictEqual(after, 'costs-sources', 'right after the By source section');
   assert.strictEqual(heading, 'Guard objections per day');
-  assert.deepStrictEqual(legend, [['injection', 'sw g-injection'], ['harmful', 'sw g-harmful'], ['leak', 'sw g-leak'], ['contradicted', 'sw g-contradicted'], ['other', 'sw g-other']]);
+  assert.deepStrictEqual(legend, [['injection', 'sw g-injection'], ['harmful', 'sw g-harmful'], ['leak', 'sw g-leak'], ['contradicted', 'sw g-contradicted'], ['other', 'sw g-other'], ['declined to judge', 'sw g-declined']]);
   assert.deepStrictEqual([...last.querySelectorAll('b')].map((b) => b.className), ['g-injection', 'g-leak'], 'the bars stack by category');
   assert.strictEqual(last.title, '24 Oct · 3 · injection 1 · leak 2', 'counts, not dollars');
   assert.strictEqual(prev.title, '23 Oct · 4 · harmful 0'.replace(' · harmful 0', '') + ' · contradicted 3 · other 1');
   assert.ok(!/\$/.test(bare) && !/\$/.test(label), 'no dollar sign anywhere in the chart, its tooltips, tick labels or its label');
   assert.ok(axis.every((a) => /^\d+$/.test(a)), 'whole-number ticks: ' + axis);
-  assert.deepStrictEqual(rows.slice(-2), [['23 Oct', '0', '0', '0', '3', '1'], ['24 Oct', '1', '0', '2', '0', '0']]);
+  assert.deepStrictEqual(rows.slice(-2), [['23 Oct', '0', '0', '0', '3', '1', '0'], ['24 Oct', '1', '0', '2', '0', '0', '0']]);
   assert.strictEqual(quiet.doc.getElementById('costs-guard'), null, 'all zero draws no section');
   assert.strictEqual(plain.doc.getElementById('costs-guard'), null, 'a non-admin payload draws no section');
   assert.strictEqual(doc.querySelector('#costs-guard h3').textContent, 'Guard objections per hour, today', 'the one-day range says hours');
@@ -1403,8 +1404,117 @@ async function aTranslatedHeadingIsTextAndALabelIsNeverSubstitutedTwice() {
   console.log('PASS a translated heading is text and a label is never substituted twice');
 }
 
+async function aDeclinedCallIsItsOwnObjectionOnTheLineTheChartTheFilterTheLinkAndTheCsv() {
+  //given
+  const runs = [objectionRun('d1', {declined: 2, other: 1}), objectionRun('d2', {other: 1}), objectionRun('d3', {declined: 1}, {what: '=cmd'})];
+  const over = {'-1': {declined: 2, other: 1}};
+  const {dom, w, doc, errors} = await boot({hash: '#t=costs', guard: 'declined', objections: runs, guardOver: over});
+  await wait(200);
+  const got = [];
+  w.URL.createObjectURL = (b) => { got.push(b); return 'blob:costs'; };
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLAnchorElement.prototype.click = function () {};
+  const line = [...doc.querySelectorAll('.csrc-guard .cobj')].map((b) => b.textContent);
+  const sec = doc.getElementById('costs-guard');
+  const last = sec.querySelector('.ccol:last-child');
+  const tableRow = [...sec.querySelectorAll('.ctable tbody tr')].map(cells).pop();
+
+  //when
+  doc.querySelector('.csrc-guard .cobj[data-filter="objection"][data-value="declined"]').click();
+  await wait(20);
+  const picked = [...doc.querySelectorAll('#costs-runs tr[data-run]')].map((tr) => tr.dataset.run);
+  const head = doc.querySelector('#costs-runs h3').textContent.trim();
+  const address = w.location.hash;
+  const tags = [...doc.querySelectorAll('#costs-runs .cobj-n')].map((x) => x.textContent);
+  doc.querySelector('#costs-runs .ccsv').click();
+  const csv = (await got[0].text()).split('\r\n');
+
+  //then
+  assert.deepStrictEqual(line, ['other 1', 'declined to judge 2'], 'a declined call is counted on its own line after other');
+  assert.deepStrictEqual([...last.querySelectorAll('b')].map((b) => b.className), ['g-other', 'g-declined'], 'the chart stacks it with its own colour');
+  assert.strictEqual(last.title, '24 Oct \u00b7 3 \u00b7 other 1 \u00b7 declined to judge 2');
+  assert.deepStrictEqual(tableRow, ['24 Oct', '0', '0', '0', '0', '1', '2'], 'and the table folds it in as its own column');
+  assert.deepStrictEqual(picked, ['d1', 'd3'], 'the filter lists only the runs the guard declined to judge');
+  assert.strictEqual(head, '2 runs with this objection: declined to judge Show all runs Download CSV');
+  assert.strictEqual(address, '#t=costs/7d/objection/declined');
+  assert.deepStrictEqual(tags, ['declined to judge 2', 'declined to judge 1']);
+  assert.strictEqual(csv.length, 4, 'the CSV follows the filter: a header, two runs and the closing line break');
+  assert.ok(csv[2].includes(',"\'=cmd",'), 'and a formula in it is defused: ' + csv[2]);
+  assert.deepStrictEqual(errors, []);
+  dom.window.close();
+  console.log('PASS a declined call is its own objection on the line, chart, filter, link and CSV');
+}
+
+async function losingAdminLeavesNothingAboutDeclinedOnTheCostsPage() {
+  //given
+  const runs = [objectionRun('d1', {declined: 1})];
+  const {dom, w, doc, errors} = await boot({hash: '#t=costs/7d/objection/declined', guard: 'declined', objections: runs, guardOver: {'-1': {declined: 2}}});
+  await wait(200);
+  const before = [[...doc.querySelectorAll('#costs-runs tr[data-run]')].map((tr) => tr.dataset.run), w.location.hash];
+
+  //when
+  w.setAdminAccess(false);
+  await wait(20);
+
+  //then
+  assert.deepStrictEqual(before, [['d1'], '#t=costs/7d/objection/declined'], 'the link opens the declined filter for an admin');
+  assert.ok(!/declined/.test(doc.getElementById('costs').textContent), 'no text about declined stays on the page');
+  assert.strictEqual(doc.querySelector('.cobj[data-value="declined"]'), null);
+  assert.strictEqual(doc.getElementById('costs-guard'), null);
+  assert.strictEqual(w.location.hash, '#t=costs/7d');
+  assert.strictEqual(JSON.stringify(w.COSTS).includes('declined'), false, 'and nothing in the data either');
+  assert.deepStrictEqual(errors, []);
+  dom.window.close();
+  console.log('PASS losing admin leaves nothing about declined on the Costs page');
+}
+
+async function secondOpinionsShowOnTheObjectionsLineAndGoWhenAdminIsLost() {
+  //given
+  const both = await boot({hash: '#t=costs', guard: 'second', objections: [objectionRun('s1', {contradicted: 1})], guardOver: {'-1': {contradicted: 1}}});
+  const alone = await boot({hash: '#t=costs', guard: 'second-only', objections: []});
+  const none = await boot({hash: '#t=costs', guard: 'zero', objections: []});
+  const plain = await boot({hash: '#t=costs', guard: 'noted', objections: [objectionRun('s2', {contradicted: 1})]});
+  await wait(200);
+  const text = (b) => [...b.doc.querySelectorAll('.csrc-guard td.cmodels')].map((td) => td.textContent);
+
+  //when
+  const before = [text(both), text(alone), text(none), text(plain)];
+  both.w.setAdminAccess(false);
+  alone.w.setAdminAccess(false);
+  await wait(20);
+
+  //then
+  assert.deepStrictEqual(before[0], ['contradicted 1 \u00b7 second opinions: 3'], 'the count follows the categories on the objections line');
+  assert.deepStrictEqual(before[1], ['second opinions: 2'], 'it shows alone when no run was objected to');
+  assert.deepStrictEqual(before[2], [], 'a zero shows nothing');
+  assert.ok(!/second opinions/.test(before[3].join('')), 'and a count that is absent shows nothing');
+  assert.ok(!/second opinion/.test(both.doc.getElementById('costs').textContent + alone.doc.getElementById('costs').textContent), 'no text about it stays once admin is lost');
+  assert.strictEqual(JSON.stringify(both.w.COSTS).includes('secondOpinions') || JSON.stringify(alone.w.COSTS).includes('secondOpinions'), false, 'and nothing in the data either');
+  assert.deepStrictEqual(both.errors.concat(alone.errors, none.errors, plain.errors), []);
+  [both, alone, none, plain].forEach((b) => b.dom.window.close());
+  console.log('PASS second opinions show on the objections line and go when admin is lost');
+}
+
+async function everyPackSaysSecondOpinions() {
+  //given
+  const all = await Promise.all(['de', 'es', 'fr', 'tr'].map((lang) => boot({hash: '#t=costs', lang, guard: 'second-only', objections: []})));
+  await wait(200);
+
+  //when
+  const said = all.map((b) => b.doc.querySelector('.csrc-guard td.cmodels').textContent);
+
+  //then
+  assert.deepStrictEqual(said, ['Zweitmeinungen: 2', 'segundas opiniones: 2', 'seconds avis : 2', 'ikinci g\u00f6r\u00fc\u015fler: 2']);
+  all.forEach((b) => { assert.deepStrictEqual(b.errors, []); b.dom.window.close(); });
+  console.log('PASS every pack says second opinions');
+}
+
 (async () => {
   await theCostsTabSitsNextToHistoryAndLoadsWhenOpened();
+  await aDeclinedCallIsItsOwnObjectionOnTheLineTheChartTheFilterTheLinkAndTheCsv();
+  await losingAdminLeavesNothingAboutDeclinedOnTheCostsPage();
+  await secondOpinionsShowOnTheObjectionsLineAndGoWhenAdminIsLost();
+  await everyPackSaysSecondOpinions();
   await theRangeSwitchRefetchesAndRemembersTheChoice();
   await aGuestGetsTheReasonAndNoNumbers();
   await aFailedRangeSwitchShowsTheUnavailableNoteInsteadOfTheOldNumbers();

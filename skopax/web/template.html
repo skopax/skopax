@@ -38,7 +38,7 @@ try {
   --act: #46545f; --act-bg: #eef3f7;
   --by: #566672;
   --s-pod: #2a78d6; --s-page: #eb6834; --s-slack: #17a070; --s-assess: #c28400; --s-gate: #e87ba4; --s-smalltalk: #7d5bc6; --s-pagescan: #5f7387; --s-selfreview: #4d8a9c; --s-chat: #6b8e23; --s-threadsummary: #c0392b; --s-mcp: #a0522d; --s-guard: #3d6b4f;
-  --g-injection: #b5382c; --g-harmful: #c26a00; --g-leak: #7d5bc6; --g-contradicted: #2a78d6; --g-other: #5f7387;
+  --g-injection: #b5382c; --g-harmful: #c26a00; --g-leak: #7d5bc6; --g-contradicted: #2a78d6; --g-other: #5f7387; --g-declined: #0f8b8d;
   --p-cacheRead: #86b6ef; --p-input: #5598e7; --p-cacheWrite5m: #2a78d6; --p-cacheWrite1h: #1c5cab; --p-output: #104281; --p-webSearch: #b7791f;
   --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-data: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -55,7 +55,7 @@ try {
     --crit: #f0857a; --crit-bg: #391f1d; --high: #ff7a2e; --high-bg: #3d2210; --warn: #ebc350; --warn-bg: #302a16; --info: #5fd0f0; --info-bg: #12303c;
     --good: #5fd0f0; --good-bg: #12303c; --clear: #9aa8b4; --clear-bg: #1f282f; --mute: #94a1ab; --mute-bg: #1d252c; --act: #a9b6c0; --act-bg: #212b33; --by: #8a98a3;
     --s-pod: #3987e5; --s-page: #d95926; --s-slack: #199e70; --s-assess: #c98500; --s-gate: #d55181; --s-smalltalk: #9a7ce3; --s-pagescan: #8094a8; --s-selfreview: #6aa9bb; --s-chat: #9bbf4f; --s-threadsummary: #e5675a; --s-mcp: #c97a4e; --s-guard: #6fae86;
- --g-injection: #e5675a; --g-harmful: #e8993a; --g-leak: #9a7ce3; --g-contradicted: #3987e5; --g-other: #8094a8;
+ --g-injection: #e5675a; --g-harmful: #e8993a; --g-leak: #9a7ce3; --g-contradicted: #3987e5; --g-other: #8094a8; --g-declined: #3fb8ba;
     --p-cacheRead: #184f95; --p-input: #256abf; --p-cacheWrite5m: #3987e5; --p-cacheWrite1h: #6da7ec; --p-output: #9ec5f4; --p-webSearch: #e0a845;
     color-scheme: dark;
   }
@@ -71,7 +71,7 @@ try {
   --crit: #f0857a; --crit-bg: #391f1d; --high: #ff7a2e; --high-bg: #3d2210; --warn: #ebc350; --warn-bg: #302a16; --info: #5fd0f0; --info-bg: #12303c;
   --good: #5fd0f0; --good-bg: #12303c; --clear: #9aa8b4; --clear-bg: #1f282f; --mute: #94a1ab; --mute-bg: #1d252c; --act: #a9b6c0; --act-bg: #212b33; --by: #8a98a3;
   --s-pod: #3987e5; --s-page: #d95926; --s-slack: #199e70; --s-assess: #c98500; --s-gate: #d55181; --s-smalltalk: #9a7ce3; --s-pagescan: #8094a8; --s-selfreview: #6aa9bb; --s-chat: #9bbf4f; --s-threadsummary: #e5675a; --s-mcp: #c97a4e; --s-guard: #6fae86;
- --g-injection: #e5675a; --g-harmful: #e8993a; --g-leak: #9a7ce3; --g-contradicted: #3987e5; --g-other: #8094a8;
+ --g-injection: #e5675a; --g-harmful: #e8993a; --g-leak: #9a7ce3; --g-contradicted: #3987e5; --g-other: #8094a8; --g-declined: #3fb8ba;
   --p-cacheRead: #184f95; --p-input: #256abf; --p-cacheWrite5m: #3987e5; --p-cacheWrite1h: #6da7ec; --p-output: #9ec5f4; --p-webSearch: #e0a845;
   color-scheme: dark;
 }
@@ -1325,6 +1325,26 @@ a.shot.phone img { width: 60px; }
 .adm-pair > .adm-row:has(> .adm-m) { grid-template-columns: minmax(0, 1fr); }
 .adm-pair .adm-m { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; }
 .adm-card > .adm-pair:first-of-type, .adm-card > .adm-multi:first-of-type { border-top: 0; }
+.gsm { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0 12px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); min-width: 0; overflow: hidden; }
+.gsm-h { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 14px; font-size: 0.76rem; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--fg-2); background: var(--sunken); }
+.gsm-body { display: grid; gap: 8px; padding: 12px 14px; min-width: 0; }
+.gsm-body .adm-help, .gsm-body .adm-msg { margin: 0; }
+.gsm-ctl { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.gsm-f { display: grid; gap: 4px; font-size: 0.85rem; }
+.gsm-f select.adm-in { width: auto; min-width: 7em; }
+.gsm-scroll { overflow-x: auto; max-width: 100%; }
+.gsm-t { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.gsm-t th, .gsm-t td { padding: 6px 8px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+.gsm-t th { font-weight: 650; color: var(--fg-2); white-space: nowrap; }
+.gsm-t td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.gsm-t td.gsm-q { min-width: 14em; overflow-wrap: anywhere; }
+.gsm-open { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-decoration: underline dotted; cursor: pointer; white-space: nowrap; }
+.gsm-open:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.gsm-detail td { background: var(--sunken); }
+.gsm-part { margin: 0 0 8px; min-width: 0; }
+.gsm-k { margin: 0 0 2px; font-size: 0.74rem; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--fg-2); }
+.gsm-block { margin: 0; padding: 8px 10px; max-height: 24em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 0.8rem/1.45 var(--font-data); background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
+.gsm-empty { color: var(--muted); }
 .route-form { display: grid; gap: 6px; }
 .route-link { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .route-link .rl-l { font-size: 0.78rem; color: var(--muted); }
@@ -2336,7 +2356,7 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--v); margin-right: 8px; vertical-align: -1px; }
 .clegend .sw { margin-right: 0; }
 .s-pod { --v: var(--s-pod); } .s-page { --v: var(--s-page); } .s-slack { --v: var(--s-slack); } .s-assess { --v: var(--s-assess); } .s-gate { --v: var(--s-gate); } .s-smalltalk { --v: var(--s-smalltalk); } .s-pagescan { --v: var(--s-pagescan); } .s-chat { --v: var(--s-chat); } .s-selfreview { --v: var(--s-selfreview); } .s-threadsummary { --v: var(--s-threadsummary); } .s-mcp { --v: var(--s-mcp); } .s-guard { --v: var(--s-guard); }
-.g-injection { --v: var(--g-injection); } .g-harmful { --v: var(--g-harmful); } .g-leak { --v: var(--g-leak); } .g-contradicted { --v: var(--g-contradicted); } .g-other { --v: var(--g-other); }
+.g-injection { --v: var(--g-injection); } .g-harmful { --v: var(--g-harmful); } .g-leak { --v: var(--g-leak); } .g-contradicted { --v: var(--g-contradicted); } .g-other { --v: var(--g-other); } .g-declined { --v: var(--g-declined); }
 .p-cacheRead { --v: var(--p-cacheRead); } .p-input { --v: var(--p-input); } .p-cacheWrite5m { --v: var(--p-cacheWrite5m); } .p-cacheWrite1h { --v: var(--p-cacheWrite1h); } .p-output { --v: var(--p-output); } .p-webSearch { --v: var(--p-webSearch); }
 .cchart { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 14px 16px 10px 60px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
 .cplot { position: relative; height: 190px; border-bottom: 1px solid var(--line-2); }
@@ -3307,6 +3327,7 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
 <script src="/static/admin.js"></script>
 <script src="/static/adminui.js"></script>
 <script src="/static/aiuses.js"></script>
+<script src="/static/guardsamples.js"></script>
 <script src="/static/chips.js"></script>
 <script src="/static/admininst.js"></script>
 <script src="/static/integrations.js"></script>

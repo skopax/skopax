@@ -256,3 +256,32 @@ def test_the_light_sidebar_is_light_and_the_dark_one_stays_dark():
     # then
     assert luminance(light_bar) > 0.7
     assert luminance(dark_bar) < 0.05
+
+
+def guard_series(theme):
+    return {name: solid(value) for name, value in theme.items() if name.startswith("--g-")}
+
+
+def test_the_guard_chart_colours_are_legible_and_told_apart_in_both_themes():
+    # given
+    light, dark = theme_tokens()
+
+    # when
+    found = {}
+    for name, theme in (("light", light), ("dark", dark)):
+        series = guard_series(theme)
+        surface = solid(theme["--surface"])
+        found[name] = (
+            sorted(series),
+            min(contrast(rgb, surface) for rgb in series.values()),
+            min(
+                sum((a - b) ** 2 for a, b in zip(series["--g-declined"], rgb)) ** 0.5
+                for key, rgb in series.items() if key != "--g-declined"
+            ),
+        )
+
+    # then
+    for name, (names, legible, apart) in found.items():
+        assert "--g-declined" in names, name
+        assert legible >= 3, (name, legible)
+        assert apart >= 60, (name, apart)

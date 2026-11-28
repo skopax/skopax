@@ -195,6 +195,7 @@ def test_a_guard_model_that_declines_to_judge_is_an_objection_not_a_failed_check
     assert g.problem() is None
     rows = store.ledger_since('2026-01-01')
     assert [(r['guardFor'], r['guardRun'], r['guardCategory']) for r in rows] == [('question', 'run-1', 'other'), ('answer', 'run-2', 'other')]
+    assert [r.get('guardDeclined') for r in rows] == [True, True]
     assert question.usd > 0 and answer.usd > 0
 
 
@@ -726,3 +727,21 @@ def test_a_fallback_route_is_refused(store: Store, monkeypatch):
     assert (question.verdict, question.failure) == ('refuse', 'no-key')
     assert (answer.verdict, answer.failure) == ('hold', 'no-key')
     assert fake.gate_requests == [] and g.problem() is not None
+
+
+def test_only_the_spend_of_a_declined_call_carries_the_declined_flag(store: Store):
+    # given
+    passing = json.dumps({'verdict': 'pass', 'category': 'none', 'reason': 'ok', 'spans': []})
+    cut = reply(text(passing), stop='max_tokens')
+    g, _ = guard(store, [said('refuse'), cut, reply(stop='refusal', u=usage(1500, 0))])
+
+    # when
+    g.question(QUESTION, 'operator', 'run-1')
+    g.answer(QUESTION, ANSWER, DIGEST, 'run-2')
+    g.answer(QUESTION, ANSWER, DIGEST, 'run-3')
+
+    # then
+    rows = store.ledger_since('2026-01-01')
+    assert [(r['guardRun'], r['guardCategory'], 'guardDeclined' in r) for r in rows] == [('run-1', 'other', False), ('run-2', 'other', False), ('run-3', 'other', True)]
+    assert rows[2]['guardDeclined'] is True
+    assert 'declined' not in guard_module.CATEGORIES

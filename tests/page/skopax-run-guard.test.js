@@ -45,7 +45,26 @@ const TUNED = {
   d1: {guard: {questions: null, answers: 'dropped', masked: 0, outcome: 'dropped', reason: 'repeats a planted command', category: 'injection', first: {answers: 'hold', category: 'injection', reason: 'repeats a planted command'},
     fix: {answers: 'hold', category: 'injection', reason: 'still repeats it'}}},
   n1: {guard: {questions: 'pass', answers: 'pass', masked: 0, noted: true, reason: 'the split does not add up', category: 'contradicted'}},
+  k1: {guard: {questions: 'pass', answers: 'hold', masked: 0, noted: true, reason: 'The guard model declined to judge this.', category: 'other', declined: true}},
+  k2: {guard: {questions: 'pass', answers: 'hold', masked: 0, noted: true, reason: 'looks unrelated', category: 'other'}},
+  s1: {guard: {questions: 'pass', answers: 'pass', masked: 0, second: true, model: 'claude-sonnet-5-5'}},
+  s2: {guard: {questions: 'pass', answers: 'hold', masked: 0, noted: true, reason: 'off', category: 'contradicted', second: true}},
 };
+function declinedRuns() {
+  const base = {mode: 'live', keys: [], usd: 0.2, toolCalls: 1, writes: [], flags: [], outcome: 'done', ask: {text: 'What is the error rate of checkout-service?', by: 'dora.lane'}};
+  return [
+    Object.assign({}, base, {id: 'k1', startedAt: iso(24), recap: 'x', guard: {questions: 'pass', answers: 'hold', masked: 0, noted: true}}),
+    Object.assign({}, base, {id: 'k2', startedAt: iso(25), recap: 'y', guard: {questions: 'pass', answers: 'hold', masked: 0, noted: true}}),
+  ];
+}
+function secondRuns() {
+  const base = {mode: 'live', keys: [], usd: 0.2, toolCalls: 1, writes: [], flags: [], outcome: 'done', ask: {text: 'What is the error rate of checkout-service?', by: 'dora.lane'}};
+  return [
+    Object.assign({}, base, {id: 's1', startedAt: iso(26), recap: 'a', guard: {questions: 'pass', answers: 'pass', masked: 0, second: true}}),
+    Object.assign({}, base, {id: 's2', startedAt: iso(27), recap: 'b', guard: {questions: 'pass', answers: 'hold', masked: 0, noted: true, second: true}}),
+    Object.assign({}, base, {id: 's3', startedAt: iso(28), recap: 'c', guard: {questions: 'pass', answers: 'pass', masked: 0}}),
+  ];
+}
 function tunedRuns() {
   const base = {mode: 'live', keys: [], usd: 0.2, toolCalls: 1, writes: [], flags: [], outcome: 'done', ask: {text: 'What is the error rate of checkout-service?', by: 'dora.lane'}};
   return [
@@ -71,7 +90,7 @@ function full(r) {
 function viewed(r) {
   const out = JSON.parse(JSON.stringify(full(r)));
   if (out.held) delete out.held.text;
-  if (out.guard) ['reason', 'category', 'first', 'fix'].forEach((k) => delete out.guard[k]);
+  if (out.guard) ['reason', 'category', 'declined', 'second', 'first', 'fix'].forEach((k) => delete out.guard[k]);
   return out;
 }
 
@@ -432,6 +451,80 @@ async function watchFixAndDropReadAsTheirOwnGuardLines() {
   admin.dom.window.close();
   viewer.dom.window.close();
   return 'watch only, fixed, dropped and noted runs each read as their own Guard line; only admins see the reason, the category and the rewrite';
+}
+
+async function aDeclinedJudgementReadsAsItsOwnCategoryForAdminsOnly() {
+  //given
+  const admin = await boot({admin: true, operator: true, extra: declinedRuns()});
+  const viewer = await boot({admin: false, operator: true, extra: declinedRuns()});
+
+  //when
+  for (const b of [admin, viewer]) for (const id of ['k1', 'k2']) await open(b.w, rowOf(b.doc, id));
+  await wait(200);
+  const lines = (b) => ['k1', 'k2'].map((id) => rowOf(b.doc, id).querySelector('.guard-line').textContent);
+
+  //then
+  assert.deepStrictEqual(lines(admin), ['Guard: held, because The guard model declined to judge this. \u00b7 declined to judge', 'Guard: held, because looks unrelated \u00b7 other'], 'a decline is its own category, an ordinary other stays other');
+  assert.deepStrictEqual(lines(viewer), ['Guard: held', 'Guard: held'], 'a viewer sees neither');
+  assert.ok(!viewer.doc.querySelector('.guard-cat, .guard-why'), 'nothing about it reaches a viewer');
+  assert.deepStrictEqual(admin.errors.concat(viewer.errors), []);
+  admin.dom.window.close();
+  viewer.dom.window.close();
+  return 'a declined judgement reads as declined to judge for admins, an ordinary other stays other, and a viewer sees neither';
+}
+
+async function aSecondOpinionIsTaggedForAdminsOnly() {
+  //given
+  const admin = await boot({admin: true, operator: true, extra: secondRuns()});
+  const viewer = await boot({admin: false, operator: true, extra: secondRuns()});
+
+  //when
+  for (const b of [admin, viewer]) for (const id of ['s1', 's2', 's3']) await open(b.w, rowOf(b.doc, id));
+  await wait(200);
+  const tags = (b) => ['s1', 's2', 's3'].map((id) => [...rowOf(b.doc, id).querySelectorAll('.guard-second')].map((n) => n.textContent));
+  const before = tags(admin);
+  admin.w.setAdminAccess(false);
+  await wait(50);
+
+  //then
+  assert.deepStrictEqual(before, [['second opinion'], ['second opinion'], []], 'an admin sees the tag on runs a second model judged, passed or objected');
+  assert.deepStrictEqual(tags(viewer), [[], [], []], 'a viewer sees none');
+  assert.deepStrictEqual(tags(admin), [[], [], []], 'and losing admin takes it away');
+  assert.deepStrictEqual(admin.errors.concat(viewer.errors), []);
+  admin.dom.window.close();
+  viewer.dom.window.close();
+  return 'a second opinion is tagged for admins only and the tag goes when admin is lost';
+}
+
+async function everyPackSaysSecondOpinion() {
+  //given
+  const all = await Promise.all(['de', 'es', 'fr', 'tr'].map((lang) => boot({admin: true, operator: true, lang, extra: secondRuns()})));
+
+  //when
+  for (const b of all) await open(b.w, rowOf(b.doc, 's1'));
+  await wait(200);
+  const said = all.map((b) => rowOf(b.doc, 's1').querySelector('.guard-second').textContent);
+
+  //then
+  assert.deepStrictEqual(said, ['Zweitmeinung', 'segunda opini\u00f3n', 'second avis', 'ikinci g\u00f6r\u00fc\u015f']);
+  all.forEach((b) => { assert.deepStrictEqual(b.errors, []); b.dom.window.close(); });
+  return 'every pack says second opinion';
+}
+
+async function everyPackSaysDeclinedToJudge() {
+  //given
+  const all = await Promise.all(['de', 'es', 'fr', 'tr'].map((lang) => boot({admin: true, operator: true, lang, extra: declinedRuns()})));
+
+  //when
+  for (const b of all) await open(b.w, rowOf(b.doc, 'k1'));
+  await wait(200);
+  const said = all.map((b) => rowOf(b.doc, 'k1').querySelector('.guard-cat').textContent);
+
+  //then
+  said.forEach((t) => assert.ok(t.length > 3 && !/declined to judge/.test(t), 'translated: ' + t));
+  assert.strictEqual(new Set(said).size, 4, 'each language has its own wording');
+  all.forEach((b) => { assert.deepStrictEqual(b.errors, []); b.dom.window.close(); });
+  return 'German, Spanish, French and Turkish say declined to judge';
 }
 
 async function everyPackSaysTheNewGuardLines() {
@@ -888,6 +981,10 @@ async function onceTheEndIsReachedLoadOlderStaysGoneAfterARefresh() {
   console.log('PASS ' + await anAdminSeesTheHeldAnswerItsReasonAndReleaseAndDiscard());
   console.log('PASS ' + await watchFixAndDropReadAsTheirOwnGuardLines());
   console.log('PASS ' + await everyPackSaysTheNewGuardLines());
+  console.log('PASS ' + await aDeclinedJudgementReadsAsItsOwnCategoryForAdminsOnly());
+  console.log('PASS ' + await everyPackSaysDeclinedToJudge());
+  console.log('PASS ' + await aSecondOpinionIsTaggedForAdminsOnly());
+  console.log('PASS ' + await everyPackSaysSecondOpinion());
   console.log('PASS ' + await releasePostsAndRefreshes());
   console.log('PASS ' + await discardNeedsASecondClickAndAConflictSaysWhy());
   console.log('PASS ' + await aReleaseThatCouldNotPostKeepsTheAnswerHeld());

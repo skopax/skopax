@@ -1,4 +1,5 @@
 import datetime as dt
+import json
 import time
 
 from fastapi.testclient import TestClient
@@ -266,3 +267,119 @@ def test_the_costs_endpoint_gives_every_run_only_when_asked(client: TestClient, 
     # then
     assert (len(newest.json()['runs']), len(every.json()['runs'])) == (100, 103)
     assert (odd.status_code, guest.status_code) == (422, 401)
+
+
+def declined_rows() -> list[dict]:
+    return [row('guard', {'input': 0.001}, {'input': 100}, at='2026-10-24T06:05:00Z', guardRun='r1', guardFor='answer', guardCategory='other', guardDeclined=True, by='pod'),
+            row('guard', {'input': 0.001}, {'input': 100}, at='2026-10-24T06:06:00Z', guardRun='r1', guardFor='answer', guardCategory='other', by='pod'),
+            row('guard', {'input': 0.001}, {'input': 100}, at='2026-10-24T06:07:00Z', guardRun='r7', guardFor='question', guardCategory='other', guardDeclined=True, by='pod'),
+            row('guard', {'input': 0.001}, {'input': 100}, at='2026-10-24T06:08:00Z', guardRun='r8', guardFor='question', guardCategory='leak', guardDeclined=True, by='pod'),
+            row('guard', {'input': 0.001}, {'input': 100}, at='2026-10-24T06:09:00Z', guardRun='r8', guardFor='question', guardCategory='other', guardDeclined=False, by='pod'),
+            row('guard', {'input': 0.001}, {'input': 100}, at='2026-10-24T06:10:00Z', guardRun='r8', guardFor='question', guardCategory='other', guardDeclined='yes', by='pod')]
+
+
+def test_a_declined_call_is_counted_under_declined_and_not_under_other():
+    # given
+    meta = META | {'r7': {'_id': 'r7', 'trigger': 'alert', 'outcome': 'done', 'startedAt': '2026-10-24T06:00:00Z', 'keys': [K1]}}
+
+    # when
+    s = costs.summary(declined_rows(), meta, TODAY, 7, 0, 20.0, objections=True)
+    plain = costs.summary(declined_rows(), meta, TODAY, 7, 0, 20.0)
+
+    # then
+    guard = next(x for x in s['sources'] if x['source'] == 'guard')
+    assert guard['categories'] == {'leak': 1, 'other': 3, 'declined': 2}
+    assert s['guardPerBucket'][-1]['declined'] == 2 and s['guardPerBucket'][-1]['other'] == 3 and 'declined' in s['guardPerBucket'][0]
+    assert {r['id']: r['objections'] for r in s['objectionRuns']} == {'r1': {'other': 1, 'declined': 1}, 'r7': {'declined': 1}, 'r8': {'leak': 1, 'other': 2}}
+    assert 'declined' not in json.dumps(plain)
+
+
+def test_costs_rows_from_before_the_upgrade_stay_under_other():
+    # given
+    old = [row('guard', {'input': 0.001}, {'input': 100}, guardRun='r1', guardFor='answer', guardCategory='other', by='pod')]
+
+    # when
+    s = costs.summary(old, META, TODAY, 7, 0, 20.0, objections=True)
+
+    # then
+    assert next(x for x in s['sources'] if x['source'] == 'guard')['categories'] == {'other': 1}
+    assert [r['objections'] for r in s['objectionRuns']] == [{'other': 1}]
+
+
+def test_the_declined_count_reaches_admins_only(store: Store):
+    # given
+    today = clock.day(time.time())
+    store.add_ledger(row('guard', {'input': 0.001}, {'input': 100}, day=today, guardRun='r9', guardFor='answer', guardCategory='other', guardDeclined=True, by='pod'))
+    Users(store.db).create('olga.page@example.com', 'Olga Page', 'operator')
+    operator = login_cookie(store, 'olga.page@example.com', 'operator')
+
+    # when
+    with TestClient(create_app(settings(), store)) as c:
+        admin = c.get('/api/costs', params={'days': 1}, headers=AUTH).json()
+    with TestClient(create_app(sso_settings(), store)) as c:
+        c.cookies.set(SESSION_COOKIE, operator)
+        seen = c.get('/api/costs', params={'days': 1})
+
+    # then
+    assert next(s for s in admin['sources'] if s['source'] == 'guard')['categories'] == {'declined': 1}
+    assert [r['objections'] for r in admin['objectionRuns']] == [{'declined': 1}]
+    assert 'declined' not in json.dumps(seen.json())
+
+
+def second_rows() -> list[dict]:
+    return [row('guard', {'input': 0.001}, {'input': 100}, at='2026-10-24T06:05:00Z', guardRun='r1', guardFor='answer', guardCategory='none', guardDeclined=True, by='pod'),
+            row('guard', {'input': 0.001}, {'input': 100}, at='2026-10-24T06:05:01Z', guardRun='r1', guardFor='answer', guardCategory='none', guardSecond=True, by='pod'),
+            row('guard', {'input': 0.001}, {'input': 100}, at='2026-10-24T06:06:00Z', guardRun='r2', guardFor='answer', guardCategory='none', guardDeclined=True, by='pod'),
+            row('guard', {'input': 0.001}, {'input': 100}, at='2026-10-24T06:06:01Z', guardRun='r2', guardFor='answer', guardCategory='harmful', guardSecond=True, by='pod'),
+            row('guard', {'input': 0.001}, {'input': 100}, at='2026-10-24T06:07:00Z', guardRun='r3', guardFor='answer', guardCategory='other', guardDeclined=True, by='pod'),
+            row('guard', {'input': 0.001}, {'input': 100}, at='2026-10-24T06:07:01Z', guardRun='r3', guardFor='answer', guardCategory='other', guardDeclined=True, guardSecond=True, by='pod'),
+            row('guard', {'input': 0.001}, {'input': 100}, at='2026-10-24T06:08:00Z', guardRun='r4', guardFor='answer', guardCategory='declined', by='pod'),
+            row('guard', {'input': 0.001}, {'input': 100}, at='2026-10-24T06:09:00Z', guardRun='r5', guardFor='answer', guardCategory='none', guardSecond='yes', by='pod')]
+
+
+def test_second_opinions_are_counted_and_an_overruled_decline_is_not_an_objection():
+    # given
+    rows_ = second_rows()
+
+    # when
+    s = costs.summary(rows_, META, TODAY, 7, 0, 20.0, objections=True)
+    plain = costs.summary(rows_, META, TODAY, 7, 0, 20.0)
+
+    # then
+    guard = next(x for x in s['sources'] if x['source'] == 'guard')
+    assert guard['secondOpinions'] == 3
+    assert guard['categories'] == {'harmful': 1, 'declined': 2}
+    assert {r['id']: r['objections'] for r in s['objectionRuns']} == {'r2': {'harmful': 1}, 'r3': {'declined': 2}}
+    assert 'secondOpinions' not in json.dumps(plain)
+
+
+def test_a_guard_category_that_is_not_a_real_one_is_never_counted():
+    # given
+    odd = [row('guard', {'input': 0.001}, {'input': 100}, guardRun='r1', guardFor='answer', guardCategory='declined', by='pod'),
+           row('guard', {'input': 0.001}, {'input': 100}, guardRun='r2', guardFor='answer', guardCategory='<b>', by='pod')]
+
+    # when
+    s = costs.summary(odd, META, TODAY, 7, 0, 20.0, objections=True)
+
+    # then
+    assert next(x for x in s['sources'] if x['source'] == 'guard')['categories'] == {}
+    assert s['objectionRuns'] == []
+
+
+def test_second_opinions_reach_admins_only(store: Store):
+    # given
+    today = clock.day(time.time())
+    store.add_ledger(row('guard', {'input': 0.001}, {'input': 100}, day=today, guardRun='r9', guardFor='answer', guardCategory='none', guardSecond=True, by='pod'))
+    Users(store.db).create('olga.page@example.com', 'Olga Page', 'operator')
+    operator = login_cookie(store, 'olga.page@example.com', 'operator')
+
+    # when
+    with TestClient(create_app(settings(), store)) as c:
+        admin = c.get('/api/costs', params={'days': 1}, headers=AUTH).json()
+    with TestClient(create_app(sso_settings(), store)) as c:
+        c.cookies.set(SESSION_COOKIE, operator)
+        seen = c.get('/api/costs', params={'days': 1})
+
+    # then
+    assert next(s for s in admin['sources'] if s['source'] == 'guard')['secondOpinions'] == 1
+    assert 'secondOpinions' not in json.dumps(seen.json())

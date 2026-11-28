@@ -132,7 +132,7 @@ SAMPLE_KINDS = ('question', 'answer')
 SAMPLE_DAYS_MAX = 30
 SAMPLE_LIMIT_MAX = 1000
 SAMPLE_PUBLIC = {'at': 1, 'kind': 1, 'model': 1, 'mode': 1, 'verdict': 1, 'category': 1, 'masked': 1, 'question': 1, 'answer': 1, 'digest': 1, 'context': 1}
-CHAT_GUARD = ('questions', 'answers', 'masked', 'watch', 'outcome', 'category', 'noted')
+CHAT_GUARD = ('questions', 'answers', 'masked', 'watch', 'outcome', 'category', 'declined', 'second', 'noted')
 CHAT_GUARD_STEPS = ('first', 'fix')
 CHAT_GUARD_STEP = ('questions', 'answers')
 REFUSED_BY = 'Refused by the guard'
@@ -1348,6 +1348,12 @@ class Store:
 
     def ledger_since(self, day: str) -> list[dict]:
         return list(self.ledger.find({'day': {'$gte': day}}, {'_id': 0, 'atDt': 0}, limit=LEDGER_ROW_LIMIT))
+
+    def ledger_between(self, first: str, last: str) -> list[dict]:
+        return list(self.ledger.find({'day': {'$gte': first, '$lte': last}}, {'_id': 0, 'atDt': 0}, limit=LEDGER_ROW_LIMIT))
+
+    def count_held(self) -> int:
+        return self.investigations.count_documents({'outcome': {'$in': list(HELD_OUTCOMES)}})
 
     def run_costs_meta(self, run_ids: list[str]) -> dict[str, dict]:
         return {d['_id']: self._run(d) for d in self.investigations.find({'_id': {'$in': list(run_ids)}}, RUN_COST_FIELDS)}

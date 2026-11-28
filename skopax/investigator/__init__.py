@@ -64,7 +64,7 @@ HELD_OFFSET = 45
 STUCK_RELEASE_S = 600
 REASON_LIMIT = 200
 HELD_PUBLIC = ('until', 'released')
-GUARD_PRIVATE = ('reason', 'category', 'first', 'fix', 'noted', 'watch', 'outcome')
+GUARD_PRIVATE = ('reason', 'category', 'declined', 'second', 'first', 'fix', 'noted', 'watch', 'outcome')
 FIX_TEXT = 'A safety reviewer objected: {category}: {reason}. Rewrite the final answer to fix only that; do not call tools unless needed.'
 CONTEXT_LINE = 200
 DROPPED = 'dropped'
@@ -804,12 +804,14 @@ class Investigator:
             return None
         watching = getattr(watch, 'watching', False) is True
         out = {'questions': None, 'answers': answers, 'question': self._guard_question(ask, report, cards), 'context': self._guard_context(cards), 'ms': 0, 'model': '', 'reason': '',
-               'category': 'none', 'refused': None, 'private': samples.private_run(action), 'watch': watching, 'fixing': getattr(watch, 'fixing', False) is True, 'retry': None}
+               'category': 'none', 'declined': False, 'second': False, 'refused': None, 'private': samples.private_run(action), 'watch': watching, 'fixing': getattr(watch, 'fixing', False) is True, 'retry': None}
         if not questions:
             return out
         try:
             got = watch.question(ask, self.role_of(action) or '', run_id)
             verdict, failure, reason, ms, model, category = got.verdict, got.failure, got.reason, got.ms, got.model, getattr(got, 'category', 'other')
+            out['declined'] = getattr(got, 'declined', False) is True
+            out['second'] = getattr(got, 'second', False) is True
         except Exception as e:
             log.warning('the question check of run %s failed: %s', run_id, error_kind(e))
             verdict, failure, reason, ms, model, category = 'refuse', 'api', '', 0, '', 'other'
@@ -841,12 +843,16 @@ class Investigator:
             return str(report.get('summary') or '')
         return '\n'.join(f"{c.get('svc') or '-'} / {c.get('label') or '?'}: {c.get('what') or c.get('sig') or c.get('key') or ''}" for c in cards)
 
+    @staticmethod
+    def _declined(checked: dict, guarded: dict | None) -> bool:
+        return guarded is not None and guarded.get('declined') is True and (checked.get('questions') == 'refuse' or checked.get('answers') not in ('pass', 'mask'))
+
     def _check_answer(self, run_id: str, toolbox, result: Result, guarded: dict | None, proposed: dict,
                       renew: Callable[[], dict] | None = None) -> tuple[dict | None, dict]:
         if guarded is None:
             return None, proposed
         out = {'questions': guarded['questions'], 'answers': None, 'masked': 0, 'ms': guarded['ms'], 'model': guarded['model'], 'reason': guarded['reason'],
-               'category': guarded.get('category') or 'none'} | ({'watch': True} if guarded.get('watch') else {})
+               'category': guarded.get('category') or 'none'} | ({'watch': True} if guarded.get('watch') else {}) | ({'second': True} if guarded.get('second') else {})
         if guarded['refused']:
             return out | {'answers': 'not run'}, proposed
         queued = toolbox is not None and bool(toolbox.held)
@@ -903,6 +909,8 @@ class Investigator:
             verdict, failure, spans, reason, ms, model = got.verdict, got.failure, tuple(s for s in got.spans or () if isinstance(s, str) and s), got.reason, got.ms, got.model
             category = getattr(got, 'category', 'other')
             guarded['declined'] = getattr(got, 'declined', False) is True
+            if getattr(got, 'second', False) is True:
+                out['second'] = True
         except Exception as e:
             log.warning('the answer check of run %s failed: %s', run_id, error_kind(e))
             verdict, failure, spans, reason, ms, model, category = 'hold', 'api', (), '', 0, '', 'other'
@@ -969,7 +977,7 @@ class Investigator:
                 'advisorCalls': result.advisor_calls, 'advisorErrors': result.advisor_errors, 'toolCalls': stored_calls(toolbox.calls) if toolbox else [], 'writes': toolbox.writes if toolbox else [], 'flags': toolbox.flags if toolbox else [],
                 'recap': result.recap, 'error': error}
         if checked is not None:
-            done['guard'] = {k: v for k, v in checked.items() if not (k == 'category' and v == 'none')} | ({'noted': True} if checked.get('category') not in (None, 'none') else {})
+            done['guard'] = {k: v for k, v in checked.items() if not (k == 'category' and v == 'none')} | ({'noted': True} if checked.get('category') not in (None, 'none') else {}) | ({'declined': True} if self._declined(checked, guarded) else {})
         done |= {k: proposed[k] for k in PROPOSALS if k in proposed}
         if toolbox is not None and toolbox.shots and not (checked is not None and checked.get('outcome') == FIXED):
             done['screenshots'] = toolbox.shots

@@ -222,6 +222,7 @@ class Settings:
     investigate_effort: str = 'medium'
     investigate_daily_usd: float = 25.0
     investigate_cost_alert_percent: int = 0
+    investigate_weekly_digest: bool = False
     investigate_max_cards: int = 5
     investigate_refire_hours: float = 72.0
     investigate_follow_up_hours: int = 6
@@ -234,6 +235,7 @@ class Settings:
     investigate_gate_model: str = 'claude-haiku-5-5'
     investigate_gate_effort: str = 'low'
     investigate_guard_model: str = ''
+    investigate_guard_second_model: str = ''
     guard_check_questions: bool = False
     guard_check_answers: bool = False
     guard_mode: str = 'enforce'
@@ -626,7 +628,8 @@ GUARD_ON_HOLD = ('fix', 'review')
 MODEL_KEYS = {'investigate.model': ('INVESTIGATE_MODEL', 'investigate_model'), 'investigate.model-critical': ('INVESTIGATE_MODEL_CRITICAL', 'investigate_model_critical'),
               'investigate.model-high': ('INVESTIGATE_MODEL_HIGH', 'investigate_model_high'), 'investigate.slack-model': ('INVESTIGATE_SLACK_MODEL', 'investigate_slack_model'),
               'chat.model': ('CHAT_MODEL', 'chat_model'), 'investigate.gate-model': ('INVESTIGATE_GATE_MODEL', 'investigate_gate_model'), 'self-review.model': ('SELF_REVIEW_MODEL', 'selfreview_model'),
-              'investigate.guard-model': ('INVESTIGATE_GUARD_MODEL', 'investigate_guard_model')}
+              'investigate.guard-model': ('INVESTIGATE_GUARD_MODEL', 'investigate_guard_model'),
+              'investigate.guard-second-model': ('INVESTIGATE_GUARD_SECOND_MODEL', 'investigate_guard_second_model')}
 
 
 def load_settings(fetch: Callable[[], dict[str, str]] | None = None, env: Mapping[str, str] | None = None) -> Settings:
@@ -852,6 +855,7 @@ def load_settings(fetch: Callable[[], dict[str, str]] | None = None, env: Mappin
         investigate_effort=get('investigate.effort', 'INVESTIGATE_EFFORT', 'medium').strip(),
         investigate_daily_usd=float(get('investigate.daily-usd', 'INVESTIGATE_DAILY_USD', '25')),
         investigate_cost_alert_percent=clamped('investigate.cost-alert-percent', get('investigate.cost-alert-percent', 'INVESTIGATE_COST_ALERT_PERCENT', '0').strip(), 0, 100, 0),
+        investigate_weekly_digest=get('investigate.weekly-digest', 'INVESTIGATE_WEEKLY_DIGEST', 'false').strip().lower() == 'true',
         investigate_max_cards=int(get('investigate.max-cards', 'INVESTIGATE_MAX_CARDS', '5')),
         investigate_refire_hours=float(get('investigate.refire-hours', 'INVESTIGATE_REFIRE_HOURS', '72').strip() or 72),
         investigate_follow_up_hours=clamped('investigate.follow-up-hours', get('investigate.follow-up-hours', 'INVESTIGATE_FOLLOW_UP_HOURS', '6').strip(), 1, 72, 6),
@@ -863,6 +867,7 @@ def load_settings(fetch: Callable[[], dict[str, str]] | None = None, env: Mappin
         investigate_assess_max_tool_calls=int(get('investigate.assess-max-tool-calls', 'INVESTIGATE_ASSESS_MAX_TOOL_CALLS', '16')),
         investigate_gate_model=get('investigate.gate-model', 'INVESTIGATE_GATE_MODEL', 'claude-haiku-5-5').strip(),
         investigate_guard_model=get('investigate.guard-model', 'INVESTIGATE_GUARD_MODEL', '').strip(),
+        investigate_guard_second_model=get('investigate.guard-second-model', 'INVESTIGATE_GUARD_SECOND_MODEL', '').strip(),
         guard_check_questions=get('guard.check-questions', 'GUARD_CHECK_QUESTIONS', 'false').strip().lower() == 'true',
         guard_check_answers=get('guard.check-answers', 'GUARD_CHECK_ANSWERS', 'false').strip().lower() == 'true',
         guard_mode=choice('guard.mode', get('guard.mode', 'GUARD_MODE', 'enforce'), GUARD_MODES),

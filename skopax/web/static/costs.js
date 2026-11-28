@@ -126,7 +126,7 @@ function costAdvisor(s) {
     COST_PARTS.map(function () { return '<td class="num">–</td>'; }).join('') +
     '<td class="num">–</td><td class="num">–</td>' + costModelsCell(models.map(costModel)) + '</tr>';
 }
-var COST_GUARD_CATEGORIES = [{id: 'injection', label: 'injection'}, {id: 'harmful', label: 'harmful'}, {id: 'leak', label: 'leak'}, {id: 'contradicted', label: 'contradicted'}, {id: 'other', label: 'other'}];
+var COST_GUARD_CATEGORIES = [{id: 'injection', label: 'injection'}, {id: 'harmful', label: 'harmful'}, {id: 'leak', label: 'leak'}, {id: 'contradicted', label: 'contradicted'}, {id: 'other', label: 'other'}, {id: 'declined', label: 'declined to judge'}];
 function costGuardList() { return COST_GUARD_CATEGORIES.map(function (k) { return {id: k.id, label: tx(k.label)}; }); }
 function costGuardCount(r, id) { var n = Math.floor(Number(r && r[id])); return n > 0 ? n : 0; }
 function costGuardSeen(d) {
@@ -170,13 +170,15 @@ function costShownRuns(d) { return costFiltered(d) || d.runs || []; }
 function costGuard(s, d) {
   var c = s.source === 'guard' && s.categories && typeof s.categories === 'object' ? s.categories : null;
   var found = c ? COST_GUARD_CATEGORIES.filter(function (k) { return Number(c[k.id]) > 0; }) : [];
-  if (!found.length) return '';
+  var second = s.source === 'guard' ? Math.floor(Number(s.secondOpinions)) : 0;
+  if (!(second > 0)) second = 0;
+  if (!found.length && !second) return '';
   var click = !!costObjRuns(d);
   return '<tr class="csrc-guard" data-guard-categories="1"><td class="cadv">' + esc(tx('objections')) + '</td><td class="cmodels" colspan="' + (COST_PARTS.length + 6) + '">' +
     found.map(function (k) {
       var text = esc(tx(k.label)) + ' ' + esc(Math.floor(Number(c[k.id])));
       return click ? costFilterBtn('objection', k.id, text, 'Show the runs with this objection') : text;
-    }).join(' \u00b7 ') + '</td></tr>';
+    }).concat(second ? [esc(tx('second opinions: {n}').replace('{n}', second))] : []).join(' \u00b7 ') + '</td></tr>';
 }
 function costSources(d) {
   return '<div class="box"><table class="csrc"><thead><tr><th>Source</th><th class="num">Calls</th><th class="num">Runs</th><th class="num">Total</th>' +
@@ -408,10 +410,10 @@ document.querySelectorAll('#costs-range button').forEach(function (b) {
 document.addEventListener('skopax:admin', function (e) {
   if ((e.detail && e.detail.on) || !COSTS) return;
   var guard = (COSTS.sources || []).filter(function (x) { return x && x.source === 'guard'; })[0];
-  var had = !!costObjRuns(COSTS) || COSTS.guardPerBucket !== undefined || !!(guard && guard.categories !== undefined);
+  var had = !!costObjRuns(COSTS) || COSTS.guardPerBucket !== undefined || !!(guard && (guard.categories !== undefined || guard.secondOpinions !== undefined));
   delete COSTS.objectionRuns;
   delete COSTS.guardPerBucket;
-  if (guard) delete guard.categories;
+  if (guard) { delete guard.categories; delete guard.secondOpinions; }
   if (had && !COSTS_LOCKED && document.getElementById('costs-runs')) renderCosts(COSTS);
 });
 function costsDecode(raw) {
