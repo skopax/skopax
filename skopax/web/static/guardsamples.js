@@ -1,5 +1,5 @@
 var GSM_KEY = 'guard.keep-samples-days', GSM_PATH = '/api/admin/guard-samples', GSM_LIMIT = 1000, GSM_PREVIEW = 120;
-var GSM_DAYS = [1, 7, 30], GSM_KINDS = [['', 'Both'], ['question', 'Questions'], ['answer', 'Answers']];
+var GSM_DAYS = [1, 7, 30], GSM_KINDS = [['', 'Both'], ['question', 'Question checks'], ['answer', 'Answer checks']];
 var GSM_HEADS = ['When', 'Kind', 'Model', 'Mode', 'Verdict', 'Category', 'Masked', 'Question'];
 var GSM_INTRO = 'Guard samples are what the guard saw on each check: the question and, for answers, the answer and the tool data digest. They are kept only while Keep guard samples (days) is above 0, and private chats are never kept. Every load and every delete is recorded in the activity log.';
 var GSM_OFF = 'Keeping samples is off. Set Keep guard samples (days) in the Models card above to a number above 0 to start keeping them.';

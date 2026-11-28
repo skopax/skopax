@@ -9,7 +9,7 @@ const GSM_INTRO = 'Guard samples are what the guard saw on each check: the quest
 const GSM_OFF = 'Keeping samples is off. Set Keep guard samples (days) in the Models card above to a number above 0 to start keeping them.';
 const GSM_MORE = 'There may be more: only the newest 1000 samples are loaded. Pick fewer days or one kind to see the rest.';
 const GSM_BODY = 'This removes every kept guard sample for everyone and cannot be undone.';
-const STRINGS = ['Guard samples', 'Days', 'Both', 'Questions', 'Answers', 'Load samples', 'Download (JSON Lines)', 'Delete all samples', 'Verdict', 'Category', 'Masked', 'Answer', 'Tool data digest', 'Context',
+const STRINGS = ['Guard samples', 'Days', 'Both', 'Question checks', 'Answer checks', 'Load samples', 'Download (JSON Lines)', 'Delete all samples', 'Verdict', 'Category', 'Masked', 'Answer', 'Tool data digest', 'Context',
   '{n} sample loaded', '{n} samples loaded', '{n} sample deleted', '{n} samples deleted', 'Delete all guard samples?', 'The samples could not be loaded.', 'The samples could not be deleted. Nothing was removed.',
   'No samples were kept in this period.', '(empty)', 'The samples were deleted.', GSM_INTRO, GSM_OFF, GSM_MORE, GSM_BODY];
 
@@ -74,7 +74,7 @@ async function nothingIsFetchedAtOpenAndTheSectionSitsAfterTheGuardSettingsCard(
   assert.deepStrictEqual(b.calls.filter((c) => c[1].startsWith(URLS)), [], 'opening the page reads nothing, every read is recorded');
   assert.deepStrictEqual(b.samples.calls, []);
   assert.deepStrictEqual(days, [['1', false], ['7', true], ['30', false]]);
-  assert.deepStrictEqual(kinds, [['', 'Both'], ['question', 'Questions'], ['answer', 'Answers']]);
+  assert.deepStrictEqual(kinds, [['', 'Both'], ['question', 'Question checks'], ['answer', 'Answer checks']]);
   assert.ok(/private chats are never kept/.test(text(s.querySelector('.gsm-intro'))), 'a line says what samples are and that private chats are never kept');
   assert.strictEqual(sel(b.doc, 'gsm-load').textContent, 'Load samples');
   assert.strictEqual(sel(b.doc, 'gsm-dl').disabled, true, 'nothing to download before a load');
