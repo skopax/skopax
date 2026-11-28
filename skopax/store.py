@@ -134,6 +134,8 @@ CHAT_GUARD_STEP = ('questions', 'answers')
 REFUSED_BY = 'Refused by the guard'
 NOT_REFUSED = {'error': {'$ne': REFUSED_BY}}
 HELD_OUTCOMES = ('held', 'releasing')
+GUARD_OBJECTED = {'$or': [{'outcome': {'$in': list(HELD_OUTCOMES)}}, {'guard.noted': True}, {'guard.questions': {'$in': ['refuse', 'failed']}},
+                          {'guard.answers': {'$in': ['hold', 'mask', 'failed', 'dropped']}}, {'guard.outcome': 'fixed'}]}
 CARD_RUNS_DAYS = 30
 META_OWN = ('anomalies', 'rev', 'updatedAt', '_id', 'writing')
 CHAT_ERROR = '(private chat)'
@@ -1690,10 +1692,12 @@ class Store:
                 'keys': sorted(({**k, 'usd': round(k['usd'], 4)} for k in keys.values()), key=lambda k: (-k['usd'], -k['runs'], k['key']))[:USAGE_TOP_KEYS],
                 'slowest': sorted(slowest, key=lambda c: (-c['ms'], c['tool'], str(c['run'])))[:USAGE_TOP_SLOW]}
 
-    def list_investigations(self, key: str | None, limit: int, page: bool = False, chats: bool = True, held: bool = False) -> list[dict]:
+    def list_investigations(self, key: str | None, limit: int, page: bool = False, chats: bool = True, held: bool = False, objected: bool = False) -> list[dict]:
         query = {'keys': key} | NOT_CHAT if key else ({} if chats else NOT_CHAT)
         if held:
             query = query | {'outcome': {'$in': list(HELD_OUTCOMES)}}
+        if objected:
+            query = query | GUARD_OBJECTED
         rows = [self._run(d) for d in self.investigations.find(query, RUN_PAGE_FIELDS if page else None, sort=[('startedAt', DESCENDING), ('_id', DESCENDING)], limit=limit)]
         if page:
             for r in rows:

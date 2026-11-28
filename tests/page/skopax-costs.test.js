@@ -92,7 +92,12 @@ async function boot(opts) {
         if (path.startsWith('/api/costs')) {
           if (o.costs) return {ok: false, status: o.costs, json: async () => ({detail: 'no'})};
           const body = costsBody(Number(new URL(path, 'https://skopax.example.com').searchParams.get('days')), o.guard);
-          if (o.objections) body.objectionRuns = o.objections;
+          const guardSource = body.sources.find((x) => x.source === 'guard');
+          if (guardSource && !o.objections) delete guardSource.categories;
+          if (o.objections) {
+            body.objectionRuns = o.objections;
+            body.guardPerBucket = body.perBucket.map((b) => Object.assign({t: b.t, injection: 0, harmful: 0, leak: 0, contradicted: 0, other: 0}, (o.guardOver || {})[body.perBucket.indexOf(b) - body.perBucket.length]));
+          }
           if (path.includes('runs=all')) {
             if (!o.allRuns) return {ok: false, status: 500, json: async () => ({detail: 'no'})};
             body.runs = o.allRuns;
@@ -477,7 +482,8 @@ async function everyChartColourIsDefinedForLightAndBothDarkScopes() {
   //given
   const css = fs.readFileSync(TEMPLATE, 'utf8');
   const all = ['pod', 'page', 'slack', 'chat', 'assess', 'gate', 'smalltalk', 'pagescan', 'selfreview', 'mcp', 'guard'];
-  const tokens = all.map((s) => '--s-' + s).concat(PARTS.map((p) => '--p-' + p));
+  const categories = ['injection', 'harmful', 'leak', 'contradicted', 'other'];
+  const tokens = all.map((s) => '--s-' + s).concat(PARTS.map((p) => '--p-' + p), categories.map((c) => '--g-' + c));
   //when
   const counts = tokens.map((t) => (css.match(new RegExp(t + ':', 'g')) || []).length);
   const pod = (css.match(/--s-pod: (#[0-9a-f]{6})/g) || []).map((m) => m.slice(-7));
@@ -485,6 +491,7 @@ async function everyChartColourIsDefinedForLightAndBothDarkScopes() {
   assert.deepStrictEqual(counts, tokens.map(() => 3), 'each colour is set in :root, the dark media query and [data-theme="dark"]');
   assert.deepStrictEqual(pod, ['#2a78d6', '#3987e5', '#3987e5'], 'dark mode has its own validated steps');
   assert.deepStrictEqual(all.filter((s) => !css.includes('.s-' + s + ' { --v: var(--s-' + s + '); }')), [], 'every source the server sends has a class that sets its chart colour, Chat and Self-review included');
+  assert.deepStrictEqual(categories.filter((c) => !css.includes('.g-' + c + ' { --v: var(--g-' + c + '); }')), [], 'every guard category has a class that sets its chart colour');
   const lum = (h) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
   const light = (s) => css.match(new RegExp('--s-' + s + ': (#[0-9a-f]{6})'))[1];
   assert.ok(['slack', 'assess'].every((s) => 1.05 / (lum(light(s)) + 0.05) >= 3), 'the thin line sources reach 3:1 on the light surface');
@@ -675,8 +682,8 @@ async function accessResolvingBeforeTheInvestigationsDoesNotRenderAnEmptyHistory
 
 async function theGuardLineCountsItsObjectionsPerCategory() {
   //given
-  const noted = await boot({hash: '#t=costs', guard: 'noted'});
-  const clean = await boot({hash: '#t=costs', guard: true});
+  const noted = await boot({hash: '#t=costs', guard: 'noted', objections: []});
+  const clean = await boot({hash: '#t=costs', guard: true, objections: []});
   await wait(200);
 
   //when
@@ -690,6 +697,20 @@ async function theGuardLineCountsItsObjectionsPerCategory() {
   noted.dom.window.close();
   clean.dom.window.close();
   console.log('PASS the Guard line on Costs counts the guard objections per category');
+}
+
+async function aNonAdminGetsNoGuardObjectionCountsAtAll() {
+  //given
+  const {dom, doc, errors} = await boot({hash: '#t=costs', guard: 'noted'});
+  await wait(200);
+
+  //then
+  assert.ok(doc.querySelector('.csrc tr[data-source="guard"]'), 'the Guard source line is still there');
+  assert.strictEqual(doc.querySelector('.csrc tr.csrc-guard'), null, 'but no objections line without the categories');
+  assert.strictEqual(doc.getElementById('costs-guard'), null, 'and no chart');
+  assert.deepStrictEqual(errors, []);
+  dom.window.close();
+  console.log('PASS a non-admin gets no guard objection counts on Costs');
 }
 
 async function theGuardIsItsOwnSourceAndTheCapNoteSaysAnswersAreHeld() {
@@ -757,8 +778,8 @@ async function anAdminClicksAnObjectionToSeeOnlyThoseRuns() {
   assert.strictEqual(one.trim(), '2 runs with this objection: injection Show all runs Download CSV');
   assert.deepStrictEqual(ids(), all, 'Show all runs brings the normal list back');
   assert.strictEqual(doc.activeElement, btn('injection'), 'and focus returns to the objection');
-  assert.strictEqual(other.doc.querySelectorAll('.csrc-guard .cobj').length, 0, 'without the run list (not an admin) the counts stay plain text');
-  assert.deepStrictEqual(cells(other.doc.querySelector('.csrc tr.csrc-guard')), ['objections', 'injection 1 \u00b7 contradicted 2']);
+  assert.strictEqual(other.doc.querySelectorAll('.csrc-guard .cobj').length, 0, 'a non-admin gets no objection buttons');
+  assert.strictEqual(other.doc.querySelector('.csrc tr.csrc-guard'), null, 'and no objection counts either');
   assert.deepStrictEqual(admin.errors.concat(other.errors), []);
   admin.dom.window.close();
   other.dom.window.close();
@@ -871,7 +892,7 @@ async function aFullListDownloadsEveryRunInTheRangeNotJustTheListedOnes() {
   console.log('PASS a full run list downloads every run in the range, not just the listed ones');
 }
 
-async function losingAdminTurnsTheObjectionButtonsBackIntoPlainCounts() {
+async function losingAdminRemovesTheObjectionCountsButtonsAndChart() {
   //given
   const {dom, w, doc, errors} = await boot({hash: '#t=costs', guard: 'noted', objections: [objectionRun('o1', {contradicted: 2}), objectionRun('o2', {injection: 1})]});
   await wait(200);
@@ -885,13 +906,16 @@ async function losingAdminTurnsTheObjectionButtonsBackIntoPlainCounts() {
 
   //then
   assert.deepStrictEqual(before, ['o1']);
-  assert.strictEqual(doc.querySelectorAll('.csrc-guard .cobj').length, 0, 'the counts are plain text again');
-  assert.deepStrictEqual(cells(doc.querySelector('.csrc tr.csrc-guard')), ['objections', 'injection 1 \u00b7 contradicted 2']);
+  assert.strictEqual(doc.querySelectorAll('.csrc-guard .cobj').length, 0, 'the buttons are gone');
+  assert.strictEqual(doc.querySelector('.csrc tr.csrc-guard'), null, 'and so are the category counts');
+  assert.strictEqual(doc.getElementById('costs-guard'), null, 'and the chart');
+  assert.strictEqual(w.COSTS.guardPerBucket, undefined);
+  assert.strictEqual(w.COSTS.sources.find((x) => x.source === 'guard').categories, undefined);
   assert.ok(!doc.querySelector('#costs-runs').dataset.filter && !doc.querySelector('#costs-runs tr[data-run="o1"]'), 'the filtered runs are gone and the normal list is back');
   assert.strictEqual(w.COSTS.objectionRuns, undefined, 'the run list is dropped from the page');
   assert.deepStrictEqual(errors, []);
   dom.window.close();
-  console.log('PASS losing admin turns the objection buttons back into plain counts');
+  console.log('PASS losing admin removes the objection counts, buttons and chart');
 }
 
 async function theRunListDownloadsAsCsvWithTheFilterAndSafeCells() {
@@ -948,6 +972,253 @@ async function openCostsFromHistoryUsesTheSevenDayRange() {
   console.log('PASS Open Costs from History opens the seven-day range');
 }
 
+const OVER = {'-1': {leak: 2, injection: 1}, '-2': {contradicted: 3, other: 1}};
+
+async function guardObjectionsOverTimeAreAnAdminChartOfWholeNumbers() {
+  //given
+  const admin = await boot({hash: '#t=costs', guard: 'noted', objections: [], guardOver: OVER});
+  const quiet = await boot({hash: '#t=costs', guard: 'noted', objections: []});
+  const plain = await boot({hash: '#t=costs', guard: 'noted'});
+  await wait(200);
+  const doc = admin.doc, sec = doc.getElementById('costs-guard');
+
+  //when
+  const legend = [...sec.querySelectorAll('.clegend span')].map((x) => [x.textContent, x.querySelector('.sw').className]);
+  const last = sec.querySelector('.ccol:last-child'), prev = sec.querySelectorAll('.ccol')[5];
+  const rows = [...sec.querySelectorAll('.ctable tbody tr')].map(cells);
+  const axis = [...sec.querySelectorAll('.cy span')].map((x) => x.textContent);
+  const after = sec.previousElementSibling.id, heading = sec.querySelector('h3').textContent, label = sec.querySelector('[role="img"]').getAttribute('aria-label');
+  const bare = sec.outerHTML.replace(/<[^>]*>/g, '') + [...sec.querySelectorAll('[title]')].map((x) => x.title).join(' ');
+  admin.doc.querySelector('#costs-range button[data-days="1"]').click();
+  await wait(100);
+
+  //then
+  assert.strictEqual(after, 'costs-sources', 'right after the By source section');
+  assert.strictEqual(heading, 'Guard objections per day');
+  assert.deepStrictEqual(legend, [['injection', 'sw g-injection'], ['harmful', 'sw g-harmful'], ['leak', 'sw g-leak'], ['contradicted', 'sw g-contradicted'], ['other', 'sw g-other']]);
+  assert.deepStrictEqual([...last.querySelectorAll('b')].map((b) => b.className), ['g-injection', 'g-leak'], 'the bars stack by category');
+  assert.strictEqual(last.title, '24 Oct · 3 · injection 1 · leak 2', 'counts, not dollars');
+  assert.strictEqual(prev.title, '23 Oct · 4 · harmful 0'.replace(' · harmful 0', '') + ' · contradicted 3 · other 1');
+  assert.ok(!/\$/.test(bare) && !/\$/.test(label), 'no dollar sign anywhere in the chart, its tooltips, tick labels or its label');
+  assert.ok(axis.every((a) => /^\d+$/.test(a)), 'whole-number ticks: ' + axis);
+  assert.deepStrictEqual(rows.slice(-2), [['23 Oct', '0', '0', '0', '3', '1'], ['24 Oct', '1', '0', '2', '0', '0']]);
+  assert.strictEqual(quiet.doc.getElementById('costs-guard'), null, 'all zero draws no section');
+  assert.strictEqual(plain.doc.getElementById('costs-guard'), null, 'a non-admin payload draws no section');
+  assert.strictEqual(doc.querySelector('#costs-guard h3').textContent, 'Guard objections per hour, today', 'the one-day range says hours');
+  assert.deepStrictEqual(admin.errors.concat(quiet.errors, plain.errors), []);
+  [admin, quiet, plain].forEach((b) => b.dom.window.close());
+  console.log('PASS guard objections over time are an admin-only stacked chart of whole numbers with a table');
+}
+
+async function aCardRunCountFiltersTheRunsOnThatCard() {
+  //given
+  const every = costsBody(7).runs.concat([{id: 'r9', at: iso(120), source: 'page', by: 'oscar.green', trigger: null, outcome: null, what: KEY2, keys: [KEY2], model: 'claude-opus-5-5', effort: 'low', calls: 1, toolCalls: 1, seconds: 5, usd: money({input: 0.4}), cacheHit: 0}]);
+  const {dom, w, doc, errors} = await boot({hash: '#t=costs'});
+  await wait(200);
+  const body = costsBody(7);
+  body.runs = every;
+  w.renderCosts(body);
+  const ids = () => [...doc.querySelectorAll('#costs-runs tr[data-run]')].map((tr) => tr.dataset.run);
+  const btn = (k) => [...doc.querySelectorAll('#costs-cards .cobj[data-filter="card"]')].filter((b) => b.dataset.value === k)[0];
+  const plainBefore = [...doc.querySelectorAll('#costs-cards tbody tr')].map((tr) => tr.querySelector('.cobj') ? 'button' : 'text');
+
+  //when
+  btn(KEY).click();
+  await wait(20);
+  const picked = [ids(), doc.querySelector('#costs-runs h3').textContent.trim(), btn(KEY).getAttribute('aria-pressed'), btn(KEY).title, doc.activeElement.className];
+  const link = doc.querySelector('#costs-cards .ckey a');
+  btn(KEY2).click();
+  await wait(20);
+  const second = [ids(), doc.querySelector('#costs-runs h3').textContent.trim()];
+  doc.querySelector('#costs-runs .cobj-all').click();
+  await wait(20);
+
+  //then
+  assert.deepStrictEqual(plainBefore, ['button', 'button']);
+  assert.deepStrictEqual(picked, [['r1', 'r2'], '2 runs on this card: ' + w.costCardName(KEY) + ' Show all runs Download CSV', 'true', 'Show the runs on this card', 'btn sec small cobj-all']);
+  assert.ok(link.getAttribute('href').startsWith('#a=') && link.textContent === w.costCardName(KEY), 'the card name stays a link to the card');
+  assert.deepStrictEqual(second, [['r9'], '1 run on this card: ' + w.costCardName(KEY2) + ' Show all runs Download CSV']);
+  assert.deepStrictEqual(ids(), ['r1', 'r4', 'r2', 'r9']);
+  assert.strictEqual(doc.activeElement, btn(KEY2), 'focus returns to the count');
+  const bare = costsBody(7);
+  bare.topCards = [{key: 'log|nowhere|ERROR|x', runs: 2, usd: 0.1}];
+  w.renderCosts(bare);
+  assert.strictEqual(doc.querySelectorAll('#costs-cards .cobj').length, 0, 'a card with no listed run stays plain text');
+  assert.deepStrictEqual(errors, []);
+  dom.window.close();
+  console.log('PASS a card run count filters the Costs run list to the runs on that card');
+}
+
+async function theCsvFollowsTheCardFilterEvenForAFullList() {
+  //given
+  const base = costsBody(7).runs;
+  const every = Array.from({length: 150}, (_, n) => Object.assign({}, base[n % 3], {id: 'e' + n}, n % 5 === 0 ? {keys: [KEY2], what: KEY2} : {}));
+  const {dom, w, doc, gets, errors} = await boot({hash: '#t=costs', allRuns: every});
+  await wait(200);
+  const saved = [];
+  w.URL.createObjectURL = (blob) => { saved.push(blob); return 'blob:costs'; };
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLAnchorElement.prototype.click = function () {};
+  const listed = costsBody(7);
+  listed.runs = every.slice(0, 100);
+  w.renderCosts(listed);
+
+  //when
+  doc.querySelector('#costs-cards .cobj[data-value="' + KEY2 + '"]').click();
+  await wait(20);
+  doc.querySelector('#costs-runs .ccsv').click();
+  await wait(50);
+  const lines = (await saved[0].text()).split('\r\n');
+
+  //then
+  assert.ok(gets.includes('/api/costs?days=7&runs=all'));
+  assert.strictEqual(lines.length, 30 + 2, 'a header, the 30 runs on the card of all 150, and the closing line break');
+  assert.ok(lines.slice(1, -1).every((l) => l.includes(KEY2)), 'every row is on the chosen card');
+  assert.deepStrictEqual(errors, []);
+  dom.window.close();
+  console.log('PASS the CSV follows the card filter, also when a full list is fetched');
+}
+
+const hashOf = (w) => new URL(w.location.href).hash;
+
+async function aCostsLinkRestoresTheRangeAndTheFilterAndClicksKeepItCurrent() {
+  //given
+  const {dom, w, doc, gets, errors} = await boot({hash: '#t=costs/30d/source/slack'});
+  await wait(200);
+  const before = w.history.length;
+  const ids = () => [...doc.querySelectorAll('#costs-runs tr[data-run]')].map((tr) => tr.dataset.run);
+  const opened = [costGets(gets), doc.querySelector('#costs-range button[aria-pressed="true"]').dataset.days, ids(), doc.getElementById('costs-runs').dataset.filter, hashOf(w), w.localStorage.getItem('skopax-costs-days')];
+
+  //when
+  doc.querySelector('#costs-range button[data-days="1"]').click();
+  const early = hashOf(w);
+  await wait(100);
+  const ranged = [hashOf(w), ids()];
+  doc.querySelector('.csrc tr[data-source="pod"] .cobj').click();
+  await wait(20);
+  const picked = hashOf(w);
+  doc.querySelector('#costs-people .cobj[data-value="adam.baker@example.com"]').click();
+  await wait(20);
+  const person = hashOf(w);
+  doc.querySelector('#costs-runs .cobj-all').click();
+  await wait(20);
+  const cleared = hashOf(w);
+  await wait(100);
+
+  //then
+  assert.deepStrictEqual(opened, [['/api/costs?days=30'], '30', ['r2'], 'source', '#t=costs/30d/source/slack', null], 'one load, the range and filter applied, the saved range untouched');
+  assert.strictEqual(early, '#t=costs/1d/source/slack', 'a range click updates the address at once');
+  assert.deepStrictEqual(ranged, ['#t=costs/1d/source/slack', ['r2']]);
+  assert.strictEqual(picked, '#t=costs/1d/source/pod');
+  assert.strictEqual(person, '#t=costs/1d/by/adam.baker%40example.com', 'values are encoded');
+  assert.strictEqual(cleared, '#t=costs/1d', 'clearing the filter removes it');
+  assert.strictEqual(w.history.length, before, 'no history entry per click');
+  assert.deepStrictEqual(costGets(gets), ['/api/costs?days=30', '/api/costs?days=1'], 'and no second load from the address change');
+  assert.deepStrictEqual(errors, []);
+  dom.window.close();
+  console.log('PASS a Costs link restores the range and the filter and clicks keep the address current without extra loads');
+}
+
+async function aPastedCostsLinkOnTheOpenTabLoadsOnceAndAppliesTheFilter() {
+  //given
+  const {dom, w, doc, gets, errors} = await boot({hash: '#t=costs'});
+  await wait(200);
+
+  //when
+  w.location.hash = '#t=costs/30d/card/' + encodeURIComponent(KEY2);
+  await wait(200);
+
+  //then
+  assert.deepStrictEqual(costGets(gets), ['/api/costs?days=7', '/api/costs?days=30']);
+  assert.strictEqual(doc.querySelector('#costs-range button[aria-pressed="true"]').dataset.days, '30');
+  assert.strictEqual(doc.getElementById('costs-runs').dataset.filter, undefined, 'a card with no listed run is dropped silently');
+  assert.strictEqual(hashOf(w), '#t=costs/30d');
+  w.location.hash = '#t=costs/7d/card/' + encodeURIComponent(KEY);
+  await wait(200);
+  assert.strictEqual(doc.getElementById('costs-runs').dataset.filter, 'card');
+  assert.deepStrictEqual([...doc.querySelectorAll('#costs-runs tr[data-run]')].map((tr) => tr.dataset.run), ['r1', 'r2']);
+  assert.strictEqual(hashOf(w), '#t=costs/7d/card/' + encodeURIComponent(KEY));
+  assert.deepStrictEqual(errors, []);
+  dom.window.close();
+  console.log('PASS a pasted Costs link on the open tab loads once and applies the filter');
+}
+
+async function badCostsLinksAreDroppedQuietly() {
+  //given
+  const cases = [
+    ['#t=costs/7d/bogus/x', '#t=costs/7d', 'unknown kind'],
+    ['#t=costs/7d/constructor/x', '#t=costs/7d', 'a name from the object prototype is not a kind'],
+    ['#t=costs/7d/source/nope', '#t=costs/7d', 'value not in the data'],
+    ['#t=costs/99d/source/slack', '#t=costs/30d/source/slack', 'a range that is not offered falls back to the saved one'],
+    ['#t=costs/abc', '#t=costs/30d', 'a range that is not a number of days'],
+    ['#t=costs/7d/by/%E0%A4%A', '#t=costs/7d', 'a malformed encoding'],
+    ['#t=costs/7d/source/slack/extra', '#t=costs/7d', 'too many parts'],
+    ['#t=costs/7d/objection/contradicted', '#t=costs/7d', 'an objection link for a non-admin'],
+    ['#t=costs/7d/source/%3Cimg%20src%3Dx%20onerror%3Dwindow.pwned%3D1%3E', '#t=costs/7d', 'markup in the value']];
+  const found = [];
+
+  //when
+  for (const [hash, want, why] of cases) {
+    const b = await boot({hash, days: '30', guard: 'noted'});
+    await wait(150);
+    found.push([hash, hashOf(b.w), b.doc.getElementById('costs-runs') && b.doc.getElementById('costs-runs').dataset.filter, b.doc.querySelectorAll('#costs img').length, b.w.pwned, why, want, b.errors, !b.doc.getElementById('panel-costs').hidden]);
+    b.dom.window.close();
+  }
+
+  //then
+  found.forEach(([hash, got, filter, imgs, pwned, why, want, errs, shown]) => {
+    const keepsSlack = want.endsWith('/source/slack');
+    assert.strictEqual(got, want, why + ': ' + hash);
+    assert.strictEqual(filter, keepsSlack ? 'source' : undefined, why);
+    assert.deepStrictEqual([imgs, pwned, errs, shown], [0, undefined, [], true], why);
+  });
+  console.log('PASS bad Costs links drop the filter quietly, fall back to a valid range and rewrite the address');
+}
+
+async function anAdminObjectionLinkWorksAndLosingAdminDropsItFromTheAddress() {
+  //given
+  const runs = [objectionRun('o1', {contradicted: 2}), objectionRun('o2', {injection: 1})];
+  const {dom, w, doc, errors} = await boot({hash: '#t=costs/7d/objection/contradicted', guard: 'noted', objections: runs});
+  await wait(200);
+  const ids = () => [...doc.querySelectorAll('#costs-runs tr[data-run]')].map((tr) => tr.dataset.run);
+  const opened = [ids(), hashOf(w)];
+
+  //when
+  w.setAdminAccess(false);
+  await wait(20);
+
+  //then
+  assert.deepStrictEqual(opened, [['o1'], '#t=costs/7d/objection/contradicted']);
+  assert.strictEqual(hashOf(w), '#t=costs/7d');
+  assert.ok(!doc.getElementById('costs-runs').dataset.filter);
+  assert.deepStrictEqual(errors, []);
+  dom.window.close();
+  console.log('PASS an admin objection link works and losing admin drops it from the address');
+}
+
+async function plainCostsLinksAndHistoryKeepTheirOldShape() {
+  //given
+  const plain = await boot({hash: '#t=costs'});
+  const history = await boot({days: '30'});
+  history.doc.getElementById('tab-acts').click();
+  await wait(50);
+  await wait(200);
+
+  //when
+  history.doc.querySelector('#pod-ctl .pod-usage a').click();
+  await wait(100);
+
+  //then
+  assert.strictEqual(hashOf(plain.w), '#t=costs');
+  assert.deepStrictEqual(costGets(plain.gets), ['/api/costs?days=7']);
+  assert.deepStrictEqual(costGets(history.gets), ['/api/costs?days=7']);
+  assert.ok(!history.doc.getElementById('panel-costs').hidden);
+  assert.deepStrictEqual(plain.errors.concat(history.errors), []);
+  plain.dom.window.close();
+  history.dom.window.close();
+  console.log('PASS plain #t=costs and the History usage line keep working as before');
+}
+
 (async () => {
   await theCostsTabSitsNextToHistoryAndLoadsWhenOpened();
   await theRangeSwitchRefetchesAndRemembersTheChoice();
@@ -975,11 +1246,20 @@ async function openCostsFromHistoryUsesTheSevenDayRange() {
   await theStoredModelAuthorsShowAProviderNeutralName();
   await theGuardIsItsOwnSourceAndTheCapNoteSaysAnswersAreHeld();
   await theGuardLineCountsItsObjectionsPerCategory();
+  await aNonAdminGetsNoGuardObjectionCountsAtAll();
+  await guardObjectionsOverTimeAreAnAdminChartOfWholeNumbers();
   await anAdminClicksAnObjectionToSeeOnlyThoseRuns();
   await sourceAndPersonCountsFilterTheRunList();
   await oneRunWithAnObjectionIsCountedInTheSingular();
   await theRunListDownloadsAsCsvWithTheFilterAndSafeCells();
   await aFullListDownloadsEveryRunInTheRangeNotJustTheListedOnes();
-  await losingAdminTurnsTheObjectionButtonsBackIntoPlainCounts();
+  await losingAdminRemovesTheObjectionCountsButtonsAndChart();
   await openCostsFromHistoryUsesTheSevenDayRange();
+  await aCardRunCountFiltersTheRunsOnThatCard();
+  await theCsvFollowsTheCardFilterEvenForAFullList();
+  await aCostsLinkRestoresTheRangeAndTheFilterAndClicksKeepItCurrent();
+  await aPastedCostsLinkOnTheOpenTabLoadsOnceAndAppliesTheFilter();
+  await badCostsLinksAreDroppedQuietly();
+  await anAdminObjectionLinkWorksAndLosingAdminDropsItFromTheAddress();
+  await plainCostsLinksAndHistoryKeepTheirOldShape();
 })().catch((e) => { console.error(e); process.exit(1); });

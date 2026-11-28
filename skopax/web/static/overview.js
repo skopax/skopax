@@ -139,6 +139,7 @@ function tabPath(id) {
   }
   if (id === 'svcs') return kind === 'all' ? id : id + '/' + kind;
   if (id === 'chat') return chatPath();
+  if (id === 'costs') return costsPath();
   if (id === 'access' && typeof ACCESS_TAB !== 'undefined' && ACCESS_TAB !== 'people') return id + '/' + ACCESS_TAB;
   return id;
 }
@@ -152,6 +153,7 @@ function markTab() {
 }
 function defaultTab() { var s = load('skopax-tab'); return ADMIN_TABS.indexOf(s) < 0 && TABS.some(function (t) { return t.id === s; }) ? s : 'anoms'; }
 function openTabPath(raw) {
+  if (/^costs(\/|$)/.test(raw)) { costsLink(raw); raw = 'costs'; }
   var p;
   try { p = decodeURIComponent(raw); } catch (e) { return; }
   var parts = p.split('/'), id = parts[0], sub = parts[1] || '';

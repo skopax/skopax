@@ -38,6 +38,7 @@ try {
   --act: #46545f; --act-bg: #eef3f7;
   --by: #566672;
   --s-pod: #2a78d6; --s-page: #eb6834; --s-slack: #17a070; --s-assess: #c28400; --s-gate: #e87ba4; --s-smalltalk: #7d5bc6; --s-pagescan: #5f7387; --s-selfreview: #4d8a9c; --s-chat: #6b8e23; --s-threadsummary: #c0392b; --s-mcp: #a0522d; --s-guard: #3d6b4f;
+  --g-injection: #b5382c; --g-harmful: #c26a00; --g-leak: #7d5bc6; --g-contradicted: #2a78d6; --g-other: #5f7387;
   --p-cacheRead: #86b6ef; --p-input: #5598e7; --p-cacheWrite5m: #2a78d6; --p-cacheWrite1h: #1c5cab; --p-output: #104281; --p-webSearch: #b7791f;
   --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-data: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -54,6 +55,7 @@ try {
     --crit: #f0857a; --crit-bg: #391f1d; --high: #ff7a2e; --high-bg: #3d2210; --warn: #ebc350; --warn-bg: #302a16; --info: #5fd0f0; --info-bg: #12303c;
     --good: #5fd0f0; --good-bg: #12303c; --clear: #9aa8b4; --clear-bg: #1f282f; --mute: #94a1ab; --mute-bg: #1d252c; --act: #a9b6c0; --act-bg: #212b33; --by: #8a98a3;
     --s-pod: #3987e5; --s-page: #d95926; --s-slack: #199e70; --s-assess: #c98500; --s-gate: #d55181; --s-smalltalk: #9a7ce3; --s-pagescan: #8094a8; --s-selfreview: #6aa9bb; --s-chat: #9bbf4f; --s-threadsummary: #e5675a; --s-mcp: #c97a4e; --s-guard: #6fae86;
+ --g-injection: #e5675a; --g-harmful: #e8993a; --g-leak: #9a7ce3; --g-contradicted: #3987e5; --g-other: #8094a8;
     --p-cacheRead: #184f95; --p-input: #256abf; --p-cacheWrite5m: #3987e5; --p-cacheWrite1h: #6da7ec; --p-output: #9ec5f4; --p-webSearch: #e0a845;
     color-scheme: dark;
   }
@@ -69,6 +71,7 @@ try {
   --crit: #f0857a; --crit-bg: #391f1d; --high: #ff7a2e; --high-bg: #3d2210; --warn: #ebc350; --warn-bg: #302a16; --info: #5fd0f0; --info-bg: #12303c;
   --good: #5fd0f0; --good-bg: #12303c; --clear: #9aa8b4; --clear-bg: #1f282f; --mute: #94a1ab; --mute-bg: #1d252c; --act: #a9b6c0; --act-bg: #212b33; --by: #8a98a3;
   --s-pod: #3987e5; --s-page: #d95926; --s-slack: #199e70; --s-assess: #c98500; --s-gate: #d55181; --s-smalltalk: #9a7ce3; --s-pagescan: #8094a8; --s-selfreview: #6aa9bb; --s-chat: #9bbf4f; --s-threadsummary: #e5675a; --s-mcp: #c97a4e; --s-guard: #6fae86;
+ --g-injection: #e5675a; --g-harmful: #e8993a; --g-leak: #9a7ce3; --g-contradicted: #3987e5; --g-other: #8094a8;
   --p-cacheRead: #184f95; --p-input: #256abf; --p-cacheWrite5m: #3987e5; --p-cacheWrite1h: #6da7ec; --p-output: #9ec5f4; --p-webSearch: #e0a845;
   color-scheme: dark;
 }
@@ -2333,6 +2336,7 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--v); margin-right: 8px; vertical-align: -1px; }
 .clegend .sw { margin-right: 0; }
 .s-pod { --v: var(--s-pod); } .s-page { --v: var(--s-page); } .s-slack { --v: var(--s-slack); } .s-assess { --v: var(--s-assess); } .s-gate { --v: var(--s-gate); } .s-smalltalk { --v: var(--s-smalltalk); } .s-pagescan { --v: var(--s-pagescan); } .s-chat { --v: var(--s-chat); } .s-selfreview { --v: var(--s-selfreview); } .s-threadsummary { --v: var(--s-threadsummary); } .s-mcp { --v: var(--s-mcp); } .s-guard { --v: var(--s-guard); }
+.g-injection { --v: var(--g-injection); } .g-harmful { --v: var(--g-harmful); } .g-leak { --v: var(--g-leak); } .g-contradicted { --v: var(--g-contradicted); } .g-other { --v: var(--g-other); }
 .p-cacheRead { --v: var(--p-cacheRead); } .p-input { --v: var(--p-input); } .p-cacheWrite5m { --v: var(--p-cacheWrite5m); } .p-cacheWrite1h { --v: var(--p-cacheWrite1h); } .p-output { --v: var(--p-output); } .p-webSearch { --v: var(--p-webSearch); }
 .cchart { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 14px 16px 10px 60px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
 .cplot { position: relative; height: 190px; border-bottom: 1px solid var(--line-2); }
@@ -2356,7 +2360,8 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 .cobj { font: inherit; color: var(--link); background: none; border: 0; padding: 0 2px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; border-radius: 3px; }
 .cobj[aria-pressed="true"] { font-weight: 700; text-decoration-thickness: 2px; }
 .cobj:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-#costs-runs .cobj-all { margin-left: 8px; vertical-align: 1px; }
+#costs-runs .cobj-all, #costs-runs .ccsv { vertical-align: 1px; }
+#costs-runs .cobj-all { margin-left: 8px; }
 .csrc th, .csrc td, .cruns th, .cruns td { padding-inline: 8px; }
 .csrc td:first-child { white-space: nowrap; }
 .cmodels { font-family: var(--font-data); font-size: 0.8rem; color: var(--fg-2); white-space: normal; }

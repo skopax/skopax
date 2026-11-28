@@ -1,5 +1,10 @@
 {
  "page": {
+  "Show the runs on this card": "Afficher les ex\u00e9cutions de cette carte",
+  "run on this card": "ex\u00e9cution sur cette carte",
+  "runs on this card": "ex\u00e9cutions sur cette carte",
+  "Guard objections per day": "Objections du garde par jour",
+  "Guard objections per hour, today": "Objections du garde par heure, aujourd'hui",
   "Show the runs from this source": "Afficher les ex\u00e9cutions de cette source",
   "Show the runs by this person": "Afficher les ex\u00e9cutions de cette personne",
   "run from this source": "ex\u00e9cution de cette source",

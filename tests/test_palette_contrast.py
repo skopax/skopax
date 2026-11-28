@@ -9,7 +9,7 @@ RGB = re.compile(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)")
 DECL = re.compile(r"(--[\w-]+)\s*:\s*([^;}]+)")
 
 SEVERITY_TOKENS = {"--crit", "--crit-bg", "--crit-glow", "--crit-tile-bg", "--crit-tile-line", "--crit-tile-line-hover", "--high", "--high-bg", "--warn", "--warn-bg"}
-SERIES_PREFIXES = ("--s-", "--p-")
+SERIES_PREFIXES = ("--s-", "--p-", "--g-")
 BRAND_MANDATED = "sso-btn-microsoft"
 NEUTRAL_SPREAD = 30
 HUE_LOW, HUE_HIGH = 185, 215

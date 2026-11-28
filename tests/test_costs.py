@@ -210,7 +210,30 @@ def test_only_admins_get_the_runs_behind_the_objections(store: Store):
     # then
     assert [(r['id'], r['objections']) for r in admin['objectionRuns']] == [('r9', {'contradicted': 1})]
     assert seen.status_code == 200 and 'objectionRuns' not in seen.json()
-    assert next(s for s in seen.json()['sources'] if s['source'] == 'guard')['categories'] == {'contradicted': 1}
+    assert 'categories' not in next(s for s in seen.json()['sources'] if s['source'] == 'guard')
+    assert 'guardPerBucket' not in seen.json()
+    assert next(s for s in admin['sources'] if s['source'] == 'guard')['categories'] == {'contradicted': 1}
+    assert sum(b['contradicted'] for b in admin['guardPerBucket']) == 1
+
+
+def test_guard_objections_are_counted_per_bucket_for_admins_only():
+    # given
+    extra = [row('guard', {'input': 0.001}, {'input': 100}, day='2026-10-23', at='2026-10-23T10:00:00Z', guardRun='r5', guardFor='answer', guardCategory='leak', calls=3, by='pod'),
+             row('guard', {'input': 0.001}, {'input': 100}, day='2026-10-23', at='2026-10-23T10:00:00Z', guardRun='r5', guardFor='answer', guardCategory='made-up', by='pod'),
+             row('guard', {'input': 0.001}, {'input': 100}, day='2026-10-23', at='2026-10-23T10:00:00Z', guardRun='r5', guardFor='answer', guardCategory='injection', role='advisor', by='pod')]
+
+    # when
+    week = costs.summary(rows() + guard_rows() + extra, META, TODAY, 7, 0, 20.0, objections=True)
+    plain = costs.summary(rows() + guard_rows() + extra, META, TODAY, 7, 0, 20.0)
+    today = costs.summary(rows() + guard_rows() + extra, META, TODAY, 1, 0, 20.0, objections=True)
+
+    # then
+    zero = dict.fromkeys(costs.GUARD_CATEGORIES, 0)
+    assert [b['t'] for b in week['guardPerBucket']] == [b['t'] for b in week['perBucket']]
+    assert week['guardPerBucket'][-1] == {'t': '2026-10-24'} | zero | {'contradicted': 2, 'injection': 1, 'leak': 1}
+    assert week['guardPerBucket'][-2] == {'t': '2026-10-23'} | zero | {'leak': 3}
+    assert 'guardPerBucket' not in plain
+    assert [b['t'] for b in today['guardPerBucket']] == [b['t'] for b in today['perBucket']] and len(today['guardPerBucket']) == 24
 
 
 def test_every_run_lifts_the_cap_on_both_run_lists():

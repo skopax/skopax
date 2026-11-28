@@ -221,6 +221,7 @@ class Settings:
     chat_model_advisor_tokens: int = 2000
     investigate_effort: str = 'medium'
     investigate_daily_usd: float = 25.0
+    investigate_cost_alert_percent: int = 0
     investigate_max_cards: int = 5
     investigate_refire_hours: float = 72.0
     investigate_follow_up_hours: int = 6
@@ -849,6 +850,7 @@ def load_settings(fetch: Callable[[], dict[str, str]] | None = None, env: Mappin
         chat_model_advisor_tokens=clamped('chat.model-advisor-tokens', get('chat.model-advisor-tokens', 'CHAT_MODEL_ADVISOR_TOKENS', '2000').strip(), 1024, 4096, 2000),
         investigate_effort=get('investigate.effort', 'INVESTIGATE_EFFORT', 'medium').strip(),
         investigate_daily_usd=float(get('investigate.daily-usd', 'INVESTIGATE_DAILY_USD', '25')),
+        investigate_cost_alert_percent=clamped('investigate.cost-alert-percent', get('investigate.cost-alert-percent', 'INVESTIGATE_COST_ALERT_PERCENT', '0').strip(), 0, 100, 0),
         investigate_max_cards=int(get('investigate.max-cards', 'INVESTIGATE_MAX_CARDS', '5')),
         investigate_refire_hours=float(get('investigate.refire-hours', 'INVESTIGATE_REFIRE_HOURS', '72').strip() or 72),
         investigate_follow_up_hours=clamped('investigate.follow-up-hours', get('investigate.follow-up-hours', 'INVESTIGATE_FOLLOW_UP_HOURS', '6').strip(), 1, 72, 6),

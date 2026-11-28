@@ -587,11 +587,13 @@ def test_costs_count_guard_objections_per_category():
     found = [row('guard', {'input': 0.001}, {'input': 100}, guardRun='r1', guardFor='answer', guardCategory=c, by='pod') for c in ('none', 'contradicted', 'contradicted', 'injection', 'made-up')]
 
     # when
-    s = costs.summary(found, META, TODAY, 7, 0, 20.0)
+    s = costs.summary(found, META, TODAY, 7, 0, 20.0, objections=True)
+    plain = costs.summary(found, META, TODAY, 7, 0, 20.0)
 
     # then
     guard = next(x for x in s['sources'] if x['source'] == 'guard')
     assert guard['categories'] == {'injection': 1, 'contradicted': 2}
+    assert 'categories' not in next(x for x in plain['sources'] if x['source'] == 'guard')
     assert 'categories' not in next(x for x in s['sources'] if x['source'] == 'pod')
 
 
