@@ -17,7 +17,7 @@ from tests.test_read_gate import login_cookie
 from tests.test_follow_ups import KEY as FOLLOW_KEY, follow, pod, waiting_card
 from tests.test_engine import NOW as FOLLOW_NOW
 from tests.test_engine import seeded
-from skopax import clock, followup, mcpserver
+from skopax import clock, followup
 from skopax.app import create_app
 from skopax.auth import SESSION_COOKIE
 from skopax.investigator import Investigator

@@ -5,7 +5,8 @@ from anthropic.types.beta import BetaMessage
 
 from tests.fake_anthropic import FakeAnthropic, reply, text, tool, usage
 from skopax.investigator.pricing import PRICES
-from skopax.investigator.runner import CUT_TEXT, FALLBACK_BETA, LIMIT_TEXT, RunConfig, Runner
+from skopax.ai.anthropic_ai import FALLBACK_BETA
+from skopax.investigator.runner import CUT_TEXT, LIMIT_TEXT, RunConfig, Runner
 from skopax.store import Store
 
 DAY = '2026-10-21'

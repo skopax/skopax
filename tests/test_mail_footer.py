@@ -2,7 +2,6 @@ import pytest
 
 from skopax import brand, mail, partmail
 from skopax.noticemail import plain_mail, with_why
-from tests.conftest import AUTH
 
 BASE = 'https://ops.example.com'
 CARD = {'key': 'log|checkout-service|ERROR', 'num': 7, 'sev': 'crit', 'status': 'open', 'svc': 'checkout-service', 'label': 'ERROR pattern'}

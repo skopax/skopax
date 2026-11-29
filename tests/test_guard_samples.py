@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import AUTH, anomaly, ready_app, settings
-from tests.fake_anthropic import FakeAnthropic, reply, text, tool
+from tests.fake_anthropic import FakeAnthropic, reply, text
 from tests.test_auth import sso_settings
 from tests.test_chat import chat_action
 from tests.test_guard_tuning_066 import ScriptedGuard, fixed

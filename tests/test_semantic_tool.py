@@ -11,7 +11,7 @@ from skopax.investigator.tools import DEFINITIONS, RUN_CALLS, SCANNED_OUTPUT, SI
 from skopax.investigator.toolset import CORE
 from skopax.semantic.search import SearchUnavailable
 from tests.conftest import settings
-from tests.test_semantic_search import KEY, QUERY, SVC, Box, add_card, add_closed, add_run, conf
+from tests.test_semantic_search import KEY, QUERY, SVC, Box, add_closed, add_run, conf
 
 NOW = 1_792_224_000.0
 BASE = 'https://skopax.example.com'

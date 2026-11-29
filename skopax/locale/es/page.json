@@ -103,6 +103,7 @@
   "Enter the access key ID and the secret access key": "Escribe el ID de clave de acceso y la clave de acceso secreta",
   "Delete this Amazon Bedrock connection?": "\u00bfEliminar esta conexi\u00f3n de Amazon Bedrock?",
   "Railway deploy": "Despliegue en Railway",
+  "MongoDB Atlas alerts": "Alertas de MongoDB Atlas",
   "Varnish down": "Varnish ca\u00eddo",
   "Varnish backends": "Backends de Varnish",
   "Varnish backend failures": "Fallos de backend de Varnish",

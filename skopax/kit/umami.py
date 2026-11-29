@@ -1,5 +1,6 @@
-import hashlib
+import hmac
 import math
+import os
 import re
 import threading
 import time
@@ -44,6 +45,7 @@ WHERE = {'': 'website'}
 
 LOGINS: dict[tuple[str, str, str], str] = {}
 LOGINS_GUARD = threading.Lock()
+LOGIN_SECRET = os.urandom(32)
 
 
 def shape(what: str) -> str:
@@ -176,7 +178,7 @@ class Umami:
             raise UmamiError(f'Umami unreachable on {named}') from None
 
     def _login_key(self) -> tuple[str, str, str]:
-        return self.url, self.username, hashlib.sha256(self.password.encode()).hexdigest()
+        return self.url, self.username, hmac.new(LOGIN_SECRET, self.password.encode(), 'sha256').hexdigest()
 
     def login(self) -> str:
         if self.token:

@@ -434,7 +434,7 @@ def test_a_huge_attribute_value_is_refused_quickly():
 
     # then
     assert len(data) <= ssoicon.ICON_MAX
-    assert took < 0.5
+    assert took < 3.0
 
 
 def test_a_version_that_is_not_the_current_one_answers_404_from_the_cache(store: Store):

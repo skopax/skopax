@@ -1,6 +1,5 @@
 import logging
 
-import pytest
 from pymongo.errors import AutoReconnect, OperationFailure
 
 from skopax.apitokens import ApiTokens

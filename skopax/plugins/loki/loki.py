@@ -6,7 +6,7 @@ import urllib.parse
 from collections.abc import Callable, Mapping
 
 from skopax import severity
-from skopax.contract import HttpError, PassResult, Sweep, Transport, Unreachable, anomaly, iso, send
+from skopax.contract import HttpError, PassResult, Sweep, Transport, Unreachable, anomaly, send
 from skopax.kit import access, flags, options
 from skopax.kit.promql import auth_headers, credential
 from skopax.kit.text import normalised

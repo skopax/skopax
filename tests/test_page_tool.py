@@ -9,7 +9,7 @@ from skopax.kit import web
 from skopax.kit.web import BODY_LIMIT, CHALLENGE, KEPT_HEADERS, TIMEOUT, PageCheck, PageError, Pacer, refusal
 from skopax.messages import msg
 from skopax.plugins import website
-from skopax.remote import PAGE_READ, Unreachable
+from skopax.remote import Unreachable
 from skopax.store import Store
 from tests.conftest import anomaly, state
 from tests.fake_http import FakePages

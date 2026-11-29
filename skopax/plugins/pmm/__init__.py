@@ -1,12 +1,12 @@
 import difflib
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from skopax.contract import (Capabilities, Check, Context, Field, HttpError, InstanceInfo, Knowledge, Panel, PassResult, Plugin, ReadError, RuleSet, Sweep, TestResult, Tool,
                              Unreachable, Setup)
 from skopax.kit import access, connection
 from skopax.kit.promql import ranged
+from skopax.kit.urls import split_url
 from skopax.plugins.pmm.checks import (MONGO_RULE, PMM_RULE, QAN_ROWS, QAN_RULE, QAN_TOTALS, app_pattern, dashboard, evaluate_mongo, evaluate_pmm, evaluate_qan, links_for, mongo_pass,
                                        pmm_pass, qan_key, qan_pass, unsupported, users)
 from skopax.plugins.pmm.client import HOST_HEADER, KINDS, PERMISSIONS, SLUGS, Pmm, PmmError, client_for, lacks, missing_columns, pick
@@ -91,10 +91,8 @@ def _url(info: InstanceInfo) -> str:
 
 def _base(info: InstanceInfo) -> str:
     given = (info.config.get('link-base') or '').strip().rstrip('/')
-    try:
-        parts = urlsplit(given)
-        parts.port
-    except ValueError:
+    parts = split_url(given)
+    if parts is None:
         return _url(info)
     return given if parts.scheme == 'https' and parts.hostname and not parts.username and not parts.password else _url(info)
 
@@ -107,11 +105,7 @@ def _option_problem(config) -> str | None:
         return 'Host header must be a host name, with an optional port'
     base = (config.get('link-base') or '').strip()
     if base:
-        try:
-            parts = urlsplit(base)
-            parts.port
-        except ValueError:
-            parts = None
+        parts = split_url(base)
         if parts is None or parts.scheme != 'https' or not parts.hostname or parts.username or parts.password:
             return 'Link base must be an https address without a user or password'
     return None

@@ -903,7 +903,6 @@ def test_a_tls_handshake_that_never_answers_after_a_slow_tunnel_ends_at_the_page
 
 def test_each_lookup_and_connect_waits_no_longer_than_the_time_left(monkeypatch):
     # given
-    import socket
     asked = []
 
     def dial(address, timeout=None, source_address=None):
@@ -1143,3 +1142,33 @@ def test_the_tls_handshake_waits_no_longer_than_the_time_left(monkeypatch):
     # then
     first, step, last = wrapped.timeouts
     assert 0 < first <= 0.3 and step == 'handshake' and last == 5.0
+
+
+def test_the_tls_wire_never_offers_a_tls_version_below_1_2(monkeypatch):
+    # given
+    real = ssl.create_default_context
+
+    def lax(*args, **kwargs):
+        context = real(*args, **kwargs)
+        context.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
+        return context
+
+    monkeypatch.setattr(remote.ssl, 'create_default_context', lax)
+
+    # when
+    wire = remote.TlsWire('shop.example.com', 443, 5.0, None, [], threading.Event())
+
+    # then
+    assert wire.context.minimum_version == ssl.TLSVersion.TLSv1_2
+
+
+def test_a_context_given_to_the_tls_wire_is_left_as_it_was():
+    # given
+    given = ssl.create_default_context()
+    given.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
+
+    # when
+    wire = remote.TlsWire('shop.example.com', 443, 5.0, None, [], threading.Event(), None, given)
+
+    # then
+    assert wire.context is given and given.minimum_version == ssl.TLSVersion.MINIMUM_SUPPORTED

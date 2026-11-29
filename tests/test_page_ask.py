@@ -67,7 +67,7 @@ def test_page_and_slack_asks_have_their_own_caps(store: Store):
 
     # when
     open_page = ask(client, 'Why did checkout-service spike?')
-    for i in range(5):
+    for _ in range(5):
         store.add_action({'type': 'ask', 'source': 'page', 'key': 'ask', 'target': 'ask', 'text': 'q'})
     capped = ask(client, 'And now?')
 

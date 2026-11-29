@@ -114,7 +114,7 @@ def test_hidden_runs_never_appear(box, store, ctx):
     # given
     add_run(store, 'ok')
     box.put('run', 'ok', svc=SVC, trigger='review')
-    for n, outcome in enumerate(HIDDEN_OUTCOMES):
+    for outcome in HIDDEN_OUTCOMES:
         add_run(store, f'hidden-{outcome}', outcome=outcome, guard={'reason': 'secret', 'category': 'x'}, held={'text': 'draft', 'until': 'later'}, screenshots=['s1'])
         box.put('run', f'hidden-{outcome}', svc=SVC, trigger='review')
     add_run(store, 'chat-run', trigger='chat')

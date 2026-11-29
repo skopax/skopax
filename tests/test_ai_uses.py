@@ -662,7 +662,7 @@ def test_a_slack_effort_that_is_not_a_level_skips_the_chat_effort_write_with_a_n
     s = dataclasses.replace(settings(), investigate_slack_effort='extreme')
 
     # when
-    with TestClient(create_app(s, store)) as c:
+    with TestClient(create_app(s, store)):
         with TestClient(create_app(s, store)) as again:
             notices = again.get('/api/admin/notices', headers=AUTH).json()
     mark = store.db['tunables_rev'].find_one({'_id': 'upgrade:chat-effort'})

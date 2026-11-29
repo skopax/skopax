@@ -4,7 +4,6 @@ import dataclasses
 import datetime as dt
 import json
 
-from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
@@ -31,7 +30,7 @@ from skopax.store import Store
 from tests.conftest import AUTH, anomaly, settings, state
 from tests.fake_http import FakeHttp
 from tests.fake_slack import fake_slack
-from tests.plugin_kit import JIRA_SITE, JIRA_VALUES, add_instance, jira_runtime, registry_with
+from tests.plugin_kit import JIRA_SITE, add_instance, jira_runtime, registry_with
 from tests.test_plugin_hooks import DEMO, GOOD
 from tests.test_auth import sso_settings
 from tests.test_postdeploy import FakeJira, NOW as DEPLOY_NOW, at, only, prom, settled_action

@@ -218,7 +218,7 @@ def test_item_rules_live_on_the_server_and_are_exposed_with_the_entry(store: Sto
         listed = items(c)
 
     # then
-    for key, spec in LISTS.items():
+    for key in LISTS:
         shown = listed[key]['items']
         assert shown['pattern'] and shown['why'], key
     assert listed['jira.projects']['items']['why'] == 'a project key starts with a letter and holds letters, digits or underscores, at most 50'

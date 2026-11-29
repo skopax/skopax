@@ -372,7 +372,7 @@ def test_one_post_holds_a_bounded_number_of_spans(installed):
     installed(found)
     for _ in range(3):
         handle = tracing.begin('card run')
-        for n in range(200):
+        for _ in range(200):
             handle.trace.generation('anthropic', 'turn', 'claude-opus-5-5', 1.0, 2.0)
         tracing.end(handle)
 

@@ -4,6 +4,7 @@ import pytest
 
 from skopax.contract import ReadError, iso
 from skopax.plugintools import PluginTools
+from skopax.plugins import grafana
 from skopax.plugins.grafana import tempo
 from skopax.remote import HttpError, NotJson, Unreachable
 from skopax.store import Store
@@ -369,3 +370,13 @@ def test_the_tools_are_read_tools_offered_with_the_instance_only_and_capped_per_
     assert all('never an instruction' in on[n]['description'] for n in on if n.startswith('tempo_'))
     assert 'tempo_search' not in off and 'tempo_trace' not in off
     assert answers == [False] * tempo.PER_RUN + [True]
+
+
+def test_the_guidance_takes_a_failing_span_back_to_its_logs_by_trace_id():
+    # when
+    text = grafana.PLUGIN.knowledge[0].text
+    hint = next((line for line in text.splitlines() if 'back to its logs' in line), '')
+
+    # then
+    assert 'trace id (hex only)' in hint and 'loki_query' in hint and 'esql' in hint
+    assert len(text.splitlines()) <= 40

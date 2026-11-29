@@ -7,8 +7,6 @@ from fastapi.testclient import TestClient
 from tests.conftest import AUTH, anomaly, ready_app, settings, state
 from tests.fake_anthropic import FakeAnthropic, verdict
 from skopax import chatui
-from skopax.app import create_app
-from skopax.chatui.text import refusal
 from skopax.kube import Kube
 from skopax.store import Store
 

@@ -346,13 +346,19 @@ class Wire(http.client.HTTPConnection):
         self.sock = self.dial()
 
 
+def client_context() -> ssl.SSLContext:
+    context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
+
+
 class TlsWire(Wire):
     default_port = PORTS['https']
 
     def __init__(self, host: str, port: int | None, timeout: float, address: str | None, socks: list, expired: threading.Event,
                  proxy: urllib.parse.SplitResult | None = None, context: ssl.SSLContext | None = None, deadline: float | None = None):
         super().__init__(host, port, timeout, address, socks, expired, proxy, deadline)
-        self.context = context or ssl.create_default_context()
+        self.context = context or client_context()
 
     def connect(self):
         wrapped = self.keep(self.context.wrap_socket(self.dial(), server_hostname=self.host, do_handshake_on_connect=False))

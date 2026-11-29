@@ -5,7 +5,6 @@ import pytest
 
 from tests.conftest import anomaly, settings
 from tests.fake_anthropic import FakeAnthropic, reply, text, verdict
-from tests.fake_slack import fake_slack
 from tests.test_investigator import KEY, NOW, seed
 from tests.test_investigator_slack import RECAP, first_brief, slack_action
 from tests.test_investigator_tools import sources

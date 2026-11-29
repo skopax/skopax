@@ -5,7 +5,6 @@ from typing import Callable
 
 from skopax import advisor, tracing
 from skopax.ai import ADVISOR, ANTHROPIC, THINK_OFF, Usage, capabilities_of, provider_of_ref, wrap
-from skopax.ai.anthropic_ai import CACHE, FALLBACK_BETA, answer_text, cache_marked
 from skopax.errkind import kind as error_kind
 from skopax.investigator.pricing import charge, default_model, known, split
 from skopax.investigator.web import is_web_tool

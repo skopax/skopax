@@ -13,6 +13,7 @@ import httpx2
 from skopax.ai.compat_ai import GuardedTransport, POOL_CONNECTIONS, KEEPALIVE_S, blocked, inside
 from skopax.config import EMBED_MODEL, Settings
 from skopax.errkind import Authored
+from skopax.kit.urls import split_url
 from skopax.mcptools.client import address
 from skopax.messages import msg
 
@@ -211,11 +212,9 @@ BREAKER = Breaker()
 
 def checked_url(url: str) -> str:
     text = url.strip()
-    try:
-        parts = urlsplit(text)
-        parts.port
-    except ValueError:
-        raise EmbedError('refused') from None
+    parts = split_url(text)
+    if parts is None:
+        raise EmbedError('refused')
     if (parts.scheme.lower() not in SCHEMES or '@' in parts.netloc or not parts.hostname or parts.query or parts.fragment or '?' in text or '#' in text or len(text) > URL_MAX
             or any(c.isspace() for c in text)):
         raise EmbedError('refused')

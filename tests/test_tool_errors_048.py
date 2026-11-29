@@ -20,7 +20,7 @@ from tests.test_crashlytics_plugin import ANDROID, KEY as GOOGLE_KEY, call as cr
 from tests.test_elasticsearch_plugin import ES_URL, QUERY
 from tests.test_incident_group import OTHER, PARENT, SOAP, TRACKHUB, seeded
 from tests.test_investigator_tools import box
-from tests.test_pmm_plugin import pmm_routes, qan_path, tool_box
+from tests.test_pmm_plugin import pmm_routes, tool_box
 from tests.test_plugin_tools import SCHEMA, Rig, where
 
 NODES = minimal('nodes', 'Nodes', capabilities=Capabilities(), fields=(Field('url', 'URL', 'url', required=True),),

@@ -63,6 +63,9 @@ def counter(metric: str, sel: str) -> str:
     return f'sum(increase({metric}{braces(sel)}[{HOUR}]))'
 
 
+READ_WITH = ' Read the counters with promql, not esql: there are no Varnish logs here.'
+
+
 def ratio_expr(sel: str) -> str:
     return f'100 * {counter(HIT, sel)} / ({counter(HIT, sel)} + {counter(MISS, sel)} + ({counter(HITPASS, sel)} or vector(0)))'
 
@@ -138,6 +141,7 @@ def run_ratio(peer: Peer, now: float, rules: Mapping[str, float], target: checks
             return quiet_ratio(summary, f'{checks.QUIET} for the last hour')
         found = []
         if card:
+            card['what'] += READ_WITH
             link = graph(ratio_expr(sel), ui_of(peer.info.config))
             if link:
                 card['urls'] = [{'label': GRAPH, 'url': link}]

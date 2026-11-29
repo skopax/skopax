@@ -9,7 +9,8 @@ from tests.fake_anthropic import FakeAnthropic, reply, text, tool, usage
 from tests.test_investigator_tools import box
 from skopax.config import load_settings
 from skopax.investigator import pricing
-from skopax.investigator.runner import MAX_PAUSES, PAUSE_ERROR, WEB_REFUSED, RunConfig, Runner, answer_text, cache_marked
+from skopax.ai.anthropic_ai import answer_text, cache_marked
+from skopax.investigator.runner import MAX_PAUSES, PAUSE_ERROR, WEB_REFUSED, RunConfig, Runner
 from skopax.investigator.web import DOMAINS, FETCH_TOKENS, FETCH_TYPE, SEARCH_TYPE, Web, is_web_tool, web_from
 from skopax.store import Store
 

@@ -39,7 +39,7 @@ Set `ingress.enabled` and `forwardedAllowIps` together. `forwardedAllowIps` beco
 
 ## MongoDB in the same cluster
 
-Run a MongoDB with an operator or a chart you trust, back it up (`mongodump`), and put its address in the Secret as `mongo-uri`, for example `mongodb://mongodb.mongodb.svc.cluster.local:27017/skopax`. [values-mongodb-in-cluster.yaml](../../examples/k8s/helm/values-mongodb-in-cluster.yaml) adds a NetworkPolicy that lets Skopax reach DNS, that MongoDB and HTTPS outside the cluster.
+Run a MongoDB with an operator or a chart you trust, back it up (`mongodump`), and put its address in the Secret as `mongo-uri`, for example `mongodb://mongodb.mongodb.svc.cluster.local:27017/skopax`. For MongoDB Atlas, see [Run Skopax on MongoDB Atlas](../../docs/atlas.md). [values-mongodb-in-cluster.yaml](../../examples/k8s/helm/values-mongodb-in-cluster.yaml) adds a NetworkPolicy that lets Skopax reach DNS, that MongoDB and HTTPS outside the cluster.
 
 ## Replicas and upgrades
 

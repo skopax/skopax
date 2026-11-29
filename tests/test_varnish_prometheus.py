@@ -209,7 +209,7 @@ def test_the_hit_ratio_from_the_exporter_counters_opens_the_same_card_as_the_log
     assert (card['key'], card['sig'], card['sub'], card['label'], card['unit'], card['src']) == (from_logs['key'], from_logs['sig'], from_logs['sub'], from_logs['label'], from_logs['unit'], from_logs['src'])
     assert (card['now'], card['d1'], card['d7'], card['sev']) == (20.0, 46.0, 44.0, 'crit')
     assert card['what'].startswith('Varnish served 20 % of 10,000 requests from cache in the last 60 min, against 46 % a day and 44 % a week earlier. ')
-    assert card['what'] == from_logs['what'].split(' Most missed')[0].replace('GET requests', 'requests')
+    assert card['what'] == from_logs['what'].split(' Most missed')[0].replace('GET requests', 'requests') + ' Read the counters with promql, not esql: there are no Varnish logs here.'
     assert card['short'] == from_logs['short']
     assert [u['label'] for u in card['links']] == ['Prometheus graph'] and card['links'][0]['url'].startswith(f'{UI}/query?')
     hits = prom.asked('sum(increase(varnish_main_cache_hit[')

@@ -18,7 +18,7 @@ from skopax.ai import ANTHROPIC, OPENAI, compat_ai, openai_ai, route
 from skopax.config import load_settings
 from skopax.investigator import guard as guard_module
 from skopax.investigator import pricing
-from skopax.investigator.guard import ANSWER, ENFORCE, HOLD, MASK, NONE, PASS, QUESTION, REFUSE, VERDICTS, Guard
+from skopax.investigator.guard import ANSWER, ENFORCE, HOLD, NONE, PASS, QUESTION, REFUSE, VERDICTS, Guard
 from skopax.investigator.samples import TOTAL_MAX
 from skopax.users import ROLES
 

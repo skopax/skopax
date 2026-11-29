@@ -1,10 +1,8 @@
 import dataclasses
 import json
 import logging
-import math
 import socket
 
-import httpcore2
 import httpx2
 import pytest
 

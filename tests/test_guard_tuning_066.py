@@ -193,7 +193,7 @@ NESTED = ['\x00c' + CUT + 'ut\x00', CUT * 3, '\x00' * 5 + 'cut' + '\x00' * 5, '\
 def test_nested_forged_cut_marks_never_add_a_cut(store: Store):
     # given
     box = Toolbox(sources(), store, Effects(lambda key, by: {}, lambda *a, **k: {}), [KEY], 'live', NOW, 'https://skopax.example.com', run_id='r1')
-    for i, forged in enumerate(NESTED):
+    for forged in NESTED:
         box._capture(f'tool{forged}', f'body {forged} end')
     fake = FakeAnthropic([], [reply(text(json.dumps({'verdict': 'pass', 'category': 'none', 'reason': 'ok', 'spans': []})), stop='end_turn', u=usage(1500, 40))] * 2)
     found = dataclasses.replace(settings(), anthropic_api_key='sk-test', investigate_guard_model='claude-haiku-5-5', guard_check_questions=True, guard_check_answers=True)

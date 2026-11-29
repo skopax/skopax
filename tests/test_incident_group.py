@@ -229,3 +229,29 @@ def test_a_critical_card_still_cannot_go_under_a_handled_parent_of_another_servi
     # then
     assert failed and 'critical' in out, out
     assert store.anomaly(BFF).get('parent') is None
+
+
+def test_held_absorb_patterns_are_masked_with_one_cut_in_the_too_many_refusal(store: Store):
+    # given
+    long = 'log|reports-service|ERROR|*' + 'x' * 150 + '*'
+    held = [long] + [f'log|reports-service|ERROR|*held {n} message*' for n in range(4)]
+    b = box(seeded(store, absorb=held), keys=(TRACKHUB,))
+
+    # when
+    out, failed = b.call('group', {'parent': PARENT, 'children': [TRACKHUB], 'absorb': ['log|reports-service|ERROR|*TrackHub*']})
+
+    # then
+    assert failed and 'holds 5 absorb patterns already' in out and long in out, out
+
+
+def test_the_absorb_state_counts_what_it_lists_and_says_how_many_more(store: Store):
+    # given
+    held = [f'log|reports-service|ERROR|*held {n} message*' for n in range(7)]
+    b = box(seeded(store, absorb=held, triage='handled'), keys=(TRACKHUB,))
+
+    # when
+    out, failed = b.call('group', {'parent': PARENT, 'children': [TRACKHUB], 'absorb': [SOAP]})
+
+    # then
+    assert failed and 'holds 5 absorb patterns: ' in out and out.count('held ') == 5 and 'and 2 more' in out, out
+    assert 'slots left: 0 of 5' in out

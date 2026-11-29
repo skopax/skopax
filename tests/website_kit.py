@@ -5,6 +5,7 @@ from skopax.instances import Instances, PluginState
 from skopax.investigator.tools import Effects, Toolbox
 from skopax.kit import browser as browser_kit, web
 from skopax.plugins import browser as browser_plugin, website
+from skopax.plugins.website import browsers
 from skopax.plugintools import PluginTools
 from skopax.registry import Registry
 from skopax.remote import Reply
@@ -54,7 +55,7 @@ def quiet(monkeypatch) -> None:
     monkeypatch.setattr(browser_kit, 'GAP_S', 0)
     monkeypatch.setattr(browser_kit, 'SETTLE_S', 0.05)
     web._pacers.clear()
-    website.BROWSERS.clear()
+    browsers.BROWSERS.clear()
 
 
 def website_runtime(store, transport, instances: dict[str, dict] | None = None, browsers: dict[str, dict] | None = None) -> Runtime:

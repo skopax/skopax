@@ -2,6 +2,34 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.7.9 (2026-11-29)
+
+### Added
+
+- MongoDB Atlas plug-in: a card for each open Atlas alert in the projects you set, with Atlas's own severity, checked every 15 minutes, and read-only investigator tools to list clusters and alerts, read slow queries reduced to their shape with every value replaced by `?`, and read suggested indexes. It signs in with an Atlas service account; Project Read Only is enough for everything except slow queries, which also need Project Observability Viewer. A cluster filter on the instance limits every tool to those clusters.
+- Docs for running Skopax's database on MongoDB Atlas: docs/atlas.md covers the tier, the user, network access, the address, backups and a check that it works.
+- Docs for running every AI use on a local model: docs/local-models.md sets up Qwen with vLLM or Ollama, keeps the model server private, connects it as an OpenAI-compatible connection with a price of 0, and measures it as a guard before it is used as one.
+- The Grafana plug-in notes tell the investigator how to go from a Tempo trace to its logs: search Loki or Elasticsearch for the trace id.
+
+### Changed
+
+- Board tiles line up when they carry badges: the age stays beside the assignee, the top line has one height, and the badges under a tile have one height.
+- Screenshots that open bigger show the zoom-in cursor.
+- Connections to integrations and certificate reads refuse TLS versions below 1.2 explicitly.
+- A grouped card lists at most the absorbed cards it can show and says how many more there are.
+- The Varnish metrics card tells the investigator to read the counters with promql, since there are no Varnish logs.
+- Internal cleanup: one URL parser for the eight places that split URLs, unused code removed, and timing tests made steadier.
+
+### Fixed
+
+- A Slack link with an unclosed bracket no longer makes reading card notes slow.
+- The Umami plug-in keeps no plain hash of its password in memory.
+
+### Upgrading
+
+- Nothing to set and no migration; the Atlas plug-in does nothing until an instance is added.
+- An integration whose server only speaks TLS 1.0 or 1.1 is now refused; this was already the default, and it is now explicit.
+
 ## 0.7.8 (2026-11-29)
 
 ### Added

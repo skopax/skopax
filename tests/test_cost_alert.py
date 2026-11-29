@@ -11,7 +11,7 @@ from tests.conftest import AUTH
 from tests.test_page_scan_seams import running
 from tests.test_part_mail import WEEKLY, Box, outbox
 from tests.fake_slack import fake_slack
-from skopax import clock, costalert, mail, messages, partmail
+from skopax import clock, costalert, messages, partmail
 from skopax.config import load_settings
 from skopax.slack import SlackDown, SlackError
 from skopax.store import Store

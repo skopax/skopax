@@ -13,7 +13,7 @@ from skopax.semantic.search import Hit, SearchResult, SearchUnavailable
 from tests.conftest import settings
 from skopax.users import UserExists, Users
 from tests.test_api_tokens import PASSWORD, add_user, sign_in
-from tests.test_semantic_search import KEY, QUERY, SVC, Box, add_closed, add_run, conf
+from tests.test_semantic_search import QUERY, SVC, Box, add_closed, add_run
 
 HIDDEN = ('held', 'releasing', 'dropped', 'discarded')
 GUARD_FIELDS = {'guard', 'held', 'vec', 'screenshots', 'secrets'}

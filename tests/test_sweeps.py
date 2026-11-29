@@ -1102,7 +1102,7 @@ def test_links_give_the_owner_the_instance_of_the_card_and_join_every_plugin_wit
     first = minimal('lnk0', 'First', links=broken)
     a = minimal('lnka', 'A', links=by_a, fields=(Field('url', 'URL', 'url'),))
     b = minimal('lnkb', 'B', links=by_b)
-    key = master_key(store.db, settings())
+    master_key(store.db, settings())
     for name, primary in (('main', True), ('east', False)):
         store.db['instances'].replace_one({'_id': f'lnka/{name}'}, {'_id': f'lnka/{name}', 'plugin': 'lnka', 'name': name, 'values': {'url': 'https://a.example.com'}, 'secrets': {}, 'primary': primary}, upsert=True)
 

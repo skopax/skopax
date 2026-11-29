@@ -825,9 +825,9 @@ details.grp.wait > summary.grp-h .count { color: var(--crit); font-weight: 700; 
 #anoms:has(> .card-drawer) .tile { transition: opacity .18s ease, border-color .15s ease, box-shadow .15s ease; }
 #anoms:has(> .card-drawer) .tile:not(.on) { opacity: .45; box-shadow: none; }
 #anoms:has(> .card-drawer) .tile.k-crit:not(.on) { border-color: var(--line); }
-.tile-top { display: flex; align-items: center; gap: 6px; font-size: 0.78rem; color: var(--muted); }
+.tile-top { display: flex; align-items: center; gap: 6px; min-height: 22px; font-size: 0.78rem; color: var(--muted); }
 .tile-top .sev { font-size: 0.7rem; }
-.tile-top .tile-asg { margin-left: auto; }
+.tile-top .tile-asg { margin-left: 0; }
 .warn-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%; font-size: 0.66rem; font-weight: 700; line-height: 1; color: var(--warn); background: var(--surface); border: 1px solid var(--warn); cursor: help; }
 .tile-num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 .tile-age { margin-left: auto; font-family: var(--font-data); font-variant-numeric: tabular-nums; }
@@ -837,7 +837,7 @@ details.grp.wait > summary.grp-h .count { color: var(--crit); font-weight: 700; 
 .tile-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 2px; min-width: 0; max-width: 100%; }
 .tile { grid-template-columns: minmax(0, 1fr); }
 .tile-foot:empty { display: none; }
-.tile-foot .tag { font-size: 0.7rem; padding: 1px 6px; white-space: normal; max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.tile-foot .tag { box-sizing: border-box; min-height: 18px; font-size: 0.7rem; line-height: 1.25; padding: 0 6px; white-space: normal; max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .tile-asg { flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 0.66rem; font-weight: 700; background: var(--btn-bg); color: var(--btn-fg); }
 .card-drawer { position: fixed; inset: 0; z-index: 60; }
 .cd-backdrop { position: absolute; inset: 0; background: rgba(10, 13, 18, 0.32); animation: fade-in .18s ease; }
@@ -1060,9 +1060,9 @@ td .tag.plain { border-color: transparent; padding-inline: 0; }
 .card-runs .ask-wait .ra { color: var(--muted); }
 .card-runs .ask-wait.talk .ra { color: var(--fg); white-space: pre-line; }
 .shots { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 2px; }
-a.shot { display: block; line-height: 0; border: 1px solid var(--line-2); border-radius: 4px; overflow: hidden; background: var(--bg); }
+a.shot { display: block; cursor: zoom-in; line-height: 0; border: 1px solid var(--line-2); border-radius: 4px; overflow: hidden; background: var(--bg); }
 a.shot:hover, a.shot:focus-visible { border-color: var(--link); }
-a.shot img { display: block; width: 168px; height: 105px; object-fit: cover; object-position: top center; }
+a.shot img { display: block; cursor: zoom-in; width: 168px; height: 105px; object-fit: cover; object-position: top center; }
 a.shot.phone img { width: 60px; }
 .shots.gone { display: block; font-size: 0.8rem; color: var(--muted); }
 .card-runs .shots { flex: 1 1 100%; margin-left: calc(7.2rem + 10px); }

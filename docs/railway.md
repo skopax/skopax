@@ -1,12 +1,12 @@
 # Run on Railway
 
-Skopax runs on [Railway](https://docs.railway.com) as two services in one project: a MongoDB and the Skopax image. This page takes you from an empty project to a first admin, and ends with the settings a maintainer needs to publish the same setup as a Railway template. Railway is a third-party host; the rest of the docs apply unchanged, and nothing here changes the image.
+Skopax runs on [Railway](https://docs.railway.com) as two services in one project: a MongoDB and the Skopax image. This page takes you from an empty project to a first admin, and ends with the settings a maintainer needs to publish the same setup as a Railway template. Railway is a third-party host; the rest of the docs apply unchanged, and nothing here changes the image. To use MongoDB Atlas instead of the Railway MongoDB, see [Run Skopax on MongoDB Atlas](atlas.md).
 
 ## Deploy it
 
 1. **Make a project.** In the Railway dashboard, create an empty project.
 2. **Add MongoDB.** Add the MongoDB database service to the project and leave its name as `MongoDB`; the references below use that name. It keeps its data on a volume of its own and is reachable inside the project only, over Railway's private network. Do not turn on Public Access for it unless you need it (see [Backups](#backups)).
-3. **Add Skopax.** Add a service from a Docker image and give it `ghcr.io/skopax/skopax:0.7.8`. Pin an exact tag as shown, not `latest`: a tag you chose moves only when you move it, so a redeploy or a restart never upgrades Skopax behind your back (see [Upgrades](operations.md#upgrades)). Name the service `skopax`.
+3. **Add Skopax.** Add a service from a Docker image and give it `ghcr.io/skopax/skopax:0.7.9`. Pin an exact tag as shown, not `latest`: a tag you chose moves only when you move it, so a redeploy or a restart never upgrades Skopax behind your back (see [Upgrades](operations.md#upgrades)). Name the service `skopax`.
 4. **Make the secret key once.** On your own machine, run `openssl rand -hex 32` and copy the value into a password manager before you use it. It is the only value you generate by hand.
 5. **Set the variables** on the `skopax` service, under Variables:
 
@@ -70,7 +70,7 @@ Services:
 | Service | Source | Settings |
 | --- | --- | --- |
 | `MongoDB` | Railway's MongoDB database service | its own volume, no public networking |
-| `skopax` | Docker image `ghcr.io/skopax/skopax:0.7.8`, an exact tag, never `latest` | healthcheck path `/actuator/health/liveness`, one replica, public networking on with target port `8080`, no start command |
+| `skopax` | Docker image `ghcr.io/skopax/skopax:0.7.9`, an exact tag, never `latest` | healthcheck path `/actuator/health/liveness`, one replica, public networking on with target port `8080`, no start command |
 
 Variables on `skopax`:
 

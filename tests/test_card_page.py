@@ -255,7 +255,6 @@ def test_the_card_api_carries_the_card_s_last_action_and_actions_need_an_operato
 
 def test_the_take_field_searches_jira_by_key_or_task_name_for_operators_only(store: Store, tmp_path):
     # given
-    import dataclasses
     from types import SimpleNamespace
 
     from tests.conftest import AUTH
