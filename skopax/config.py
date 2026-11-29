@@ -223,6 +223,7 @@ class Settings:
     investigate_daily_usd: float = 25.0
     investigate_cost_alert_percent: int = 0
     investigate_weekly_digest: bool = False
+    investigate_weekly_digest_slack: bool = False
     investigate_max_cards: int = 5
     investigate_refire_hours: float = 72.0
     investigate_follow_up_hours: int = 6
@@ -856,6 +857,7 @@ def load_settings(fetch: Callable[[], dict[str, str]] | None = None, env: Mappin
         investigate_daily_usd=float(get('investigate.daily-usd', 'INVESTIGATE_DAILY_USD', '25')),
         investigate_cost_alert_percent=clamped('investigate.cost-alert-percent', get('investigate.cost-alert-percent', 'INVESTIGATE_COST_ALERT_PERCENT', '0').strip(), 0, 100, 0),
         investigate_weekly_digest=get('investigate.weekly-digest', 'INVESTIGATE_WEEKLY_DIGEST', 'false').strip().lower() == 'true',
+        investigate_weekly_digest_slack=get('investigate.weekly-digest-slack', 'INVESTIGATE_WEEKLY_DIGEST_SLACK', 'false').strip().lower() == 'true',
         investigate_max_cards=int(get('investigate.max-cards', 'INVESTIGATE_MAX_CARDS', '5')),
         investigate_refire_hours=float(get('investigate.refire-hours', 'INVESTIGATE_REFIRE_HOURS', '72').strip() or 72),
         investigate_follow_up_hours=clamped('investigate.follow-up-hours', get('investigate.follow-up-hours', 'INVESTIGATE_FOLLOW_UP_HOURS', '6').strip(), 1, 72, 6),

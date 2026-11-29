@@ -77,8 +77,8 @@ def test_the_tree_version_is_the_current_release():
     declared = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))['project']['version']
 
     # then
-    assert release_version.package_version() == declared == skopax.__version__ == '0.7.10'
-    assert release_version.main(['check', 'v0.7.10']) == 0
+    assert release_version.package_version() == declared == skopax.__version__ == '0.7.11'
+    assert release_version.main(['check', 'v0.7.11']) == 0
 
 
 def test_the_chart_version_and_app_version_follow_the_package_version():
@@ -87,7 +87,7 @@ def test_the_chart_version_and_app_version_follow_the_package_version():
     expected = release_version.release_tag(release_version.package_version()).removeprefix('v')
 
     # then
-    assert chart['version'] == chart['appVersion'] == expected == '0.7.10'
+    assert chart['version'] == chart['appVersion'] == expected == '0.7.11'
     assert release_version.main(['check', f'v{chart["version"]}']) == 0
 
 

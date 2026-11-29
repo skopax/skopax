@@ -1326,10 +1326,10 @@ def test_the_page_runner_exits_clean_on_an_empty_shard_and_fails_when_nothing_ma
 
 
 HOOK = 'https://discord.com/api/webhooks/123456789/abc_DEF-123'
-RELEASE_URL = 'https://github.com/skopax/skopax/releases/tag/v0.7.10'
+RELEASE_URL = 'https://github.com/skopax/skopax/releases/tag/v0.7.11'
 
 
-def announce(tmp_path: Path, webhook: str, tag: str = 'v0.7.10', url: str = RELEASE_URL, notes: str = '') -> tuple[int, str, dict | None]:
+def announce(tmp_path: Path, webhook: str, tag: str = 'v0.7.11', url: str = RELEASE_URL, notes: str = '') -> tuple[int, str, dict | None]:
     stub = tmp_path / 'bin'
     stub.mkdir(exist_ok=True)
     sent = tmp_path / 'sent.json'
@@ -1368,7 +1368,7 @@ def test_the_announcement_posts_the_version_highlights_and_link_and_never_pings(
     assert sent['allowed_mentions'] == {'parse': []} and sent['flags'] == 4
     assert '[here](' not in sent['content'] and '<https://evil' not in sent['content']
     assert (tmp_path / 'config').read_text(encoding='utf-8') == f'url = "{HOOK}"\n'
-    assert sent['content'].startswith('**Skopax 0.7.10 is out**\n\n- MongoDB Atlas plug-in')
+    assert sent['content'].startswith('**Skopax 0.7.11 is out**\n\n- MongoDB Atlas plug-in')
     assert sent['content'].count('\n- ') == 4 and '- Three.' not in sent['content']
     assert sent['content'].endswith(f'Release notes: <{RELEASE_URL}>')
 
@@ -1377,8 +1377,8 @@ def test_the_announcement_skips_without_a_webhook_and_refuses_odd_input(tmp_path
     # when
     quiet = announce(tmp_path, '')
     foreign = announce(tmp_path, 'https://example.com/api/webhooks/1/x')
-    odd_tag = announce(tmp_path, HOOK, tag='v0.7.10; rm -rf /')
-    odd_url = announce(tmp_path, HOOK, url='https://example.com/releases/tag/v0.7.10')
+    odd_tag = announce(tmp_path, HOOK, tag='v0.7.11; rm -rf /')
+    odd_url = announce(tmp_path, HOOK, url='https://example.com/releases/tag/v0.7.11')
 
     # then
     assert quiet[0] == 0 and quiet[2] is None and 'nothing is posted' in quiet[1]

@@ -2,8 +2,8 @@ apiVersion: v2
 name: skopax
 description: The AI lookout for your production systems, run as one Deployment against a MongoDB you provide.
 type: application
-version: 0.7.10
-appVersion: "0.7.10"
+version: 0.7.11
+appVersion: "0.7.11"
 kubeVersion: ">=1.27.0-0"
 home: https://skopax.io
 sources:

@@ -333,6 +333,9 @@ STATIC = (
       "Sends one Slack message and one mail to the admins a day when today's spend reaches this share of the daily limit; 0 turns it off", 'int', 0, 100),
     T('investigate.weekly-digest', 'investigate_weekly_digest', INV, 'Weekly digest by mail',
       "Mails the admins once a week, on Monday morning, with last week's AI spend, the sources that cost most, the guard objections and the answers still waiting for an admin; needs a mail server", 'bool'),
+    T('investigate.weekly-digest-slack', 'investigate_weekly_digest_slack', INV, 'Weekly digest to Slack',
+      "Posts the same weekly digest to the main Slack channel on Monday morning: last week's AI spend, the sources that cost most, the guard objections and the answers still waiting for an admin, as counts only. "
+      'Everyone in the channel sees the spend and the guard counts; needs Slack and automatic Slack sending to be on', 'bool'),
     T('investigate.max-cards', 'investigate_max_cards', INV, 'Cards per run', 'How many open cards one investigator run takes at most', 'int', 1, 20),
     T('investigate.refire-hours', 'investigate_refire_hours', INV, 'Hours before a reopened card is investigated again',
       'A warning card that clears and comes back keeps its earlier finding for this long instead of being investigated again. Critical cards and cards that got worse are always investigated', 'float', 1, 720),

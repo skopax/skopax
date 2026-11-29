@@ -2,6 +2,12 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.7.11 (2026-11-29)
+
+### Added
+
+- Weekly digest to Slack, off by default (`investigate.weekly-digest-slack`, `INVESTIGATE_WEEKLY_DIGEST_SLACK`, Admin > Investigator > Spend and limits). The same counts as the weekly mail (spend and its change, runs, the sources that cost most, the guard checks and objections, the held answers waiting) are posted once a week to the main Slack channel from Monday 08:00 in the install time zone, when automatic Slack sending is on. It never names a question, an answer, a card or a person, but everyone in the channel sees the spend and the guard counts. It is independent of the mail switch and has its own once-a-week claim.
+
 ## 0.7.10 (2026-11-29)
 
 ### Added

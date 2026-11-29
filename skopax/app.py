@@ -812,7 +812,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
                                     mail=partmail.PartMail(lambda: mail_out.mailer(runtime), lambda: True, dict, left_out=disabled_people),
                                     admins=lambda: costalert.admin_addresses(users.list()))
     week_digest = weekdigest.WeekDigest(store, lambda: settings.investigate_weekly_digest, base_url, partmail.PartMail(lambda: mail_out.mailer(runtime), lambda: True, dict, left_out=disabled_people),
-                                        admins=lambda: costalert.admin_addresses(users.list()))
+                                        admins=lambda: costalert.admin_addresses(users.list()),
+                                        slack=slack, on_slack=lambda: settings.investigate_weekly_digest_slack, autosend=lambda: features.on('slack-autosend'))
     clear_notes = ClearNotes(store, slack, settings.slack_clear_note_minutes, title_prefix=settings.jira_title_prefix)
     jira_links = JiraLinks(store, jira, settings.jira_links, notes, base_url, settings.jira_developer_field)
     backlinks = Backlinks(store, jira, base_url, mode=lambda: settings.jira_backlink, projects=live_projects,
