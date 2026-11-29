@@ -797,6 +797,11 @@ def both_ran(c, now):
     c.app.state.sweeper.run('demo', 'beat', now)
 
 
+def without_background_heal(c):
+    c.app.state.runtime.after_refresh = None
+    c.app.state.runtime.refresh()
+
+
 def instance_rows(c, plugin='demo') -> dict:
     return {i['name']: i for i in listed(c)[plugin]['instances']}
 
@@ -1047,6 +1052,7 @@ def test_unchecking_every_check_in_one_patch_leaves_no_rows_of_the_instance(stor
 def test_a_check_retire_that_fails_is_finished_by_the_next_heal(store):
     # given
     with served(store, PAIR) as c:
+        without_background_heal(c)
         c.app.state.scheduler.nudge = lambda name: None
         add(c, 'main', True)
         add(c, 'east', True, values=EAST)
@@ -1113,6 +1119,7 @@ def test_health_reads_only_the_checks_an_instance_runs(store):
     # given
     two_checks_plugin.PLAN['beat:east'] = {'fail': 'boom'}
     with served(store, PAIR) as c:
+        without_background_heal(c)
         c.app.state.scheduler.nudge = lambda name: None
         c.app.state.sweeper.clock = lambda: NOW
         c.app.state.instances.clock = lambda: NOW
