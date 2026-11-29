@@ -14,7 +14,7 @@ Skopax follows semantic versioning. Releases are listed newest first.
 - Railway plug-in: a card for each Railway service whose latest deploy failed or whose running service crashed, checked every 30 minutes, with a project or account token.
 - Docs for running Skopax on Railway: docs/railway.md walks through the image, the MongoDB service, the variables and the health path.
 - Helm chart, published as OCI to ghcr with each release: `oci://ghcr.io/skopax/charts/skopax`, versioned like Skopax, with example values in examples/k8s/helm.
-- Varnish metrics from the Prometheus varnish exporter, with the health check: the Varnish plug-in can read the hit ratio from a Prometheus instance when there is no Elasticsearch with the Varnish logs, and a new `varnish-health` check raises cards when Varnish or its backends are down, when backends fail, when sessions are lost, when threads fail or hit their limit, and when the cache evicts too much.
+- Varnish metrics from the Prometheus varnish exporter, with the health check: the Varnish plug-in can read the hit ratio from a Prometheus instance when there is no Elasticsearch with the Varnish logs, and a new `varnish-health` check, every 5 minutes, raises cards when Varnish or its backends are down, when backends fail, when sessions are lost, when threads fail or hit their limit, and when the cache evicts too much.
 
 ### Changed
 

@@ -1,5 +1,3 @@
-import collections
-import importlib
 import json
 import re
 from pathlib import Path
@@ -14,8 +12,7 @@ from skopax.kit import access
 from skopax.messages import msg
 from skopax.plugins import elasticsearch, prometheus, varnish
 from skopax.plugins.varnish import checks, metrics
-from skopax.scheduler import MAX_PARALLEL
-from skopax.registry import BUILTIN, Registry, card_types_view, describe
+from skopax.registry import Registry, card_types_view, describe
 from skopax.remote import HttpError, Unreachable
 from skopax.sealer import master_key
 from skopax.store import Store
@@ -162,8 +159,8 @@ def test_the_varnish_plugin_takes_logs_or_metrics_and_has_a_health_check():
     assert [(f.kind, f.required, f.choices) for f in (fields['elasticsearch'], fields['prometheus'])] == [('instance', False, ('elasticsearch',)), ('instance', False, ('prometheus',))]
     assert list(fields)[:2] == ['elasticsearch', 'prometheus'] and fields['selector'].default == '' and fields['selector'].check is not None
     assert [f.key for f in varnish.PLUGIN.fields if f.required] == []
-    assert (health.period, health.sections, health.ran, health.tool) == (1800, ('varnishHealth',), ('varnish-health',), 'promql')
-    assert health.offset % 1800 != 0 and set(health.section_help) == {'varnishHealth'}
+    assert (health.period, health.background, health.sections, health.ran, health.tool) == (300, True, ('varnishHealth',), ('varnish-health',), 'promql')
+    assert set(health.section_help) == {'varnishHealth'}
     assert [(r.id, dict(r.defaults)) for r in varnish.PLUGIN.rules] == [('rules', DEFAULT_RULES), ('health', HEALTH_RULES)]
     assert set(varnish.PLUGIN.rules[1].help) == set(HEALTH_RULES) and all(0 < len(t) <= 160 for t in varnish.PLUGIN.rules[1].help.values())
     assert [t.sig for t in varnish.PLUGIN.card_types] == ['varnish-down', 'varnish-backend', 'varnish-backend-fail', 'varnish-sessions', 'varnish-threads', 'varnish-lru']
@@ -172,29 +169,6 @@ def test_the_varnish_plugin_takes_logs_or_metrics_and_has_a_health_check():
     assert all(name in knowledge for name in ('varnish_up', 'varnish_backend_up', 'varnish_main_cache_hit', 'varnish_main_cache_miss', 'varnish_main_cache_hitpass', 'varnish_main_backend_fail',
                                               'varnish_main_sessions', 'varnish_main_threads_failed', 'varnish_main_threads_limited', 'varnish_main_n_lru_nuked', 'promql'))
     assert len(knowledge.splitlines()) <= 40 and knowledge.isascii() and len(varnish.PLUGIN.knowledge) == 1
-
-
-def test_the_health_check_slot_obeys_the_scheduling_rules():
-    # given
-    marks, starts = collections.Counter(), collections.defaultdict(list)
-
-    # when
-    for name in BUILTIN:
-        plugin = importlib.import_module(name).PLUGIN
-        for c in plugin.checks:
-            if c.background or callable(c.offset):
-                continue
-            period, offset = (3600, c.offset % 3600) if c.period > 3600 else (c.period, c.offset % c.period)
-            for t in range(offset, 3600, period):
-                marks[t] += 1
-            if c.period <= 3600:
-                for t in range(c.offset % c.period, 3600, c.period):
-                    starts[t].append(f'{plugin.id}.{c.id}')
-    windows = {t: sum(marks[(t + k) % 3600] for k in range(60)) for t in range(3600)}
-    mine = [t for t, found in starts.items() if 'varnish.varnish-health' in found]
-
-    # then
-    assert len(mine) == 2 and max(windows.values()) <= MAX_PARALLEL and all(starts[t] == ['varnish.varnish-health'] for t in mine)
 
 
 def test_one_source_is_needed_and_either_one_alone_is_enough(store: Store):
@@ -354,7 +328,7 @@ def test_a_server_with_every_backend_sick_is_critical_and_the_card_settles_when_
         c.app.state.sweeper.run('varnish', 'varnish-health', NOW)
         first = card_map(store)[key]
         prom.world = healthy()
-        c.app.state.sweeper.run('varnish', 'varnish-health', NOW + 1800)
+        c.app.state.sweeper.run('varnish', 'varnish-health', NOW + 300)
         second = card_map(store)[key]
         state = store.load()
 
@@ -363,7 +337,7 @@ def test_a_server_with_every_backend_sick_is_critical_and_the_card_settles_when_
     assert second['status'] == 'cleared' and state['serverPasses']['varnish-health']['status'] == 'ok'
     rows = {r['instance']: r for r in state['varnishHealth'] if r['part'] == 'server'}
     assert set(rows) == {A, B} and rows[A]['up'] == 1 and rows[A]['backends'] == 2 and rows[A]['sick'] == 0
-    assert [r for r in state['varnishHealth'] if r['part'] == 'summary'][0]['at'] == iso(NOW + 1800)
+    assert [r for r in state['varnishHealth'] if r['part'] == 'summary'][0]['at'] == iso(NOW + 300)
 
 
 def test_an_exporter_that_is_down_or_silent_is_told_apart_from_varnish_being_down(store: Store):

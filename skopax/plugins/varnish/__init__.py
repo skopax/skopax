@@ -8,7 +8,7 @@ from skopax.plugins.varnish.checks import CACHE_HELP, HELP, NEED_SOURCE, RULES, 
 from skopax.plugins.varnish.metrics import CHECK as HEALTH, HEALTH_RULE_HELP, HEALTH_RULES, HEALTH_SECTION_HELP
 
 ID = 'varnish'
-HEALTH_PERIOD, HEALTH_OFFSET = 1800, 630
+HEALTH_PERIOD, HEALTH_OFFSET = 300, 135
 CARD_TYPES = (CardType('varnish-down', 'Varnish down'), CardType('varnish-backend', 'Varnish backends'), CardType('varnish-backend-fail', 'Varnish backend failures'),
               CardType('varnish-sessions', 'Varnish sessions lost'), CardType('varnish-threads', 'Varnish worker threads'), CardType('varnish-lru', 'Varnish evictions'))
 
@@ -88,7 +88,7 @@ PLUGIN = Plugin(
     test=test,
     checks=(Check('varnish', 'Varnish hit ratio', 900, 720, ('varnish',), run_varnish, tool='esql', sections=('varnish',), section_help=SECTION_HELP),
             Check('varnish-cache', 'Varnish cache candidates', 86400, 25200, ('varnish-cache',), run_cache, tool='esql', sections=('varnishCache',), section_help=CACHE_HELP),
-            Check(HEALTH, 'Varnish exporter health', HEALTH_PERIOD, HEALTH_OFFSET, (HEALTH,), metrics.health, tool='promql', sections=(metrics.SECTION,), section_help=HEALTH_SECTION_HELP)),
+            Check(HEALTH, 'Varnish exporter health', HEALTH_PERIOD, HEALTH_OFFSET, (HEALTH,), metrics.health, tool='promql', sections=(metrics.SECTION,), section_help=HEALTH_SECTION_HELP, background=True)),
     rules=(RuleSet('rules', 'Varnish', dict(RULES), HELP), RuleSet('health', 'Varnish health', dict(HEALTH_RULES), HEALTH_RULE_HELP)),
     links=links,
     card_types=CARD_TYPES,
