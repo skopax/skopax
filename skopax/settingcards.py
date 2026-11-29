@@ -24,7 +24,7 @@ CARDS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
         ('Models', ('investigate.model', 'investigate.effort', 'investigate.model-critical', 'investigate.model-high', 'investigate.slack-model', 'investigate.slack-effort', 'chat.model', 'chat.effort', 'investigate.gate-model', 'investigate.gate-effort',
                     'investigate.guard-model', 'investigate.guard-second-model', 'guard.check-questions', 'guard.check-answers', 'guard.mode', 'guard.on-hold', 'guard.keep-samples-days')),
         ('Advisor models', tuple(key for found in advisor.keys().values() for key in found)),
-        ('Spend and limits', ('investigate.daily-usd', 'investigate.cost-alert-percent', 'investigate.weekly-digest', 'page.ask-cap', 'chat.max-chars', 'chat.daily-cap', 'mcp.dive-cap', 'investigate.max-cards', 'investigate.rooms',
+        ('Spend and limits', ('investigate.daily-usd', 'investigate.cost-alert-percent', 'investigate.weekly-digest', 'investigate.weekly-digest-slack', 'page.ask-cap', 'chat.max-chars', 'chat.daily-cap', 'mcp.dive-cap', 'investigate.max-cards', 'investigate.rooms',
                               'investigate.max-tool-calls', 'investigate.assess-max-tool-calls', 'investigate.slack-max-tool-calls', 'chat.max-tool-calls', 'screenshot.max-per-day')),
         ('Web', ('core.own-sites', 'investigate.web-domains', 'investigate.web-searches', 'investigate.web-fetches')),
         ('Behaviour', ('investigate.mode', 'investigate.language', 'investigate.refire-hours', 'investigate.strict-tools', 'core.org-about', 'mcp.wait-seconds')),
