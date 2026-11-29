@@ -1192,7 +1192,7 @@ def test_a_held_model_call_reviews_nothing_keeps_the_lines_unreviewed_and_says_w
     # when
     first = run(ctx)
     ctx.now = NOW + 3600
-    second = run(ctx)
+    run(ctx)
 
     # then
     row = page_rows(first)[0]

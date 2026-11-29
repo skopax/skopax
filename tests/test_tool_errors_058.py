@@ -13,7 +13,7 @@ from tests.conftest import anomaly, state
 from tests.fake_http import FakeHttp
 from tests.github_kit import CART_API, content_json, github_http
 from tests.test_elasticsearch_plugin import ES_URL, QUERY
-from tests.test_esql_narrow import ROWS, THREE, ctx, sent
+from tests.test_esql_narrow import ROWS, ctx, sent
 from skopax.plugintools import PluginTools
 from tests.test_github_plugin import client as github_client, github_runtime, kit_store, refused as github_refused
 from tests.test_incident_group import PARENT, SOAP, TRACKHUB, seeded

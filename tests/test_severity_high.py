@@ -1,4 +1,3 @@
-import dataclasses
 
 import pytest
 from fastapi.testclient import TestClient

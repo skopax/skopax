@@ -107,7 +107,7 @@ def file_source(path: str, env: Mapping[str, str]) -> SourceData | None:
             instances.append({**{k: _fill(path, f'{where}.instances[{index}].{k}', v, env) for k, v in item.items()}, 'plugin': plugin_id})
     try:
         return SourceData.of({'label': LABEL_FILE, 'values': filled, 'instances': instances}, LABEL_FILE)
-    except ValueError as e:
+    except ValueError:
         raise ConfigurationError(msg('settings.file.value', path=path, where='file', expected='a mapping of single values')) from None
 
 

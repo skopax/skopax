@@ -1,6 +1,6 @@
 import pytest
 
-from skopax import clearnotes, history
+from skopax import history
 from skopax.clearnotes import ClearNotes
 from skopax.contract import Check, Cleared, Field, PassResult, Sweep, anomaly
 from skopax.engine import iso

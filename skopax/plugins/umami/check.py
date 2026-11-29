@@ -1,6 +1,5 @@
 from skopax import clock
 from skopax.contract import anomaly
-from skopax.kit.releases import attach_publish
 from skopax.kit.umami import PERMISSION, WEBSITE, WHO, Umami, numbers, pairs, span, standing
 from skopax.monitor import below_both, pct
 

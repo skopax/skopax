@@ -1,6 +1,5 @@
 import base64
 import copy
-import dataclasses
 import hashlib
 import json
 import logging
@@ -22,7 +21,7 @@ from skopax.store import Store
 from skopax.tunables import SESSIONS_AFTER_KEY
 from skopax.users import Users
 from tests.conftest import ADMIN_EMAIL, AUTH
-from tests.sso_kit import OSCAR, REDIRECT, SECRET, FakeIdp, Listener, app_client, idp_settings, log_in, scripted_server, server_url, stop_server
+from tests.sso_kit import REDIRECT, SECRET, FakeIdp, Listener, app_client, idp_settings, log_in, scripted_server, server_url, stop_server
 from tests.test_auth import Clock
 from tests.test_sso_config import authorize_at, endpoint_of, me, second_idp, two_idps
 

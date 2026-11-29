@@ -284,7 +284,7 @@ def test_page_small_talk_over_its_cap_gets_the_limit_422(store: Store, cap):
     # given
     client, fake = app_with(store, [verdict(on_topic=False, small_talk=True, reason='chats'), said()])
     store.set_small_talk_rules(RULES | {'hourlyCap': cap})
-    for i in range(cap):
+    for _ in range(cap):
         store.add_action({'type': 'ask', 'source': 'page', 'key': 'ask', 'target': 'ask', 'text': 'hey', 'smallTalk': True}, 'done', 'fine')
 
     # when

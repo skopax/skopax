@@ -421,8 +421,8 @@ def test_a_new_post_whose_channel_name_no_longer_resolves_goes_to_the_channel_of
 
     # when
     first = s.post({'text': 'x'})
-    second = s.post({'text': 'y'})
-    reply = s.post({'channel': 'C0OTHER', 'thread_ts': '1.1', 'text': 'z'})
+    s.post({'text': 'y'})
+    s.post({'channel': 'C0OTHER', 'thread_ts': '1.1', 'text': 'z'})
 
     # then
     assert first == {'channel': 'C0LAST', 'ts': '9.9'}

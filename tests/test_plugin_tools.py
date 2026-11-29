@@ -20,7 +20,6 @@ from skopax.investigator import Investigator, prompt
 from skopax.investigator.tools import CORE_TOOLS, Effects, ToolError, Toolbox
 from skopax.settingsources import boot
 from skopax.plugintools import PluginTools
-from skopax.messages import msg
 from skopax.registry import ATTR, BUILTIN, Registry
 from skopax.runtime import Runtime, shown_knowledge
 from skopax.sealer import Sealer, master_key

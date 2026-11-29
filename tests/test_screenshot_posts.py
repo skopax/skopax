@@ -20,7 +20,7 @@ from skopax.cardposts import CardPosts
 from skopax.investigator import Investigator, clip
 from skopax.investigator.tools import POD_BY, Effects
 from skopax.plugintools import PluginTools
-from skopax.slack import AUTO_BY, SlackDown
+from skopax.slack import AUTO_BY
 from skopax.store import Store, iso, utc_now
 
 DRAFT = 'checkout-service ERROR lines 40, 2 a day ago.\nThe page looks empty, the screenshot is below.'

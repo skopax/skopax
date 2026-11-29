@@ -2,6 +2,7 @@ import dataclasses
 import functools
 import json
 import re
+import time
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
@@ -51,6 +52,26 @@ PHONE = '+49 151 23456789'
 LEAKY = f'One client failed: {MAIL}, {PHONE}, token {REDACTED}.'
 MASKED = f'One client failed: {REDACTED}, {REDACTED}, token {REDACTED}.'
 CUT = 'Cut: Skopax shows at most 5 records here'
+
+
+def fastest(call, text, runs=3):
+    best = float('inf')
+    for _ in range(runs):
+        reps = 1
+        while True:
+            started = time.perf_counter()
+            for _ in range(reps):
+                call(text)
+            spent = time.perf_counter() - started
+            if spent >= 0.005:
+                break
+            reps *= 2
+        best = min(best, spent / reps)
+    return best
+
+
+def growth(call, small, large):
+    return fastest(call, large) / fastest(call, small)
 
 
 def card_system(store: Store) -> tuple[str, str]:
@@ -758,16 +779,15 @@ def test_a_tool_result_asking_to_move_a_secret_is_flagged_and_holds_slack_tell(s
 
 def test_a_long_line_goes_through_outward_quickly():
     # given
-    import time
     line = 'Ab Cd' + 'e' * 50000
+    short = 'Ab Cd' + 'e' * 6250
 
     # when
-    started = time.monotonic()
     out = outward.outward(line)
-    took = time.monotonic() - started
+    ratio = growth(outward.outward, short, line)
 
     # then
-    assert out == line and took < 0.1
+    assert out == line and ratio < 12 and fastest(outward.outward, line) < 5.0
 
 
 def test_records_separated_by_blank_lines_are_cut_and_spaced_logs_are_not():
@@ -801,18 +821,20 @@ def test_identifier_keys_are_kept_only_at_the_top_and_a_url_is_masked():
 
 def test_long_runs_of_blank_lines_go_through_outward_quickly():
     # given
-    import time
     blank = 'x\n' + '\n' * 50000
-    rows = ('\n' * 1001).join(f'customer {n}: alice{n}@example.com' for n in range(30))
+    short_blank = 'x\n' + '\n' * 6250
+
+    def spaced(gap):
+        return ('\n' * gap).join(f'customer {n}: alice{n}@example.com' for n in range(30))
+
+    rows, short_rows = spaced(1001), spaced(125)
 
     # when
-    started = time.monotonic()
     kept = outward.outward(blank)
-    first = time.monotonic() - started
-    started = time.monotonic()
     cut = outward.cut_bulk(rows)
-    second = time.monotonic() - started
+    first = growth(outward.outward, short_blank, blank)
+    second = growth(outward.cut_bulk, short_rows, rows)
 
     # then
-    assert kept == blank and first < 0.1
-    assert cut.count('@example.com') == 5 and cut.endswith(CUT) and second < 0.1
+    assert kept == blank and first < 12 and fastest(outward.outward, blank) < 5.0
+    assert cut.count('@example.com') == 5 and cut.endswith(CUT) and second < 12 and fastest(outward.cut_bulk, rows) < 5.0

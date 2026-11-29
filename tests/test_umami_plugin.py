@@ -1247,8 +1247,8 @@ def test_the_publish_helper_lives_in_the_kit_and_both_analytics_plugins_use_it()
     from skopax.plugins.ga4 import engine as ga4_engine
 
     # then
-    assert check.attach_publish is releases.attach_publish and ga4_engine.attach_publish is releases.attach_publish
-    assert not hasattr(check, 'publish_near') and not hasattr(ga4_engine, 'publish_near')
+    assert umami.attach_publish is releases.attach_publish and ga4_engine.attach_publish is releases.attach_publish
+    assert not hasattr(check, 'publish_near') and not hasattr(check, 'attach_publish') and not hasattr(ga4_engine, 'publish_near')
 
 
 def test_the_umami_check_reads_gtm_publishes_through_the_gtm_plugin_releases(store: Store, tmp_path):
@@ -1268,3 +1268,18 @@ def test_the_umami_check_reads_gtm_publishes_through_the_gtm_plugin_releases(sto
 
     # then
     assert card['gtmPublish']['version'] == '134' and 'GTM GTM-ABCD12 v134 "Ads fix" went live around' in card['what']
+
+
+def test_the_login_cache_key_holds_no_plain_hash_of_the_password():
+    # given
+    from hashlib import sha256
+    server = Rotating(collapsed())
+
+    # when
+    umami.run(Ctx(server))
+    umami.run(Ctx(server, dict(VALUES, password='another-password-55')))
+
+    # then
+    plain = {sha256(p.encode()).hexdigest() for p in (PASSWORD, 'another-password-55')}
+    assert server.issued == 2 and len(kit.LOGINS) == 2
+    assert not any(part in plain for key in kit.LOGINS for part in key)

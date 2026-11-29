@@ -77,6 +77,7 @@ BUILTIN: tuple[str, ...] = (
     'skopax.plugins.mail_server',
     'skopax.plugins.email_route',
     'skopax.plugins.pagerduty',
+    'skopax.plugins.atlas',
 )
 CORE_PREFIXES = (
     'core',

@@ -5,7 +5,6 @@ import httpx2
 from fastapi.testclient import TestClient
 
 from tests.conftest import AUTH, anomaly, settings
-from tests.fake_anthropic import reply, text
 from tests.fake_http import FakeHttp
 from tests.plugin_kit import add_instance
 from tests.test_investigator import KEY, NOW, investigator, note_and_recap, seed

@@ -28,6 +28,22 @@ JIRA = 'https://jira.example.com/browse/'
 DAY = 86400
 
 
+def fastest(call, text, runs=3):
+    best = float('inf')
+    for _ in range(runs):
+        reps = 1
+        while True:
+            started = time.perf_counter()
+            for _ in range(reps):
+                call(text)
+            spent = time.perf_counter() - started
+            if spent >= 0.005:
+                break
+            reps *= 2
+        best = min(best, spent / reps)
+    return best
+
+
 class Transport:
     def __init__(self, fail: Exception | None = None):
         self.fail = fail
@@ -385,3 +401,16 @@ def test_a_mute_note_shows_the_hours_short_in_english_and_in_a_pack_language(hou
     # then
     assert plain == english
     assert translated == pack.messages['notes.state.muted'].format(hours=shown, who='alice') and f' {shown} ' in translated and '.0 ' not in translated
+
+
+def test_plain_keeps_the_label_of_a_slack_link_and_stays_linear_on_unclosed_brackets():
+    # given
+    small, large = '<' * 16000, '<' * 64000
+    pipes = '<a|' * 10000
+
+    # when
+    ratio = fastest(statenotes.plain, large) / fastest(statenotes.plain, small)
+
+    # then
+    assert statenotes.plain('see <https://example.com/x|OPS-123> now &amp; &lt;b&gt;') == 'see OPS-123 now & <b>'
+    assert ratio < 8 and statenotes.plain(pipes) == pipes

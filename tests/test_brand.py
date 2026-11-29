@@ -47,7 +47,7 @@ def test_package_and_version():
     old = importlib.util.find_spec('watch' + 'er')
 
     # then
-    assert version == '0.7.8'
+    assert version == '0.7.9'
     assert old is None
 
 
@@ -79,8 +79,8 @@ def test_attribution():
     named, default = dataclasses.replace(settings(), display_name='Acme Ops'), dataclasses.replace(settings(), display_name='Skopax')
 
     # then
-    assert brand.attribution(named) == ('Acme Ops \u00b7 powered by Skopax 0.7.8', 'https://skopax.io')
-    assert brand.attribution(default) == ('Skopax 0.7.8 \u00b7 skopax.io', 'https://skopax.io')
+    assert brand.attribution(named) == ('Acme Ops \u00b7 powered by Skopax 0.7.9', 'https://skopax.io')
+    assert brand.attribution(default) == ('Skopax 0.7.9 \u00b7 skopax.io', 'https://skopax.io')
 
 
 def test_the_shown_version_is_the_release_tag_form_of_the_package_version():
@@ -91,10 +91,10 @@ def test_the_shown_version_is_the_release_tag_form_of_the_package_version():
     shown = {v: brand.display_version(v) for v in versions}
 
     # then
-    assert brand.display_version() == '0.7.8' == brand.display_version(skopax.__version__)
+    assert brand.display_version() == '0.7.9' == brand.display_version(skopax.__version__)
     assert shown == {v: release_version.release_tag(v).removeprefix('v') if release_version.release_tag(v) else v for v in versions}
     assert shown['0.1.0rc1'] == '0.1.0-rc.1' and shown['0.1.0'] == '0.1.0' and shown['0.1.0.post1'] == '0.1.0.post1'
-    assert brand.page_info()['version'] == '0.7.8' and skopax.__version__ == '0.7.8'
+    assert brand.page_info()['version'] == '0.7.9' and skopax.__version__ == '0.7.9'
 
 
 def test_display_name_is_escaped_everywhere(store):
@@ -201,7 +201,7 @@ def test_the_mcp_403_header_is_neutral_ascii_whatever_the_display_name(store):
     challenge = McpAuth(mcp_settings(), None, None, 'https://h').challenge('insufficient_scope', 'say "hi" \\ \u0141')
 
     # then
-    for name, (status, header) in heads.items():
+    for _, (status, header) in heads.items():
         assert status == 403
         header.encode('ascii')
         assert re.fullmatch(r'Bearer error="insufficient_scope", error_description="[^"\\]*", resource_metadata="[^"]+", scope="[^"]+"', header), header
@@ -589,7 +589,7 @@ def test_a_failing_hide_check_keeps_the_line_and_warns_once(caplog):
     warned = [r.getMessage() for r in caplog.records if r.name == 'skopax.brand']
 
     # then
-    assert seen == (True, True, {'text': 'Skopax 0.7.8 \u00b7 skopax.io', 'href': SITE}, {'text': 'Skopax 0.7.8 \u00b7 skopax.io', 'href': SITE})
+    assert seen == (True, True, {'text': 'Skopax 0.7.9 \u00b7 skopax.io', 'href': SITE}, {'text': 'Skopax 0.7.9 \u00b7 skopax.io', 'href': SITE})
     assert len(warned) == 1 and 'RuntimeError' in warned[0] and 'secret' not in warned[0]
 
 

@@ -1,26 +1,23 @@
 import dataclasses
-import json
 import logging
 import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
 
-import mongomock
 import pytest
 from fastapi.testclient import TestClient
 
 from skopax import redact, tags, tunables
-from skopax.actions import apply as apply_action
 from skopax.app import create_app, plugin_script_tags
 from skopax.auth import AuthError
 from skopax.bounded import HOOK_TIMEOUT_S
 from skopax.chatui.text import configure, linkify
-from skopax.contract import Hooks, Locale, Panel, PassResult, Redaction, SourceData, TagRule
+from skopax.contract import Locale, Panel, PassResult, Redaction, SourceData, TagRule
 from skopax.engine import anomaly
 from skopax.enrich import Enricher
 from skopax.instances import REFRESH_S, Instances, PluginState
-from skopax.investigator.tools import Effects, Sources, Toolbox
+from skopax.investigator.tools import Effects, Toolbox
 from skopax.jiralinks import listed
 from skopax.messages import msg
 from skopax.migrations import MigrationFailed
@@ -41,7 +38,7 @@ from tests.plugins.base import minimal
 from tests.sso_kit import REDIRECT, sign_on
 from tests.test_engine import NOW
 from tests.test_investigator_tools import KEY, FakeProm, box, seeded, sources
-from tests.test_plugin_hooks import DEMO, GOOD, boot, hooked, served
+from tests.test_plugin_hooks import DEMO, GOOD, hooked, served
 from tests.test_tickets import FakeJira
 
 HERE = Path(__file__).parent / 'plugins'

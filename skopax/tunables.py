@@ -20,6 +20,7 @@ from skopax.config import EMBED_SOURCES, GUARD_MODES, GUARD_ON_HOLD, MODEL_KEYS,
 from skopax.contract import Plugin
 from skopax.errkind import Authored, kind as error_kind
 from skopax.features import BY_KEY as FEATURE_OF
+from skopax.kit.urls import split_url
 from skopax.ai import PROVIDERS, explicit, extra_models, label_of, provider_of_ref
 from skopax.investigator.pricing import ALL_MODELS, OPENAI, PRICES, default_model, known as known_model, provider_of, resolve as resolve_model
 from skopax.investigator import web as web_sites
@@ -694,13 +695,10 @@ def check_items(t: Tunable, entries: list[str] | tuple[str, ...]) -> None:
 def link_problem(url: str) -> str | None:
     if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url):
         return 'url'
-    try:
-        parts = urlsplit(url)
-        host = parts.hostname
-        parts.port
-    except ValueError:
+    parts = split_url(url)
+    if parts is None:
         return 'url'
-    if parts.scheme.lower() not in ('http', 'https') or not host:
+    if parts.scheme.lower() not in ('http', 'https') or not parts.hostname:
         return 'url'
     if '@' in parts.netloc:
         return 'userinfo'

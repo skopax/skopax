@@ -14,6 +14,7 @@ from cryptography import x509
 
 from skopax import clock, remote
 from skopax.engine import PassResult, anomaly, iso, parse_iso
+from skopax.kit.urls import split_url
 from skopax.errkind import kind
 from skopax.messages import msg
 
@@ -62,6 +63,7 @@ def http_status(url: str, context: ssl.SSLContext | None, timeout: float, opener
 
 def cert_expiry(host: str, port: int, timeout: float, connect: Callable = socket.create_connection) -> str | None:
     context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
     with connect((host, port), timeout=timeout) as sock:
@@ -263,13 +265,10 @@ def cert_pass(report: dict, now: float, rules: dict, skip: tuple[str, ...] = ())
 def url_rule(url: str) -> str | None:
     if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url):
         return 'url'
-    try:
-        parts = urlsplit(url)
-        host = parts.hostname
-        parts.port
-    except ValueError:
+    parts = split_url(url)
+    if parts is None:
         return 'url'
-    if parts.scheme.lower() not in ('http', 'https') or not host:
+    if parts.scheme.lower() not in ('http', 'https') or not parts.hostname:
         return 'url'
     if '@' in parts.netloc:
         return 'userinfo'

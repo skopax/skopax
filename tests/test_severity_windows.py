@@ -12,7 +12,6 @@ from skopax.kube import Kube
 from skopax.registry import Registry
 from skopax.settingsources import Follower, SourceSet
 from skopax.engine import apply, auto_resolve
-from skopax.statenotes import auto_text
 from skopax.store import Store
 from skopax.tunables import Live, TunableStore, apply as apply_overrides
 

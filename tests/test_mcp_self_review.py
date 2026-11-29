@@ -2,7 +2,7 @@ import pytest
 
 from skopax import mcpserver
 from skopax.store import Store
-from tests.test_mcp import NINA, call, mcp_client, token, rpc
+from tests.test_mcp import call, mcp_client, token, rpc
 
 VIEWER = ('SKOPAX_MCP',)
 
@@ -146,7 +146,7 @@ def test_the_finding_kind_and_state_are_masked_and_clipped_like_the_text(store: 
 @pytest.mark.parametrize('limit', ['abc', [], {}, 0, -3, 99, True, float('nan')])
 def test_the_handler_itself_refuses_a_bad_limit_with_a_plain_tool_error(store: Store, limit):
     # given
-    from skopax.mcpserver import Tools, ToolError, McpUser
+    from skopax.mcpserver import Tools, ToolError
     reviews(store, {'at': '2026-11-26T05:00:00Z', 'by': 'server', 'text': 'Latest.', 'dm': []})
     tools = Tools.__new__(Tools)
     tools.store = store

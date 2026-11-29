@@ -9,7 +9,6 @@ from chainlit.user_session import user_sessions
 
 from tests.conftest import anomaly, ready_app, settings, state
 from skopax import chatui
-from skopax.app import create_app
 from skopax.auth import SESSION_COOKIE
 from skopax.chatui import handlers
 from skopax.chatui.text import TEXTS

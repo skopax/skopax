@@ -26,7 +26,7 @@ from skopax.runtime import Runtime
 from skopax.sealer import Sealer, master_key
 from skopax.store import Store
 from skopax.sweeps import Reads
-from tests.conftest import AUTH, settings
+from tests.conftest import settings
 from tests.fake_google import ACCESS, KEY, Google
 from tests.plugin_kit import add_instance
 from tests.test_investigator_tools import NOW, box

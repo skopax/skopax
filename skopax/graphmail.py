@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from skopax import mail, remote
+from skopax.kit.urls import split_url
 from skopax.messages import msg
 
 log = logging.getLogger('skopax.mail')
@@ -64,10 +65,8 @@ def client_problem(value: str) -> str | None:
 
 
 def https_problem(value: str) -> str | None:
-    try:
-        parts = urllib.parse.urlsplit(str(value or '').strip())
-        parts.port
-    except ValueError:
+    parts = split_url(str(value or '').strip())
+    if parts is None:
         return msg('mailserver.graph_https')
     clean = parts.scheme == 'https' and bool(parts.hostname) and '@' not in parts.netloc and not parts.query and not parts.fragment
     return None if clean else msg('mailserver.graph_https')

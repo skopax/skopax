@@ -16,7 +16,7 @@ from skopax.contract import AgentRead
 from skopax.messages import msg
 from skopax.settingsources import FILE_ENV, Boot, boot as main_boot, light_boot
 from skopax.version import RELEASE
-from tests.agent_kit import AUTH, NOW, RELAY_HOSTS, ROUTES, TOKEN, FakeKube, Feed, Transport, agent_boot, agent_client, feed_plugin, relay_headers, run_asgi, run_main
+from tests.agent_kit import AUTH, NOW, ROUTES, TOKEN, FakeKube, Feed, Transport, agent_boot, agent_client, feed_plugin, relay_headers, run_asgi, run_main
 from tests.plugin_kit import registry_with
 from tests.plugins import demo_plugin
 

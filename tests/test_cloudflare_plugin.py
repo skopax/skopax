@@ -1481,7 +1481,7 @@ def test_a_failed_status_page_never_blinds_the_zone_checks(store: Store):
         sweep(c, 'cf')
         before = cards_of(store)
         http.routes[('GET', STATUS)] = HttpError(503, STATUS)
-        result = sweep(c, 'cf', now=NOW + 900)
+        sweep(c, 'cf', now=NOW + 900)
         state = store.load()
     cards = cards_of(store)
 

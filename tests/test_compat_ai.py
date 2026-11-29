@@ -847,7 +847,7 @@ def test_the_factory_keeps_one_client_per_connection_and_timeout_across_alternat
 
 def test_a_keyless_connection_serves_a_use_and_one_with_an_unreadable_key_is_held(store: Store, public_dns):
     # given
-    from tests.test_investigator import KEY as CARD, NOW, seed
+    from tests.test_investigator import KEY as CARD, seed
     from tests.conftest import anomaly
     seed(store, anomaly(CARD, firstSeen='2026-10-22T05:00:00Z'))
     c = TestClient(app(store, Maker(), investigate_mode='live', investigate_model='ollama/llama3'))

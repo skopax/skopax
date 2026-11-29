@@ -1,4 +1,3 @@
-import dataclasses
 import json
 import logging
 import os
@@ -12,7 +11,6 @@ from skopax.investigator import prompt
 from skopax.chatui.text import chainlit_of, lang_of, reset, set_texts
 from skopax.contract import Locale
 from skopax.registry import Registry
-from tests.conftest import store
 from tests.plugins.base import minimal
 from tests.test_plugin_hooks import served
 

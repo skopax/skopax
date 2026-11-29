@@ -31,7 +31,7 @@ from skopax.mcptools.client import Capped, McpFailure, client_for
 from skopax.mcptools.oauth import FlowError, McpOAuth
 from skopax.plugins import mcp_tools
 from tests.conftest import settings
-from tests.mcp_fake import AUTH_ORIGIN, SERVER_SECRET, FakeAuth, FakeResolver, FakeTokens
+from tests.mcp_fake import AUTH_ORIGIN, FakeAuth, FakeResolver, FakeTokens
 
 ALICE = 'alice@example.com'
 BOB = 'bob@example.com'

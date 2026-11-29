@@ -8,7 +8,7 @@ from skopax.kit import connection
 from skopax.kit.browser import CONNECT_S, MAX_HEIGHT, VIEWPORTS, Browser, BrowserDown, endpoint
 from skopax.kit.web import CHALLENGE, FIND_LIMIT, KEPT_HEADERS, MAX_HOPS, TIMEOUT, PageCheck, Site, agent_of, challenged, clean, host_list, host_of, refusal, site_pacer, suffix_entries, under
 from skopax.plugins.website import browsers, pagescan
-from skopax.plugins.website.browsers import BROWSERS, BROWSERS_MAX, has_browser, shared
+from skopax.plugins.website.browsers import has_browser, shared
 
 ID = 'website'
 NAME = 'Website'

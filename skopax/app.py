@@ -53,7 +53,6 @@ from skopax.mcptools import routes as mcptools_routes
 from skopax.mcptools.bridge import ToolBridge, asker_role
 from skopax.mcptools.catalog import Catalog as McpCatalog
 from skopax.mcptools.oauth import McpOAuth
-from skopax import actors
 from skopax.actors import BOOTSTRAP_TOKEN as BOOTSTRAP, SYSTEM, is_token
 from skopax.apitokens import Actor, ApiTokens, TokenNameError, UnknownToken
 from skopax.messages import msg
@@ -114,7 +113,7 @@ from skopax.versioncheck import OFFSET_S as VERSION_OFFSET, PERIOD_S as VERSION_
 from skopax.reminders import Reminders
 from skopax import costalert, followup, partmail, tagreport, warndigest, weekdigest
 from skopax.followup import FollowUps
-from skopax.routes import TRIES, Echo, Refused as RouteRefused, Routes, finished as investigation_finished
+from skopax.routes import Echo, Refused as RouteRefused, Routes, finished as investigation_finished
 from skopax.models import NoticeMailIn, RouteSendIn, SsoIn, SsoTestIn, TestMailIn
 from skopax.mailtrial import MailTrials, PER_HOUR as TRIALS_PER_HOUR
 from skopax.statenotes import StateNotes, who_of
@@ -139,7 +138,7 @@ from skopax.sweeps import Reads, Sweeper, owned, pass_name, watched
 from skopax.sealer import Sealer, master_key, stored_key
 from skopax import ai as ai_module, aiuses
 from skopax.ai import Clients, bedrock_ai, compat_ai, vertex_ai, route as ai_route
-from skopax.aikey import AiConnections, AiKey, AiKeys, InvalidKey, TestBusy, UnknownConnection
+from skopax.aikey import AiConnections, AiKey, InvalidKey, TestBusy, UnknownConnection
 from skopax.vertexkey import VertexConnections
 from skopax.bedrockkey import BedrockConnections
 from skopax.remote import Transport
@@ -1087,7 +1086,6 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
 
     aikey = AiKey(db, get_sealer, lambda: live.base.anthropic_api_key, lambda: stored_key(db), live.tunables, factory=ai_factory)
     openai_key = AiKey(db, get_sealer, lambda: live.base.openai_api_key, lambda: stored_key(db), live.tunables, factory=openai_factory, provider=OPENAI)
-    ai_keys = AiKeys(lambda: settings.ai_provider, {ANTHROPIC: aikey, OPENAI: openai_key})
     ai_connections = AiConnections(db, get_sealer, lambda: stored_key(db), live.tunables, lambda: bool(settings.allow_private_ai), make=compat_factory)
     compat_ai.bind(ai_connections, lambda: bool(settings.allow_private_ai), compat_factory)
     compat_ai.register(ai_module)
@@ -4393,7 +4391,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     @app.post('/api/admin/plugins/website/instances/{name}/move-browser')
     def post_admin_move_browser(name: str, by: Annotated[str, Depends(require_admin)]) -> dict:
         website = plugin_usable('website')
-        headless = plugin_usable('browser')
+        plugin_usable('browser')
         before = instances.fresh('website', name)
         if before is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, msg('instances.unknown', name=name))

@@ -127,18 +127,6 @@ class AiKey(AdminSecret):
         return {'ok': error is None, 'summary': summary(error, model, self.provider), 'ms': max(0, int((self.clock() - began) * 1000))}
 
 
-class AiKeys:
-    def __init__(self, provider: Callable[[], str], keys: dict[str, AiKey]):
-        self.provider = provider
-        self.keys = keys
-
-    def active(self) -> AiKey:
-        return self.keys.get(self.provider()) or self.keys['anthropic']
-
-    def current(self) -> str:
-        return self.active().current()
-
-
 class ClientBox:
     def __init__(self, key: Callable[[], str], make: Callable[[str], object], client: object | None = None, scope: Callable[[], str] | None = None):
         self.key = key

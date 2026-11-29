@@ -17,7 +17,7 @@ from skopax.kube import Kube
 from skopax.messages import msg
 from skopax.plugins import teams
 from skopax.registry import Registry
-from skopax.routes import Echo, Route
+from skopax.routes import Echo
 from skopax.slack import Slack
 from skopax.store import Store, iso, utc_now
 from tests.conftest import AUTH, settings, state

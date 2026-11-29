@@ -255,7 +255,6 @@ def test_a_redraw_while_slack_is_not_set_up_is_written_to_the_card_history(store
 
 
 def test_an_empty_chat_effort_saved_after_the_upgrade_shows_one_admin_notice(store):
-    import dataclasses
     from fastapi.testclient import TestClient
     from tests.conftest import AUTH, settings
     from skopax.app import create_app

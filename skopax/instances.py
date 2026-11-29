@@ -9,7 +9,6 @@ import time
 import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from urllib.parse import urlsplit
 
 from pymongo import ASCENDING
 from pymongo.errors import DuplicateKeyError
@@ -19,6 +18,7 @@ from skopax.agentproto import KEYS_MAX, VALUE_LIMIT
 from skopax.bounded import HOOK_TIMEOUT_S, Bound, TimedOut
 from skopax.config import retired_info
 from skopax.contract import ASKED_ACCESS, NODE_FIELD, QUESTION_CORE_OWNERS, AgentRead, Field, InstanceInfo, Plugin, ReadError, SourceData
+from skopax.kit.urls import split_url
 from skopax.errkind import InvalidInstance, SourceOwned, kind
 from skopax.messages import msg
 from skopax.registry import ALONE_ADDRESS, HOSTS_ADDRESS, Registry
@@ -144,11 +144,7 @@ def _check(f, text: str) -> str:
     if text == '':
         return ''
     if f.kind == 'url':
-        try:
-            parts = urlsplit(text)
-            parts.port
-        except ValueError:
-            parts = None
+        parts = split_url(text)
         if parts is None or parts.scheme not in ('http', 'https') or not parts.hostname or '@' in parts.netloc:
             raise InvalidInstance(f.key, msg('instances.invalid.url', field=f.label))
     elif f.kind == 'regex':

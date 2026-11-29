@@ -9,7 +9,7 @@ from skopax.config import EMBED_MODEL
 from skopax.investigator.toolset import Run
 from skopax.kit.text import normalised
 from skopax.plugins.loki.loki import normalised as loki_normalised
-from skopax.semantic import chunks, templates
+from skopax.semantic import templates
 from skopax.semantic import search as sr
 from skopax.semantic.index import VectorIndex
 from skopax.semantic.indexer import Indexer
@@ -17,7 +17,7 @@ from skopax.semantic.search import Searcher, SearchContext
 from skopax.store import Store
 from tests.conftest import settings
 from tests.fake_embedder import DIMS, FakeEmbedder
-from tests.test_loki_plugin import DAY, FakeLoki, burst, open_cards, runtime_of, spike, sweeper_of
+from tests.test_loki_plugin import FakeLoki, open_cards, runtime_of, spike, sweeper_of
 from tests.test_loki_plugin import NOW as LOKI_NOW
 
 WHEN = dt.datetime(2026, 11, 20, 10, 0, tzinfo=dt.timezone.utc)

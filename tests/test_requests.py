@@ -17,7 +17,7 @@ def test_requests_list_every_ask_newest_first_with_where_it_came_from_and_its_an
     # given
     slack = ask(store, 'why is checkout-service slow?', 'slack', '2026-11-09T13:00:00Z',
                 slack={'where': 'channel', 'channel': 'C2', 'channelName': 'dev-backend', 'outside': True, 'permalink': 'https://example.slack.com/archives/C2/p1', 'threadTs': '1', 'user': 'U1'})
-    page = ask(store, 'what was the 5xx yesterday?', 'page', '2026-11-09T12:00:00Z')
+    ask(store, 'what was the 5xx yesterday?', 'page', '2026-11-09T12:00:00Z')
     store.add_action({'type': 'ask', 'source': 'page', 'key': 'ask', 'target': 'x', 'text': 'hello', 'requestedBy': 'a', 'smallTalk': True}, 'done', 'Hello!')
     store.add_action({'type': 'mute', 'key': 'k', 'target': 'k', 'requestedBy': 'a'})
     store.update_action(slack['id'], 'done', 'answered', None)

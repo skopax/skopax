@@ -1275,3 +1275,27 @@ def test_the_app_continues_with_plugin_targets_when_the_core_targets_fail(store:
         found = captured[0]()
     # then
     assert found == []
+
+
+def test_the_certificate_read_never_offers_a_tls_version_below_1_2(monkeypatch):
+    # given
+    made = []
+    real = ssl.create_default_context
+
+    def lax(*args, **kwargs):
+        context = real(*args, **kwargs)
+        context.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
+        made.append(context)
+        return context
+
+    def refuse(address, timeout=None):
+        raise OSError('refused')
+
+    monkeypatch.setattr(probe.ssl, 'create_default_context', lax)
+
+    # when
+    with pytest.raises(OSError):
+        probe.cert_expiry('shop.example.com', 443, 1.0, connect=refuse)
+
+    # then
+    assert [c.minimum_version for c in made] == [ssl.TLSVersion.TLSv1_2]

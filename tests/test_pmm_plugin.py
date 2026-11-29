@@ -227,7 +227,7 @@ def tool_box(store: Store, http, **instances: dict):
 
 def asked(http: FakeHttp) -> list[tuple]:
     out = []
-    for method, url, headers, body in http.calls:
+    for _, url, _, _ in http.calls:
         path, params = urlsplit(url).path, parse_qs(urlsplit(url).query)
         if path.endswith('/api/v1/query'):
             out.append(('instant', params['query'][0], float(params['time'][0])))

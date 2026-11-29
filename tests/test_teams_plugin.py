@@ -5,7 +5,7 @@ from skopax.messages import msg
 from skopax.plugins import teams
 from skopax.plugins.teams import cards
 from skopax.registry import BUILTIN, Registry, describe
-from skopax.remote import HttpError, Reply, Unreachable
+from skopax.remote import HttpError, Unreachable
 from skopax.store import Store
 from tests.conftest import state
 from tests.teams_kit import ALICE, AT, BIZDEV, SEO, Transport, open_card, route, routes_of, runtime_of, tag, texts

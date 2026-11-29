@@ -283,7 +283,7 @@ def read(c: Crux, w: dict) -> dict:
         return {'target': target, 'form': w['form'], 'note': 'CrUX has no data for it: too few Chrome visits in 28 days, or the URL is written differently (try the origin)'}
     s = series(record)
     latest = {}
-    for metric, (short, name, unit, good, poor) in METRICS.items():
+    for metric, (short, _, _, good, poor) in METRICS.items():
         values = [v for v in s.get(short) or [] if v is not None]
         if values:
             latest[short] = {'p75': shown(metric, values[-1]), 'band': BANDS[band(metric, values[-1])], 'good': shown(metric, good), 'poor': f'above {shown(metric, poor)}'}

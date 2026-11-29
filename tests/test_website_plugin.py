@@ -16,6 +16,7 @@ from skopax.investigator.tools import IMAGE_MAX_BYTES, SHOT_FACTS
 from skopax.kit import browser as browser_kit, web
 from skopax.messages import msg
 from skopax.plugins import website
+from skopax.plugins.website import browsers
 from skopax.plugintools import PluginTools
 from skopax.registry import BUILTIN, Registry, describe
 from skopax.remote import HttpError, Unreachable
@@ -31,7 +32,7 @@ from tests.plugins import demo_plugin
 from tests.plugins.base import minimal
 from tests.test_investigator import KEY, NOW, seed
 from tests.test_investigator_tools import sources
-from tests.website_kit import CHAIRS, FIELDS, HOME, SITE, effects, page, quiet, site_box, through
+from tests.website_kit import CHAIRS, HOME, SITE, effects, page, quiet, site_box, through
 
 HERE = Path(demo_plugin.__file__).parent
 DOWN_URL = 'http://127.0.0.1:9'
@@ -364,16 +365,16 @@ def test_the_connection_test_sends_the_scan_headers_to_the_site_and_fails_on_a_b
 
 def test_the_browser_list_keeps_a_bounded_number_of_browsers(monkeypatch):
     # given
-    website.BROWSERS.clear()
+    browsers.BROWSERS.clear()
 
     # when
-    for n in range(website.BROWSERS_MAX + 5):
+    for n in range(browsers.BROWSERS_MAX + 5):
         website.client(InstanceInfo('main', True, None, {'browser-url': f'http://browser-{n}:9222'}), None)
-    kept = list(website.BROWSERS)
+    kept = list(browsers.BROWSERS)
 
     # then
-    assert len(kept) == website.BROWSERS_MAX and kept[-1] == (f'http://browser-{website.BROWSERS_MAX + 4}:9222', None)
-    assert website.client(InstanceInfo('main', True, None, {'browser-url': 'http://browser-20:9222'}), None) is website.BROWSERS[('http://browser-20:9222', None)]
+    assert len(kept) == browsers.BROWSERS_MAX and kept[-1] == (f'http://browser-{browsers.BROWSERS_MAX + 4}:9222', None)
+    assert website.client(InstanceInfo('main', True, None, {'browser-url': 'http://browser-20:9222'}), None) is browsers.BROWSERS[('http://browser-20:9222', None)]
 
 
 def test_subdomains_may_be_internal_is_an_off_by_default_switch_and_the_hosts_rule_is_declared():

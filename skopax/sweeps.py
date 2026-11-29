@@ -626,10 +626,8 @@ class Sweeper:
                     del state[table][key]
 
     def _live(self, state: dict, plugin_id: str, info: InstanceInfo | None, started: float, check_id: str) -> bool:
-        for plugin, found in self.runtime.serving():
-            if plugin.id == plugin_id:
-                break
-        else:
+        found = next((served for plugin, served in self.runtime.serving() if plugin.id == plugin_id), None)
+        if found is None:
             return False
         name = None if info is None else info.name
         if name is not None and not any(i.name == name and check_id not in i.off_checks for i in found):

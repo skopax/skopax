@@ -499,7 +499,7 @@ def absorb_problem(pattern: str, keys: list[str], given: list[str] | None = None
     if not any(glob_match(pattern, k) for k in keys):
         seen = ''
         if given is not None:
-            seen = f"patterns given: {' ; '.join(redact_text(x, ABSORB_KEY_CUT) for x in given[:ABSORB_MAX])} . slots left: {slots} ({ABSORB_MAX - (slots or 0)} of {ABSORB_MAX} patterns used). "
+            seen = f"patterns given: {' ; '.join(redact_text(x, ABSORB_LIMIT) for x in given[:ABSORB_MAX])} . slots left: {slots} ({ABSORB_MAX - (slots or 0)} of {ABSORB_MAX} patterns used). "
         others = [k for k in dict.fromkeys(outside() if outside else []) if k not in keys and glob_match(pattern, k)]
         near = f' . open cards of the same service outside this group it matches: {group_keys(others[:ABSORB_OUTSIDE_SHOWN])}' if others else ''
         return (f'absorb pattern matches no card of this group: a pattern only carries this incident on, so it must match the parent or one of its children ({pattern}). '
@@ -1849,11 +1849,12 @@ class Toolbox:
         return f'its open parent #{number}' if number else 'its open parent'
 
     def _absorb_state(self, parent: str, host: dict) -> str:
-        held = [redact_text(x, ABSORB_LIMIT) for x in (host.get('absorb') or [])[:ABSORB_MAX]]
-        used = len(host.get('absorb') or [])
+        stored = host.get('absorb') or []
+        held = [redact_text(x, ABSORB_LIMIT) for x in stored[:ABSORB_MAX]]
+        more = len(stored) - len(held)
         ref = f"#{host['num']}" if host.get('num') else shown_key(redact_text(parent, ABSORB_KEY_CUT))
-        listed = f"holds {used} absorb pattern{'' if used == 1 else 's'}: {' ; '.join(held)}" if held else 'holds no absorb pattern yet'
-        return f' . parent {ref} {listed} . slots left: {max(ABSORB_MAX - used, 0)} of {ABSORB_MAX}'
+        listed = f"holds {len(held)} absorb pattern{'' if len(held) == 1 else 's'}: {' ; '.join(held)}{f' ; and {more} more' if more > 0 else ''}" if held else 'holds no absorb pattern yet'
+        return f' . parent {ref} {listed} . slots left: {max(ABSORB_MAX - len(stored), 0)} of {ABSORB_MAX}'
 
     def _run_parents(self) -> str:
         open_keys = [k for k in sorted(self.keys) if self._card(k).get('status') == 'open']
@@ -2347,7 +2348,9 @@ class Toolbox:
         held = host.get('absorb') or []
         if len(set(held) | set(absorb)) > ABSORB_MAX:
             fresh = [x for x in absorb if x not in held]
-            refusal = ToolError(f'{parent} holds {len(held)} absorb pattern{"" if len(held) == 1 else "s"} already ({" ; ".join(redact_text(x, ABSORB_KEY_CUT) for x in held)}); '
+            shown = held[:ABSORB_MAX]
+            rest = f' ; and {len(held) - len(shown)} more' if len(held) > len(shown) else ''
+            refusal = ToolError(f'{parent} holds {len(shown)} absorb pattern{"" if len(shown) == 1 else "s"} already ({" ; ".join(redact_text(x, ABSORB_LIMIT) for x in shown)}{rest}); '
                                 f'{min(len(held), ABSORB_MAX)} of {ABSORB_MAX} patterns used, at most {ABSORB_MAX} in all, so keep the narrowest ones. '
                                 f'slots left: {max(ABSORB_MAX - len(held), 0)}, you gave {len(fresh)} new; send at most that many new patterns, or patterns the parent holds already (those use no slot)')
             refusal.room = ABSORB_ERROR_ROOM

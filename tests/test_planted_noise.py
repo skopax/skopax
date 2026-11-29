@@ -3,14 +3,13 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import anomaly, settings, state
+from tests.conftest import anomaly, state
 from tests.plugin_kit import prom_tools
-from tests.test_group_absorb_error import MISS
 from tests.test_incident_group import PARENT, TRACKHUB, box as group_box, seeded as group_seeded
-from tests.test_investigator_tools import KEY, FakeProm, NOW, box, sources
+from tests.test_investigator_tools import KEY, FakeProm, box
 from tests.test_plugin_runtime_guards import tell_box
 from tests.test_tag_planted_text import SENTENCE, flagged as tag_flagged, seeded as tag_seeded
-from tests.test_tool_usage import SINCE, prom, run
+from tests.test_tool_usage import SINCE, prom
 from skopax import actions, history, messages, ownwords, toolusage
 from skopax.investigator import prompt, scan_parts
 from skopax.investigator.flags import SOFT, scan

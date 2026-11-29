@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from tests.conftest import AUTH, state
 from tests.fake_slack import fake_slack
-from tests.test_slack_layout import CARD, CHAT, LINK, KEY, CARD_TS, bar_of, head_of, posted, posts_of, rewrites, texts
+from tests.test_slack_layout import CARD, LINK, bar_of, head_of, posted, posts_of, rewrites, texts
 from skopax import actors, brand
 from skopax.app import create_app
 from skopax.engine import Applied

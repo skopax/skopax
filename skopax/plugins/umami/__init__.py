@@ -3,6 +3,7 @@ from pathlib import Path
 from skopax.contract import (Capabilities, Check, Context, Field, HttpError, InstanceInfo, Knowledge, PassResult, Plugin, RuleSet, Setup, SourceDown, Sweep, TestResult,
                              Tool)
 from skopax.kit import connection
+from skopax.kit.releases import attach_publish
 from skopax.messages import msg
 from skopax.kit.umami import CLOUD, HEARTBEAT, NO_DOMAIN, NOT_FOUND, SERVER, LoginFailed, Umami, UmamiError, domain_of, event_of, form_of, properties_of, refusal
 from skopax.plugins.umami import check
@@ -83,7 +84,7 @@ def run(ctx: Context) -> Sweep:
     if check.NO_DATA_RAN in ran:
         return Sweep(PassResult(check.CHECK, True, f'ok{DOT}no data', [], {}, ran))
     if found:
-        check.attach_publish(found, ctx.deploys(ctx.now - check.GTM_WINDOW_S), ctx.now - check.GTM_WINDOW_S, ctx.now)
+        attach_publish(found, ctx.deploys(ctx.now - check.GTM_WINDOW_S), ctx.now - check.GTM_WINDOW_S, ctx.now)
     status = f"ok{DOT}no data for {', '.join(empty)}" if empty else 'ok'
     return Sweep(PassResult(check.CHECK, True, status, found, {}, ran))
 

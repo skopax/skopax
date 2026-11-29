@@ -366,7 +366,7 @@ class CardPosts:
             if self._posted(key):
                 self.skipped(key, 'slack.skip_deleted' if self._deleted(key) else 'slack.skip_nohead')
         started, done = self.timer(), 0
-        for index, (card, head, tries, mute) in enumerate(plan):
+        for index, (card, head, _, mute) in enumerate(plan):
             if index and self.timer() - started > self.deadline_s - CALL_TIMEOUT_S:
                 log.warning('card posts: %d rewrite(s) wait for the next batch, this one ran out of its %d s', len(plan) - index, self.deadline_s)
                 self._defer(plan[index:], counted=False)

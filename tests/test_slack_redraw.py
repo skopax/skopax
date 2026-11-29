@@ -7,8 +7,7 @@ from fastapi.testclient import TestClient
 
 from tests.conftest import AUTH, anomaly, settings, state
 from tests.fake_slack import FakePost, FakeSlackApi, fake_slack
-from tests.test_slack_layout import BASE, CARD, LINK, Recorder, head_of, posted, posts_of, rewrites
-from tests.test_slackevents import CARD_TS
+from tests.test_slack_layout import CARD, LINK, Recorder, head_of, posted, posts_of, rewrites
 from skopax import app as app_module
 from skopax.app import create_app
 from skopax.cardposts import REDRAW_CAP, REDRAW_MARK, REDRAW_STALE_S
