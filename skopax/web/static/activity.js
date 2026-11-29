@@ -3,6 +3,7 @@ function initActivity() {
   var box = document.getElementById('live'), rows = document.getElementById('live-rows'), dot = document.getElementById('live-dot'), hide = document.getElementById('live-hide');
   if (!box || !rows) return;
   var seen = {}, items = [], newest = null, polling = false;
+  box.classList.add('is-empty');
   function later(a, b) { return a.t < b.t ? 1 : a.t > b.t ? -1 : a.id < b.id ? 1 : a.id > b.id ? -1 : 0; }
   function row(it, child, last) {
     var who = it.who === 'pod' ? 'investigator' : isInvestigatorBy(it.who) ? investigatorName() : it.who, shown = it.who === SYSTEM_ACTOR ? brandName() : who;
@@ -14,6 +15,7 @@ function initActivity() {
   }
   function render() {
     rows.innerHTML = '';
+    box.classList.toggle('is-empty', !items.length);
     if (!items.length) { rows.appendChild(el('li', 'muted', 'Nothing yet.')); return; }
     var run = null;
     items.forEach(function (it, i) {
@@ -44,7 +46,7 @@ function initActivity() {
       dot.classList.remove('stale');
     } catch (e) {
       dot.classList.add('stale');
-      if (!items.length) { rows.innerHTML = ''; rows.appendChild(el('li', 'muted', 'Not available right now.')); }
+      if (!items.length) { rows.innerHTML = ''; box.classList.add('is-empty'); rows.appendChild(el('li', 'muted', 'Not available right now.')); }
     }
     polling = false;
   }

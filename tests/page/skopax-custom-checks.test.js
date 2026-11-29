@@ -337,7 +337,7 @@ async function anOpenEditorKeepsWhatWasTypedWhenTheIntegrationsPageLoadsAgain() 
   type(w, field(doc, 'query'), 'up == 0');
 
   //when
-  w.adminShow('integrations');
+  w.setOpen('integrations');
   await wait(80);
 
   //then
@@ -438,7 +438,7 @@ async function refusedPlaceholdersAndATwiceAddedPresetShowTheReasonAsText() {
   const bad = form().querySelector('.adm-msg').textContent;
   const previews = calls.filter((c) => c[1] === '/api/admin/custom-checks/preview').length;
   type(w, pfield(doc, 'selector'), 'job="a"');
-  w.adminShow('integrations');
+  w.setOpen('integrations');
   await wait(80);
   const kept = pfield(doc, 'selector').value;
   form().querySelector('.pqc-preset-add').click();
@@ -623,7 +623,7 @@ async function aToggleWinsOverTheAutoRuleAndIsRememberedAcrossRerenders() {
   heads()[0].click();
   heads()[1].click();
   const toggled = heads().map((h) => h.getAttribute('aria-expanded'));
-  w.adminShow('integrations');
+  w.setOpen('integrations');
   await wait(80);
   const kept = heads().map((h) => h.getAttribute('aria-expanded'));
   const hiddenAfter = [...box(doc).querySelectorAll('.pqc-grows')].map((u) => u.hidden);

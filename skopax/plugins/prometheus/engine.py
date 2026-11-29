@@ -1,11 +1,12 @@
 import concurrent.futures
+import datetime as dt
 import json
 import re
 import urllib.parse
 
 from collections.abc import Mapping
 
-from skopax import severity
+from skopax import clock, severity
 from skopax.contract import alert_sev, anomaly, fmt, iso
 from skopax.kit.alerts import ALERT_KEEP, QUIET_ALERTS
 from skopax.kit.promql import POD, WATCHED, Prometheus, out_err, prom_link, scoped
@@ -28,6 +29,16 @@ PROM_LINK = {
     'p95-route': 'histogram_quantile(0.95, sum by (le) (rate(krakend_proxy_duration_bucket{{{sel},http_route="{sub}"}}[60m])))',
 }
 DETECT_HOURS = 24
+
+
+def active_since(value) -> str:
+    try:
+        at = dt.datetime.fromisoformat(re.sub(r'(\.\d{6})\d+', r'\1', str(value).strip().replace('Z', '+00:00')))
+    except (TypeError, ValueError):
+        return ''
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=dt.timezone.utc)
+    return f' since {clock.date(at)} {clock.label(at)}'
 
 
 def job_id(m):
@@ -264,7 +275,7 @@ def evaluate_prom(now, data, hard, alerts, deploys, image_by=None, floors: Mappi
         svc = lab.get('job') or lab.get('service') or lab.get('deployment') or lab.get('ingress') or lab.get('consumergroup') or lab.get('domain') or '-'
         ann = a.get('annotations', {})
         text = (ann.get('summary') or ann.get('description') or ann.get('message') or name).replace('\n', ' ')[:200]
-        x = anomaly('alert', 'alert', lab.get('namespace', '-'), svc, name, sev, 1, None, None, '', name, f'Prometheus alert {name} firing since {str(a.get("activeAt") or "?")[:16].replace("T", " ")}Z: {text}')
+        x = anomaly('alert', 'alert', lab.get('namespace', '-'), svc, name, sev, 1, None, None, '', name, f'Prometheus alert {name} firing{active_since(a.get("activeAt"))}: {text}')
         x['key'] = f'alert|{name}|{ident}'
         x['alertName'], x['alertLabel'] = name, str(lab.get('severity') or '').strip().lower()
         x['short'] = f'{sev.upper()} alert {name}' + (f' {svc}' if svc != '-' else '')

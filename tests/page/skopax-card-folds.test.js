@@ -117,18 +117,19 @@ async function theStatusLineIsStateAndOwner() {
   const line = stop.querySelector('.card-state');
 
   //then
-  assert.strictEqual(line.textContent, 'Stopped firing \u00b7 Bob Smith');
-  assert.ok(/waiting to be addressed/.test(line.title) && /stopped/.test(line.title), 'the times and the waiting note sit in the tooltip: ' + line.title);
+  assert.match(line.textContent, /^stopped \d{1,2} [A-Z][a-z]{2} \d\d:\d\d \u00b7 waiting to be addressed \u00b7 Bob Smith$/, 'the badge says Stopped firing, so the line adds only the time, the wait and the owner');
+  assert.ok(!/^Stopped firing/.test(line.textContent), 'the status is not said a second time');
+  assert.ok(/waiting to be addressed/.test(line.title) && /stopped/.test(line.title), 'the full line sits in the tooltip: ' + line.title);
 
   //when
   const open = await openCard(doc, MAIN);
 
   //then
-  assert.strictEqual(open.querySelector('.card-state').textContent, 'Open');
+  assert.match(open.querySelector('.card-state').textContent, /^first seen \d{1,2} [A-Z][a-z]{2} \d\d:\d\d$/, 'the badge says Open, so the line adds only when it was first seen');
   assert.ok(/first seen/.test(open.querySelector('.card-state').title));
   assert.deepStrictEqual(errors, []);
   w.close();
-  return 'the status line reads the state and the owner; times sit in its tooltip';
+  return 'the status line adds the time, the wait and the owner to the badge; the whole line sits in its tooltip';
 }
 
 async function longTagRowsShowThreeAndAPlusChip() {

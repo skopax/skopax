@@ -27,7 +27,7 @@ async function boot(opts) {
   const auto = {developer: true, data: true}, ready = {developer: true, data: false};
   const view = (id) => Object.assign({}, TAGS.filter((t) => t.id === id)[0], {responsibles: owners[id], autoAssign: auto[id], autoReady: ready[id]});
   const dom = new JSDOM(html, {
-    url: 'https://skopax.example.com/#t=settings', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+    url: 'https://skopax.example.com/#t=settings/cards-tags', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
       w.scrollTo = () => {};
       w.Element.prototype.scrollIntoView = function () {};
@@ -70,7 +70,7 @@ async function boot(opts) {
   });
   await wait(450);
   const doc = dom.window.document;
-  const box = (tag) => doc.querySelector('#admin .adm-row[data-key="tags.' + (tag || 'developer') + '.rules"] .adm-owners');
+  const box = (tag) => doc.querySelector('#set-body .adm-row[data-key="tags.' + (tag || 'developer') + '.rules"] .adm-owners');
   const pick = (tag) => box(tag).querySelector('.adm-owner-pick');
   const type = (text, tag) => { const i = pick(tag); i.focus(); i.value = text; i.dispatchEvent(new dom.window.Event('input', {bubbles: true})); };
   const key = (k, tag) => pick(tag).dispatchEvent(new dom.window.KeyboardEvent('keydown', {key: k, bubbles: true, cancelable: true}));

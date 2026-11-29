@@ -329,7 +329,7 @@ def test_prometheus_identity_and_manifest():
     assert (loaded.state, loaded.reason) == ('ok', None) and 'skopax.plugins.prometheus' in BUILTIN
     assert Registry.load({}, entry_points=False).get('prometheus').state == 'ok'
     assert (manifest['name'], manifest['version'], manifest['category'], manifest['author'], manifest['licence'], manifest['core'], manifest['edition']) == (
-        'Prometheus', '0.1.0', 'metrics', 'Skopax', 'AGPL-3.0-only', '>=0.1,<0.8', 'community')
+        'Prometheus', '0.1.0', 'metrics', 'Skopax', 'AGPL-3.0-only', '>=0.1,<0.9', 'community')
     assert manifest['capabilities'] == {'hosts': ['@url', '@ui-url'], 'secrets': ['token', 'password'], 'agentReads': False}
     assert [(f['key'], f['kind']) for f in manifest['fields']] == [('url', 'url'), ('ui-url', 'url'), ('auth', 'choice'), ('token', 'secret'), ('username', 'text'), ('password', 'secret'), ('ca', 'pem'), ('ca-pinned', 'bool'), ('namespaces', 'regex'), ('ingress-exclude', 'regex'), ('profiles', 'text')]
     assert manifest['checks'] == [{'id': 'prom', 'label': 'Errors, latency, restarts and alerts', 'period': 900, 'offset': 120, 'ran': ['prom', 'kube', 'alert']}]
@@ -896,4 +896,16 @@ def test_an_alert_with_a_null_active_at_still_gives_its_card():
     cards = [x for x in found if x['sig'] == 'alert']
 
     # then
-    assert [c['alertName'] for c in cards] == ['HighLatency'] and 'firing since ?Z' in cards[0]['what'] and 'startedAt' not in cards[0]
+    assert [c['alertName'] for c in cards] == ['HighLatency'] and 'firing: ' in cards[0]['what'] and 'since' not in cards[0]['what'] and 'startedAt' not in cards[0]
+
+
+def test_an_alert_card_says_when_it_started_in_the_page_clock_not_as_a_raw_timestamp():
+    # given
+    alerts = [dict(ALERT, activeAt='2026-10-19T10:00:15.123456789Z')]
+
+    # when
+    found = evaluate_prom(NOW, prom_data(), HARD, alerts, [])[0]
+    cards = [x for x in found if x['sig'] == 'alert']
+
+    # then
+    assert 'firing since 19 Oct 10:00 UTC:' in cards[0]['what'] and '2026-10-19' not in cards[0]['what'] and 'T10' not in cards[0]['what']

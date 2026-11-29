@@ -228,7 +228,7 @@ async function everyTypedFieldOfAnOpenFormSurvivesARefresh() {
   const dup = panel.querySelector('.res-form input[id^="dup-"]');
   dup.value = '12';
   dup.blur();
-  item('Start progress').click();
+  item('Take with a ticket or note').click();
   const tin = panel.querySelector('input[id^="ticket-"]'), note = panel.querySelector('input[id^="take-why-"]');
   tin.value = 'OPS-9';
   note.value = 'on it';

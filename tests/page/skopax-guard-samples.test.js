@@ -41,7 +41,7 @@ function serve(w, o) {
 
 async function start(o) {
   const opts = o || {};
-  const b = await boot(TEMPLATE, {items: settings().concat([keepItem(opts.days === undefined ? 7 : opts.days)]), lang: opts.lang});
+  const b = await boot(TEMPLATE, {hash: '#t=settings/ai-guard', items: settings().concat([keepItem(opts.days === undefined ? 7 : opts.days)]), lang: opts.lang});
   const srv = serve(b.w, opts);
   return Object.assign(b, {samples: srv});
 }

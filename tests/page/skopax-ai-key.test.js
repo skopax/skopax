@@ -33,7 +33,7 @@ async function boot(using, opts) {
     anomalies: [], services: [], history: [], logTop: [], routes: [], cloudflare: {checks: [], edge: [], certs: []}, pmm: [], deploys: []};
   const srv = {key: status(using, opts.extra), okey: Object.assign(status(opts.openai === undefined ? null : opts.openai), opts.openai === 'config' ? {note: OPENAI_FROM_CONFIG} : {}), otest: [], hold: null, test: {ok: true, summary: 'Connected: the key works and claude-opus-5-5 is available to it', ms: 312, key: MARKER}, busy: false};
   const dom = new JSDOM(pageHtml(TEMPLATE).replace('/*__SKOPAX_DATA__*/', JSON.stringify(state)), {
-    url: 'https://skopax.example.com/#t=ai', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+    url: 'https://skopax.example.com/' + (opts.hash || '#t=settings/ai-providers'), runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
       w.scrollTo = () => {};
       w.Element.prototype.scrollIntoView = function () {};
@@ -98,12 +98,12 @@ async function theStateLineSaysWhichKeyIsInUse() {
   assert.strictEqual(q(config.doc, '.ai-state').textContent, FROM_CONFIG, 'a key from the configuration says so with the server text');
   assert.ok(!q(config.doc, '.ai-remove') && !q(config.doc, '.ai-by'), 'and has nothing to remove here');
   assert.strictEqual(q(none.doc, '.ai-state').textContent, 'No key');
-  assert.ok(!here.doc.getElementById('panel-ai').hidden && here.doc.getElementById('crumb-page').textContent === 'Admin \u203a Investigator');
-  assert.deepStrictEqual([...here.doc.querySelectorAll('#ai-rows .adm-row')].map((r) => r.dataset.key), ['investigate.rooms', 'investigate.mode'], 'the Investigator settings follow the key card');
-  assert.ok(!here.doc.querySelector('#admin .adm-row[data-key="investigate.rooms"]'));
+  assert.ok(!here.doc.getElementById('sp-ai-providers').hidden && here.doc.getElementById('crumb-page').textContent === 'Settings \u203a AI & Investigator \u203a Providers & keys');
+  assert.deepStrictEqual([...here.doc.querySelectorAll('#sp-ai-providers .adm-row')].map((r) => r.dataset.key), [], 'no other setting sits with the key cards');
+  assert.ok(!here.doc.querySelector('#set-body .adm-row[data-key="investigate.rooms"]'), 'the other settings sit on their own pages');
   assert.deepStrictEqual(here.errors.concat(config.errors, none.errors), []);
   [here, config, none].forEach((t) => t.dom.window.close());
-  return 'the key card says Using the key set here (with who and when), the server text for a key from the configuration, or No key, and the Investigator settings follow it';
+  return 'the key card says Using the key set here (with who and when), the server text for a key from the configuration, or No key, and no other setting sits with it';
 }
 
 async function theKeyFieldIsAnEmptyMaskedFieldThatNoResponseFills() {
@@ -114,12 +114,12 @@ async function theKeyFieldIsAnEmptyMaskedFieldThatNoResponseFills() {
   //then
   assert.ok(input.closest('#ai'), 'the field is on the key card');
   assert.deepStrictEqual([input.type, input.getAttribute('autocomplete'), input.getAttribute('spellcheck'), input.getAttribute('autocapitalize'), input.getAttribute('autocorrect'), input.value], ['text', 'off', 'false', 'off', 'off', ''], 'a text field the browser does not fill, check or correct');
-  assert.strictEqual(doc.querySelectorAll('#panel-ai input[type="password"]').length, 0, 'no password field on the tab, so a password manager has no login password to offer to save');
+  assert.strictEqual(doc.querySelectorAll('#sp-ai-providers input[type="password"]').length, 0, 'no password field on the tab, so a password manager has no login password to offer to save');
   assert.deepStrictEqual(['data-1p-ignore', 'data-lpignore', 'data-bwignore', 'data-form-type'].map((a) => input.getAttribute(a)), ['', 'true', '', 'other'], 'and the opt-outs that 1Password, LastPass, Bitwarden and Dashlane honour');
   assert.deepStrictEqual(masks(doc, input), [{onScreen: true, value: 'disc'}], 'exactly one page rule sets the key field mask, outside any print or conditional block, and it masks');
   assert.strictEqual(inlineMask(input), null, 'and no inline style overrides the mask');
   assert.ok(doc.querySelector('label[for="ai-key-in"]'), 'with a label');
-  assert.ok(!input.closest('form') && !doc.querySelector('#ai form, #panel-ai form'), 'and no form around it, so Save is not a form submit a password manager offers to save');
+  assert.ok(!input.closest('form') && !doc.querySelector('#ai form, #sp-ai-providers form'), 'and no form around it, so Save is not a form submit a password manager offers to save');
 
   //when
   typeIn(w, input, TYPED);
@@ -264,15 +264,17 @@ async function everyControlOnTheInvestigatorTabHasAName() {
   const shown = (c) => !c.closest('[hidden]') && c.type !== 'hidden';
 
   //when
-  const controls = [...doc.querySelectorAll('#panel-ai input, #panel-ai select, #panel-ai textarea, #panel-ai button')].filter(shown);
+  const controls = [...doc.querySelectorAll('#sp-ai-providers input, #sp-ai-providers select, #sp-ai-providers textarea, #sp-ai-providers button')].filter(shown);
   const unnamed = controls.filter((c) => !nameOf(c)).map((c) => c.outerHTML.slice(0, 80));
-  const rows = [...doc.querySelectorAll('#ai-rows .adm-row')].map((r) => [r.dataset.key, nameOf(r.querySelector('.adm-in'))]);
+  dom.window.setOpen('ai-spend');
+  await wait(200);
+  const rows = [...doc.querySelectorAll('#sp-ai-spend .adm-row')].map((r) => [r.dataset.key, nameOf(r.querySelector('.adm-in'))]);
 
   //then
-  assert.ok(controls.length >= 15, 'the tab is drawn: ' + controls.length + ' controls');
+  assert.ok(controls.length >= 5, 'the page is drawn: ' + controls.length + ' controls');
   assert.deepStrictEqual(unnamed, [], 'no control on the Investigator tab lacks an accessible name');
-  assert.deepStrictEqual(rows, items.filter((i) => i.group === 'Investigator').map((i) => [i.key, i.label]), 'each setting control is named by its row label, as text');
-  assert.strictEqual(doc.querySelectorAll('#ai-rows img').length, 0);
+  assert.deepStrictEqual(rows, [['investigate.rooms', 'Parallel rooms']], 'each setting control is named by its row label, as text');
+  assert.strictEqual(doc.querySelectorAll('#set-body img').length, 0);
   assert.deepStrictEqual(errors, []);
   dom.window.close();
   return 'every select, input and button on the Investigator tab has an accessible name; each setting control is named by its row label';
@@ -317,17 +319,18 @@ async function aiProvidersListAnthropicAndOpenAiKeyCards() {
 async function aSettingNotAvailableWithTheProviderIsDisabledWithItsReason() {
   //given
   const items = settings().concat([{key: 'investigate.web-fetches', group: 'Investigator', label: 'Web pages per run', help: 'x', kind: 'int', live: true, value: '4', base: '4', default: '4', source: 'default', by: null, at: null, low: 0, high: 10, off: OFF}]);
-  const {dom, doc, errors} = await boot('admin', {items, noOpenai: true});
+  const {dom, doc, errors} = await boot('admin', {items, noOpenai: true, hash: '#t=settings/ai-behaviour'});
 
   //when
-  const row = doc.querySelector('#ai-rows .adm-row[data-key="investigate.web-fetches"]');
+  const row = doc.querySelector('#set-body .adm-row[data-key="investigate.web-fetches"]');
   const input = row.querySelector('.adm-in');
 
   //then
   assert.ok(input.disabled && row.querySelector('.adm-save').disabled, 'the control and Save are disabled');
   assert.strictEqual(row.querySelector('.adm-off-why').textContent, OFF);
   assert.strictEqual(input.getAttribute('aria-describedby'), row.querySelector('.adm-off-why').id, 'the reason is tied to the control');
-  assert.ok(!doc.querySelector('#ai-rows .adm-row[data-key="investigate.rooms"] .adm-in').disabled, 'other settings stay usable');
+  dom.window.setOpen('ai-providers');
+  await wait(250);
   const cards = [...doc.querySelectorAll('#ai .ai-providers > li')];
   assert.strictEqual(cards.length, 2, 'a failed OpenAI key read still shows its card');
   assert.strictEqual(cards[1].querySelector('.ai-msg').textContent, 'The OpenAI key did not load; open the tab again.');
@@ -344,7 +347,7 @@ async function eachModelSitsNextToItsEffortInOneLabelledRow() {
   const items = [model('investigate.model', 'Card model'), row('investigate.rooms', 'Parallel rooms', {kind: 'int', value: '2', base: '2', default: '2', low: 1, high: 6}), model('investigate.slack-model', 'Slack model'),
     model('chat.model', 'Chat model'), row('investigate.effort', 'Card effort', {source: 'admin', by: 'dora.lane@example.com', at: iso(3), value: 'high'}), row('investigate.slack-effort', 'Slack effort'),
     model('investigate.gate-model', 'Topic gate model'), row('investigate.gate-effort', 'Topic gate effort', {off: 'Not available with this model'})];
-  const {dom, w, doc, errors, calls} = await boot('admin', {items, noOpenai: true});
+  const {dom, w, doc, errors, calls} = await boot('admin', {items, noOpenai: true, hash: '#t=settings/ai-models'});
 
   //when
   const pairs = [...doc.querySelectorAll('#ai-rows .adm-pair')].map((p) => [doc.getElementById(p.getAttribute('aria-labelledby')).textContent, ...[...p.querySelectorAll('.adm-row')].map((r) => r.dataset.key)]);
@@ -360,7 +363,7 @@ async function eachModelSitsNextToItsEffortInOneLabelledRow() {
   //then
   assert.deepStrictEqual(pairs, [['Card model and effort', 'investigate.model', 'investigate.effort'], ['Slack model and effort', 'investigate.slack-model', 'investigate.slack-effort'],
     ['Topic gate model and effort', 'investigate.gate-model', 'investigate.gate-effort']], 'each model and its effort share one labelled group');
-  assert.deepStrictEqual(order, ['investigate.model', 'investigate.effort', 'investigate.rooms', 'investigate.slack-model', 'investigate.slack-effort', 'chat.model', 'investigate.gate-model', 'investigate.gate-effort'], 'the effort moves next to its model and a model without one stays alone');
+  assert.deepStrictEqual(order, ['investigate.model', 'investigate.effort', 'investigate.slack-model', 'investigate.slack-effort', 'chat.model', 'investigate.gate-model', 'investigate.gate-effort'], 'the effort moves next to its model and a model without one stays alone');
   assert.ok(card.querySelector('.adm-reset') && card.querySelector('.adm-help').textContent === 'Card effort help' && card.querySelector('.tag').textContent.indexOf('Set by') === 0, 'the effort keeps its own help, source and reset');
   assert.deepStrictEqual(calls.filter((c) => c[0] === 'PUT').map((c) => c[2]), [{key: 'investigate.effort', value: 'low'}], 'Save still writes the effort setting on its own');
   assert.ok(gate.querySelector('select').disabled && gate.querySelector('.adm-off-why').textContent === 'Not available with this model', 'an effort the model has not shows as not available with the reason');
@@ -373,7 +376,7 @@ async function switchingTheProviderReloadsTheKeyCardsAndTheNotices() {
   //given
   const items = settings().concat([{key: 'investigate.provider', group: 'Investigator', label: 'AI provider', help: 'x', kind: 'choice', live: true, value: 'anthropic', base: 'anthropic', default: 'anthropic', source: 'default', by: null, at: null, choices: ['anthropic', 'openai']}]);
   const {dom, w, doc, errors, calls} = await boot('admin', {openai: 'config', items});
-  const row = doc.querySelector('#ai-rows .adm-row[data-key="investigate.provider"]');
+  const row = doc.querySelector('#set-body .adm-row[data-key="investigate.provider"]');
   const before = [calls.filter((c) => c[1] === '/api/admin/notices').length, calls.filter((c) => c[1] === '/api/admin/openai-key').length];
   const active = () => doc.querySelector('#ai .ai-active').closest('[data-provider]').dataset.provider;
   const was = active();

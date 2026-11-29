@@ -47,11 +47,12 @@ function invWaiting(w, i) {
     '</div></li>';
 }
 function invRecentRow(r) {
+  var cost = spendOn() ? '<td class="num">' + (r.usd != null ? esc(usdText(r.usd)) : '\u2013') + '</td>' : '';
   var ok = r.outcome === 'done', ask = r.ask || {};
   var what = ask.private ? '<span class="muted">private chat message</span>' : ask.text ? esc(ask.text) : (r.keys || []).length ? invCards(r.keys) : '<span class="muted">–</span>';
   var trace = /^https?:\/\//.test(r.traceUrl || '') ? ' <a class="inv-trace" href="' + esc(r.traceUrl) + '" target="_blank" rel="noopener">Open trace \u2197</a>' : '';
   return '<tr><td>' + esc(dayhm(r.startedAt)) + '</td><td>' + esc(INV_TRIGGER[r.trigger] || r.trigger || '') + '</td><td class="inv-rw">' + what + trace + '</td>' +
-    '<td><span class="tag ' + (ok ? 'k-ok' : 'k-warn') + '">' + esc(r.outcome || '?') + '</span></td><td class="num">' + esc(String(r.toolCalls || 0)) + '</td><td class="num">' + (r.usd != null ? esc(usdText(r.usd)) : '–') + '</td></tr>';
+    '<td><span class="tag ' + (ok ? 'k-ok' : 'k-warn') + '">' + esc(r.outcome || '?') + '</span></td><td class="num">' + esc(String(r.toolCalls || 0)) + '</td>' + cost + '</tr>';
 }
 function invMeter(label, used, cap, title) {
   var full = Number(cap) > 0 && Number(used) >= Number(cap);
@@ -61,16 +62,18 @@ function invLimits(d) {
   var l = d.limits || {};
   var askers = (l.askers || []).map(function (a) { return esc(invWho(a.by)) + ' ' + a.asks + (l.perPersonCap ? '/' + l.perPersonCap : ''); }).join(' · ');
   return '<div class="inv-lims">' +
-    invMeter('Slack questions this hour', l.slackAsks || 0, l.slackAskCap || 0, 'Everyone together; change it on Admin \u203a Settings \u203a Slack') +
+    invMeter('Slack questions this hour', l.slackAsks || 0, l.slackAskCap || 0, 'Everyone together; change it in Settings \u203a Slack & Chat \u203a Slack') +
     invMeter('Page questions this hour', l.pageAsks || 0, l.pageAskCap || 0) +
     invMeter('Topic checks this hour', l.gateCalls || 0, l.gateCap || 0, 'The small model call that decides whether a Slack message is for ' + brandName()) +
-    invMeter('Spend today ($)', Number(l.spentToday || 0).toFixed(2), Number(l.cap || 0).toFixed(2), 'The daily limit; the investigator stops for the day when it is reached') + '</div>' +
+    (spendOn() ? invMeter('Spend today ($)', Number(l.spentToday || 0).toFixed(2), Number(l.cap || 0).toFixed(2), 'The daily limit; the investigator stops for the day when it is reached') : '') + '</div>' +
     '<p class="muted inv-meta">' + (askers ? 'Asked in Slack this hour: ' + askers + (l.perPersonCap ? ' (each person can ask ' + l.perPersonCap + ' an hour)' : '') : 'Nobody asked in Slack this hour.') + '</p>';
 }
 function invBanner(d) {
-  if (d.halted === 'off') return '<p class="inv-banner k-warn">The AI investigator is turned off in Admin \u203a Features. Nothing new starts until it is turned back on; queued work waits.</p>';
+  if (d.halted === 'off') return '<p class="inv-banner k-warn">The AI investigator is turned off in Settings \u203a AI & Investigator \u203a Overview & mode. Nothing new starts until it is turned back on; queued work waits.</p>';
   if (d.halted === 'stopped') return '<p class="inv-banner k-crit">The investigator is stopped. Nothing runs until someone turns it back on.</p>';
-  if (d.halted === 'capped') return '<p class="inv-banner k-warn">The investigator reached today\'s spend limit. It starts again tomorrow, or when the limit is raised on Admin \u203a Investigator.</p>';
+  if (d.halted === 'capped') return '<p class="inv-banner k-warn">The investigator reached today\'s spend limit. It starts again tomorrow, or when the limit is raised in Settings \u203a AI & Investigator \u203a Spend & reports.</p>';
+  if (d.problem === 'key') return '<p class="inv-banner k-warn">' + esc(tx('No AI key: add one in Settings. Nothing runs until there is one.')) + '</p>';
+  if (d.problem === 'model') return '<p class="inv-banner k-warn">' + esc(tx('The AI model is not known: pick one in Settings. Nothing runs until it is set.')) + '</p>';
   if (!d.enabled) return '<p class="inv-banner k-warn">The investigator is off (mode ' + esc(d.mode || 'off') + ').</p>';
   return '';
 }
@@ -84,8 +87,8 @@ function renderInvestigator(d) {
     '<section class="inv-sec"><h3>Waiting <span class="count">' + (d.waiting || []).length + '</span></h3>' +
       ((d.waiting || []).length ? '<ol class="inv-waits">' + d.waiting.map(invWaiting).join('') + '</ol>' : '<p class="muted">Nothing is waiting.</p>') + '</section>' +
     '<section class="inv-sec"><h3>Limits</h3>' + invLimits(d) + '</section>' +
-    '<section class="inv-sec"><h3>Recent runs</h3>' + ((d.recent || []).length ? '<div class="box"><table class="ctable inv-recent"><thead><tr><th>Started</th><th>Kind</th><th>What</th><th>Outcome</th><th class="num">Tool calls</th><th class="num">Cost</th></tr></thead><tbody>' +
-      d.recent.map(invRecentRow).join('') + '</tbody></table></div><p class="inv-links"><a href="#t=reqs">All questions</a> · <a href="#t=acts">All runs in History</a> · <a href="#t=costs">Costs</a> · <a href="#t=tools">Tools</a></p>' : '<p class="muted">No runs yet.</p>') + '</section>';
+    '<section class="inv-sec"><h3>Recent runs</h3>' + ((d.recent || []).length ? '<div class="box"><table class="inv-recent"><thead><tr><th>Started</th><th>Kind</th><th>What</th><th>Outcome</th><th class="num">Tool calls</th>' + (spendOn() ? '<th class="num">Cost</th>' : '') + '</tr></thead><tbody>' +
+      d.recent.map(invRecentRow).join('') + '</tbody></table></div><p class="inv-links"><a href="#t=reqs">All questions</a> · <a href="#t=acts">All runs in History</a>' + (spendOn() ? ' · <a href="#t=costs">Costs</a>' : '') + ' · <a href="#t=tools">Tools</a></p>' : '<p class="muted">No runs yet.</p>') + '</section>';
 }
 function markInvestigatorTab(d) {
   var b = document.getElementById('tab-inv'), count = document.getElementById('count-inv');

@@ -40,7 +40,14 @@ async function boot(hash, who) {
           }
           return ok({});
         }
-        if (p.startsWith('/api/people')) { asked.push(p); return ok([{name: 'Zoe Hart', email: 'zoe.hart@example.com'}, {name: 'Zoe Lane', email: null}]); }
+        if (p.startsWith('/api/assignable')) {
+          asked.push(p);
+          const q = decodeURIComponent(p.split('q=')[1] || '');
+          const own = [{name: 'Paul Stone', email: ME, source: 'skopax'}, {name: 'Zoe Park', email: 'zoe.park@example.com', source: 'skopax'}].filter((x) => !q || x.name.toLowerCase().includes(q));
+          const jira = q ? [{name: 'Zoe Hart', email: 'zoe.hart@example.com', source: 'jira'}, {name: 'Zoe Lane', email: null, source: 'jira'}] : [];
+          if (who && who.jiraDown) return ok({people: own, jira: 'error', jiraText: 'Jira did not answer'});
+          return ok({people: own.concat(jira), jira: q ? 'ok' : 'idle', jiraText: ''});
+        }
         if (p.startsWith('/api/me')) return ok(Object.assign({loginEnabled: true, user: ME, operator: true, teams: [], tags: []}, who || {}));
         if (p.startsWith('/api/actions') || p.startsWith('/api/deploy-reports')) return ok([]);
         if (p.startsWith('/api/rev')) return ok({rev: 1});
@@ -101,20 +108,25 @@ async function everyCardShowsItsAssigneeOnTheRowAndTheSideMenuFiltersAssignedMin
   console.log('PASS every card shows its assignee as a chip on the row, Assign sits in the action row, and the Assignee group filters to Assigned, Mine and Unassigned');
 }
 
-async function anOperatorAssignsAPersonFromTheJiraSearchThemselvesAndNobody() {
+async function anOperatorAssignsAPersonFromTheListThemselvesAndNobody() {
   //given
   const {w, doc, errors, calls, asked} = await boot('#t=anoms', {jira: true});
   const acts = (k) => cardOf(doc, k).querySelector('.acts');
+  const people = (k) => [...acts(k).querySelectorAll('.asg-person')].map((b) => b.querySelector('.asg-pn').textContent + (b.closest('.asg-people').querySelector('.asg-from') ? '' : ''));
 
   //when
   acts(FREE).querySelector('.asg-btn').click();
+  await wait(60);
   const inp = acts(FREE).querySelector('.asg-form input');
   const opened = !acts(FREE).querySelector('.asg-form').hidden;
+  const idle = {save: acts(FREE).querySelector('.asg-save').disabled, listed: people(FREE), placeholder: inp.placeholder};
   inp.value = 'zo';
   inp.dispatchEvent(new w.Event('input', {bubbles: true}));
   await wait(400);
-  const options = [...acts(FREE).querySelectorAll('.tsg-list li')].map((li) => li.textContent.trim());
-  acts(FREE).querySelector('.tsg-list li').dispatchEvent(new w.MouseEvent('mousedown', {bubbles: true}));
+  const headed = [...acts(FREE).querySelectorAll('.asg-people > *')].map((n) => n.classList.contains('asg-from') ? '[' + n.textContent + ']' : n.querySelector('.asg-pn').textContent);
+  const rows = [...acts(FREE).querySelectorAll('.asg-person')];
+  rows[1].click();
+  const picked = {save: acts(FREE).querySelector('.asg-save').disabled, value: inp.value};
   acts(FREE).querySelector('.asg-save').click();
   await wait(30);
   const said = cardOf(doc, FREE).querySelector('.asg-msg').textContent;
@@ -125,15 +137,45 @@ async function anOperatorAssignsAPersonFromTheJiraSearchThemselvesAndNobody() {
 
   //then
   assert.ok(opened, 'the Assign button opens its form');
-  assert.deepStrictEqual(asked, ['/api/people?q=zo']);
-  assert.deepStrictEqual(options, ['Zoe Hart zoe.hart@example.com', 'Zoe Lane']);
+  assert.deepStrictEqual(idle, {save: true, listed: ['Paul Stone', 'Zoe Park'], placeholder: 'Search people'}, 'Skopax people are listed before anything is typed and Assign waits for a pick');
+  assert.deepStrictEqual(asked.slice(0, 2), ['/api/assignable?q=', '/api/assignable?q=zo']);
+  assert.deepStrictEqual(headed, ['Zoe Park', '[From Jira]', 'Zoe Hart', 'Zoe Lane'], 'Skopax people first, Jira people after their own heading');
+  assert.deepStrictEqual(picked, {save: false, value: 'Zoe Hart'});
   assert.deepStrictEqual(calls, [['PUT', '/api/assignee', {key: FREE, name: 'Zoe Hart', email: 'zoe.hart@example.com'}],
     ['PUT', '/api/assignee', {key: FREE, me: true}], ['PUT', '/api/assignee', {key: PICKED, name: ''}]]);
   assert.strictEqual(said, 'Assigned to Zoe Hart \u00b7 told on Slack \u00b7 noted in the Slack thread');
   assert.strictEqual(cardOf(doc, PICKED).querySelector('.asg-msg').textContent, 'Assignee removed');
   assert.deepStrictEqual(errors, []);
   w.close();
-  console.log('PASS an operator assigns a person picked from the Jira people search (told on Slack, thread noted), assigns themselves and clears an assignee');
+  console.log('PASS an operator assigns a person from the Skopax-first list (told on Slack, thread noted), assigns themselves and clears an assignee');
+}
+
+async function theAssignPanelSaysWhenJiraDidNotAnswerAndMentionsSlackOnlyWhenSlackIsOn() {
+  //given
+  const down = await boot('#t=anoms', {jira: true, jiraDown: true, slack: false});
+  const slackOn = await boot('#t=anoms', {jira: true, slack: true});
+  const form = ({doc}) => cardOf(doc, FREE).querySelector('.asg-form');
+
+  //when
+  for (const t of [down, slackOn]) {
+    cardOf(t.doc, FREE).querySelector('.asg-btn').click();
+    await wait(60);
+    const inp = form(t).querySelector('input');
+    inp.value = 'zo';
+    inp.dispatchEvent(new t.w.Event('input', {bubbles: true}));
+    await wait(400);
+  }
+
+  //then
+  assert.deepStrictEqual([...form(down).querySelectorAll('.asg-person')].map((b) => b.querySelector('.asg-pn').textContent), ['Zoe Park'], 'Skopax people still show when Jira is down');
+  assert.strictEqual(form(down).querySelector('.asg-note').hidden, false);
+  assert.strictEqual(form(down).querySelector('.asg-note').textContent, 'Jira search failed: Jira did not answer');
+  assert.ok(!form(down).querySelector('.asg-foot').textContent.includes('Slack'), 'no Slack line while Slack is off');
+  assert.ok(form(slackOn).querySelector('.asg-foot').textContent.includes('They get one Slack message with the card link.'), 'the Slack line shows while Slack is on');
+  assert.strictEqual(form(slackOn).querySelector('.asg-note').hidden, true);
+  assert.deepStrictEqual(down.errors.concat(slackOn.errors), []);
+  down.w.close(); slackOn.w.close();
+  console.log('PASS the assign panel says when Jira did not answer, keeps Skopax people and names Slack only while it is on');
 }
 
 async function aViewerIsReadOnlyOnTheBoardWhileAGuestIsAskedToLogIn() {
@@ -162,9 +204,9 @@ async function theSidePanelNamesJiraOnlyWhileJiraServes() {
   const words = ({doc}) => {
     const acts = cardOf(doc, FREE).querySelector('.acts');
     const take = acts.querySelector('input[id^="ticket-"]');
-    const start = [...acts.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Start progress');
+    const start = [...acts.querySelectorAll('button')].find((b) => /^Take with a/.test(b.getAttribute('aria-label') || ''));
     return {buttons: [...acts.querySelectorAll('.jira-act')].map((b) => b.textContent), link: acts.querySelector('.jira-form input').placeholder,
-      assign: acts.querySelector('.asg-form input').placeholder, take: take ? take.placeholder : null, tip: start.title};
+      assign: acts.querySelector('.asg-form input').placeholder, take: take ? take.placeholder : null, label: start.getAttribute('aria-label'), tip: start.title};
   };
 
   //when
@@ -172,25 +214,26 @@ async function theSidePanelNamesJiraOnlyWhileJiraServes() {
   typed.value = 'zo';
   typed.dispatchEvent(new off.w.Event('input', {bubbles: true}));
   await wait(400);
-  [...cardOf(off.doc, MINE).querySelectorAll('.acts button')].find((b) => b.getAttribute('aria-label') === 'Start progress').click();
-  [...cardOf(off.doc, MINE).querySelectorAll('.acts .reason button')].find((b) => b.textContent === 'Start progress').click();
+  [...cardOf(off.doc, MINE).querySelectorAll('.acts button')].find((b) => b.getAttribute('aria-label') === 'Take with a note').click();
+  [...cardOf(off.doc, MINE).querySelectorAll('.acts .reason button')].find((b) => b.textContent === 'Take it').click();
   await wait(30);
 
   //then
-  assert.deepStrictEqual(words(off), {buttons: ['Create Jira task', 'Link ticket'], link: 'Ticket key, like OPS-123', assign: 'Name', take: null,
-    tip: 'Start progress: the card goes In progress with you as owner'}, 'with Jira off the panel names no Jira search');
-  assert.deepStrictEqual(words(on), {buttons: ['Create Jira task', 'Link Jira ticket'], link: 'Jira key, or words from the task title', assign: 'Search people in Jira', take: 'Jira key or task name to search (optional)',
-    tip: 'Start progress: the card goes In progress with you as owner, ticket optional'});
-  assert.deepStrictEqual(off.calls.map((c) => [c[1], c[2].type, c[2].ticket]), [['/api/actions', 'take', undefined]], 'Start progress with Jira off sends no ticket field, so the server keeps the card\'s OPS-1');
-  assert.deepStrictEqual(off.asked, [], 'with Jira off the Name field asks no Jira people search');
+  assert.deepStrictEqual(words(off), {buttons: ['Create Jira task', 'Link ticket'], link: 'Ticket key, like OPS-123', assign: 'Search people', take: null,
+    label: 'Take with a note', tip: 'Take it with a note: the card goes In progress with you as owner'}, 'with Jira off the panel names no Jira ticket');
+  assert.deepStrictEqual(words(on), {buttons: ['Create Jira task', 'Link Jira ticket'], link: 'Jira key, or words from the task title', assign: 'Search people', take: 'Jira key or task name to search (optional)',
+    label: 'Take with a ticket or note', tip: 'Take it with a Jira ticket or a note: the card goes In progress with you as owner'});
+  assert.deepStrictEqual(off.calls.map((c) => [c[1], c[2].type, c[2].ticket]), [['/api/actions', 'take', undefined]], 'Take with a note with Jira off sends no ticket field, so the server keeps the card\'s OPS-1');
+  assert.deepStrictEqual(off.asked, ['/api/assignable?q=zo'], 'typing asks the Skopax-first endpoint whether or not Jira serves');
   assert.deepStrictEqual(off.errors.concat(on.errors), []);
   off.w.close(); on.w.close();
-  console.log('PASS the side panel names Jira only while Jira serves: Link ticket, a Name field to assign, and no ticket field on Start progress with Jira off');
+  console.log('PASS the side panel names Jira only while Jira serves: Link ticket, the people list, and no ticket field on Take with a note with Jira off');
 }
 
 (async () => {
   await everyCardShowsItsAssigneeOnTheRowAndTheSideMenuFiltersAssignedMineAndUnassigned();
   await aViewerIsReadOnlyOnTheBoardWhileAGuestIsAskedToLogIn();
-  await anOperatorAssignsAPersonFromTheJiraSearchThemselvesAndNobody();
+  await anOperatorAssignsAPersonFromTheListThemselvesAndNobody();
   await theSidePanelNamesJiraOnlyWhileJiraServes();
+  await theAssignPanelSaysWhenJiraDidNotAnswerAndMentionsSlackOnlyWhenSlackIsOn();
 })().catch((e) => { console.error('FAIL', e.message); console.error(e); process.exit(1); });

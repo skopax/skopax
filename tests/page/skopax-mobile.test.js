@@ -255,7 +255,7 @@ function onAPhoneTheStylesGiveOneColumnAFullScreenDrawerBigTargetsAnd16pxInputs(
   assert.deepStrictEqual(got, {
     tabsHidden: 'none', tabsShown: 'flex', snap: 'x mandatory', column: '100%', colSnap: 'start', headClip: ['rect(0px 0px 0px 0px)', 'absolute'], viewIcon: '0px', switchHit: '-14px -8px', lists: ['static', '0px', '0px'],
     drawer: '100%', drawerEdge: '0px', ibtn: ['44px', '44px'], btn: '44px',
-    input: '16px', inputPriority: 'important', chat: 'calc(100dvh - 150px)', safeTop: 'max(16px, env(safe-area-inset-left))',
+    input: '16px', inputPriority: 'important', chat: 'calc(100dvh - 120px)', safeTop: 'max(16px, env(safe-area-inset-left))',
   });
   return 'at 640 px and below the board snaps one column at a time under its tabs, the card drawer fills the screen, targets are 44 px, inputs 16 px and the top bar and chat respect the safe area and dynamic viewport';
 }
@@ -274,7 +274,7 @@ function onAPhoneTheBoardHeaderKeepsItsDomOrderOnScreen() {
 
   //then
   assert.deepStrictEqual(reordered, [], 'no phone rule moves a control away from its place in the page, so the visual order is the focus order');
-  assert.deepStrictEqual(flattened, ['#panel-anoms:not(.closed-on) > .card-search, #panel-anoms:not(.closed-on) > #filter-note'], 'the header boxes are flattened into one row flow, not reordered');
+  assert.deepStrictEqual(flattened, ['#panel-anoms:not(.closed-on) > .card-search, #panel-anoms:not(.closed-on) > #filter-note', '.acts-panel .card-main'], 'the header boxes and the drawer main row are flattened into one row flow, not reordered');
   assert.deepStrictEqual(ids, ['card-search', 'board-filters', 'bf-lists', 'card-view', 'filter-note', 'anoms'], 'search, the filter row with its lists and Board/List, the Showing line with Filters, then the board');
   return 'the compact phone board header sets no CSS order, so search, Board/List, chips, the Showing line with Filters and the board read in DOM order';
 }

@@ -154,6 +154,27 @@ def test_people_come_from_jira_for_the_picker_and_a_short_or_failed_search_says_
     assert (anonymous.status_code, down.status_code) == (401, 502)
 
 
+def test_the_assign_picker_lists_skopax_people_first_and_says_when_jira_did_not_answer(store: Store, tmp_path):
+    # given
+    jira = People([{'accountId': 'a1', 'displayName': 'Zoe Hart', 'emailAddress': 'zoe.hart@example.com', 'active': True, 'accountType': 'atlassian'}])
+    store.save({**state(anomaly(KEY)), 'initialized': True}, None)
+    with TestClient(create_app(settings(), store, kube=Kube(root=tmp_path), jira=jira)) as c:
+        c.post('/api/admin/users', json={'email': 'carol@example.com', 'name': 'Carol', 'role': 'operator', 'password': 'correct horse battery'}, headers=AUTH)
+
+        # when
+        everyone = c.get('/api/assignable', params={'q': ''}, headers=AUTH)
+        narrowed = c.get('/api/assignable', params={'q': 'zo'}, headers=AUTH)
+        jira.fail = True
+        down = c.get('/api/assignable', params={'q': 'zo'}, headers=AUTH)
+        anonymous = c.get('/api/assignable', params={'q': 'zo'})
+
+    # then
+    assert everyone.json()['jira'] == 'idle' and {'name': 'Carol', 'email': 'carol@example.com', 'source': 'skopax'} in everyone.json()['people'] and all(p['source'] == 'skopax' for p in everyone.json()['people'])
+    assert narrowed.json()['jira'] == 'ok' and narrowed.json()['people'][-1] == {'name': 'Zoe Hart', 'email': 'zoe.hart@example.com', 'source': 'jira'}
+    assert down.json()['jira'] == 'error' and down.json()['jiraText'] and all(p['source'] == 'skopax' for p in down.json()['people'])
+    assert anonymous.status_code == 401
+
+
 def test_take_replaces_a_picked_assignee_and_a_jira_link_keeps_the_picked_one_but_still_links_the_ticket(store: Store):
     # given
     link = '[card](https://skopax.example.com/#a=log%7Ca%7CERROR%7Clinked)'

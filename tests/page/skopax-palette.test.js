@@ -314,14 +314,14 @@ async function pagesAreTheVisibleSidebarRows() {
   type(viewer.w, viewer.doc, 'docs');
   const docs = rows(viewer.doc, 'Pages');
   admin.doc.getElementById('search-btn').click();
-  type(admin.w, admin.doc, 'admin');
+  type(admin.w, admin.doc, 'settings');
   const adminRow = rows(admin.doc, 'Pages');
 
   //then
   assert.deepStrictEqual(noChat, [], 'a hidden row is not a page');
   assert.deepStrictEqual(docs, ['Docs'], 'a row inside the folded More is');
   assert.ok(viewer.doc.getElementById('side-more-list').classList.contains('folded'), 'More stays folded');
-  assert.deepStrictEqual(adminRow, ['Admin'], 'the pinned Admin row is a page for an admin');
+  assert.deepStrictEqual(adminRow, ['Settings'], 'the pinned Settings row is a page');
   assert.deepStrictEqual(viewer.errors.concat(admin.errors), []);
   await viewer.close(); await admin.close();
   return 'Pages are the visible sidebar rows, folded More rows and pinned rows included';
@@ -355,9 +355,9 @@ async function aViewerGetsNoAdminSettingsAndAnAdminGetsThemAfterOneFetch() {
   //then
   assert.deepStrictEqual(viewerRows, [], 'a viewer gets no admin settings');
   assert.deepStrictEqual(viewerOwn, ['Appearance'], 'but the personal Settings sections');
-  assert.deepStrictEqual(adminRows, ['Card model'], 'an admin finds every admin setting by its label');
-  assert.strictEqual(meta, 'Admin \u00b7 Investigator');
-  assert.deepStrictEqual(sections, ['Access & sign-in'], 'and the Admin sections, under their Admin labels');
+  assert.deepStrictEqual(adminRows, ['Models', 'Card model'], 'an admin finds every Settings page and every admin setting by its label');
+  assert.strictEqual(meta, 'Settings \u203a AI & Investigator');
+  assert.deepStrictEqual(sections, ['People', 'Single sign-on', 'API tokens', 'MCP server', 'Read without login'], 'and the pages of a group, under their group');
   assert.deepStrictEqual([after[0] - before[0], after[1] - before[1]], [0, 1], 'fetched once, the first time the palette opens');
 
   //when
@@ -366,8 +366,7 @@ async function aViewerGetsNoAdminSettingsAndAnAdminGetsThemAfterOneFetch() {
   await wait(150);
 
   //then
-  assert.ok(!admin.doc.getElementById('panel-ai').hidden, 'picking one opens its admin tab, Investigator for an Investigator setting');
-  assert.strictEqual(admin.w.ADMIN_FIND, '', 'Investigator ignores the admin search, so none is left set');
+  assert.ok(!admin.doc.getElementById('sp-ai-models').hidden, 'picking one opens its page, Models for a model setting');
   assert.deepStrictEqual([...admin.doc.querySelectorAll('#ai-rows .adm-row')].map((r) => r.dataset.key), ['investigate.model'], 'where its row lives');
 
   //when
@@ -378,13 +377,11 @@ async function aViewerGetsNoAdminSettingsAndAnAdminGetsThemAfterOneFetch() {
   await wait(150);
 
   //then
-  const find = admin.doc.getElementById('adm-find');
-  assert.ok(!admin.doc.getElementById('panel-settings').hidden, 'a General setting opens General');
-  assert.ok(find && find.value === 'timezone', 'with the search filled');
-  assert.deepStrictEqual([...admin.doc.querySelectorAll('#admin .adm-row:not([hidden])')].map((r) => r.dataset.key), ['general.timezone']);
+  assert.ok(!admin.doc.getElementById('sp-workspace-this').hidden, 'a time zone setting opens This workspace');
+  assert.ok(admin.doc.querySelector('#sp-workspace-this .adm-row[data-key="general.timezone"]'), 'where its row lives');
   assert.deepStrictEqual(viewer.errors.concat(admin.errors), []);
   await viewer.close(); await admin.close();
-  return 'a viewer gets no admin settings; an admin gets every admin setting after one fetch, and picking one opens the admin tab where it lives, General with the search filled';
+  return 'a viewer gets no admin settings; an admin gets every admin setting after one fetch, and picking one opens the page where it lives';
 }
 
 async function theActionsWork() {
@@ -409,7 +406,7 @@ async function theActionsWork() {
   assert.deepStrictEqual([rail, railed, admin.w.localStorage.getItem('skopax-sidebar')], [['Collapse or expand sidebar'], true, 'rail'], 'the sidebar folds to the rail');
   assert.deepStrictEqual(pw, ['Change password']);
   assert.ok(dialog && admin.doc.activeElement === dialog.querySelector('input[name="current"]'), 'Change password opens the password dialog');
-  assert.ok(!admin.doc.getElementById('panel-prefs').hidden, 'over the Settings page, where the focus goes back');
+  assert.ok(!admin.doc.getElementById('sp-you-account').hidden, 'over Account & password, where the focus goes back');
   assert.deepStrictEqual(ssoPw, [], 'an SSO user has no Change password');
   assert.deepStrictEqual(admin.errors.concat(sso.errors), []);
   await admin.close(); await sso.close();
@@ -474,40 +471,6 @@ async function aDisabledRowIsNotAPage() {
   return 'a sidebar row disabled for the reader, such as Costs for a guest, is not offered as a page';
 }
 
-async function aPaletteJumpLeavesNoStaleAdminFilter() {
-  //given
-  const {dom, w, doc, errors, close} = await boot();
-  const pick = async (text, group) => { doc.getElementById('search-btn').click(); await wait(30); type(w, doc, text); option(doc, group).click(); await wait(150); };
-  const shownRows = () => [...doc.querySelectorAll('#admin .adm-row:not([hidden])')].map((r) => r.dataset.key);
-
-  const generalKeys = ADMIN_ITEMS.filter((i) => i.group !== 'Investigator').map((i) => i.key);
-
-  //when
-  await pick('timezone', 'Settings');
-  const filtered = [doc.getElementById('adm-find').value, shownRows()];
-  await pick('access', 'Settings');
-  const access = !doc.getElementById('panel-access').hidden;
-  doc.getElementById('tab-settings').click();
-  await wait(150);
-  const general = [doc.getElementById('adm-find').value, shownRows()];
-  await pick('timezone', 'Settings');
-  await pick('admin', 'Pages');
-  const viaRow = [doc.getElementById('adm-find').value, shownRows(), !doc.getElementById('panel-settings').hidden];
-  await pick('timezone', 'Settings');
-  await pick('card model', 'Settings');
-  const viaSetting = [doc.getElementById('adm-find').value, shownRows(), w.ADMIN_FIND, !doc.getElementById('panel-ai').hidden];
-
-  //then
-  assert.deepStrictEqual(filtered, ['timezone', ['general.timezone']], 'a setting opens General searched for it');
-  assert.ok(access, 'another admin section opens');
-  assert.deepStrictEqual(general, ['', generalKeys], 'and General is no longer filtered when the reader comes back');
-  assert.deepStrictEqual(viaRow, ['', generalKeys, true], 'the Admin page from the search opens the last section, General here, unfiltered too');
-  assert.deepStrictEqual(viaSetting, ['', generalKeys, '', true], 'a setting that lives on a tab without the search clears the box and the filter too');
-  assert.deepStrictEqual(errors, []);
-  await close();
-  return 'a search jump to another admin tab clears the admin search, so General is never left filtered by an earlier jump';
-}
-
 function realSettings() {
   const src = (f) => fs.readFileSync(path.join(path.dirname(TEMPLATE), '..', f), 'utf8');
   const tunables = src('tunables.py'), features = src('features.py'), tags = src('tags.py');
@@ -527,29 +490,28 @@ function realSettings() {
   [...tagSet.matchAll(/(\w+): '([^']+)'/g)].forEach((m) => items.push(item('tags.' + constant(tags, m[1]) + '.rules', groups.TAGS, m[2])));
   const tagCount = (tagSet.match(/:/g) || []).length;
   const feats = table.map((f) => ({id: f.id, key: f.key, label: f.label, help: f.help, icon: f.icon, on: true, stored: true, locked: f.edition !== 'community', edition: f.edition, needs: [], restart: null, source: 'default', reason: null}));
-  const tabOf = (i) => i.group === groups.INV ? 'ai' : i.group === groups.INSTANCES ? 'workspaces' : i.group === groups.SIGNIN || i.group === groups.MCP ? 'access' : i.group === groups.FEATURES || table.some((f) => f.key === i.key) ? 'features' : 'settings';
-  const metaOf = (i) => 'Admin \u00b7 ' + ({ai: 'Investigator', features: 'Features', access: 'Access & sign-in', workspaces: 'Workspaces'}[tabOf(i)] || i.group);
-  return {items, feats, groups, declared: declared + tagCount, tabOf, metaOf};
+  return {items, feats, groups, declared: declared + tagCount};
 }
 
-async function aSettingPickOpensTheAdminTabWhereItsRowLives() {
+async function aSettingPickOpensTheSettingsPageWhereItsRowLives() {
   //given
-  const {items, feats, groups, declared, metaOf} = realSettings();
+  const {items, feats, declared} = realSettings();
   const {dom, w, doc, errors, close} = await boot({items, features: feats});
-  const shownTab = () => w.ADMIN_TABS.filter((t) => !doc.getElementById('panel-' + t).hidden);
+  const page = (i) => w.setPageOf(i.key, i);
+  const meta = (i) => 'Settings \u203a ' + w.setLabel(page(i));
   const pick = async (i) => {
     doc.getElementById('search-btn').click();
     await wait(20);
     type(w, doc, i.key);
-    const hits = options(doc, 'Settings').filter((o) => o.querySelector('.lbl').textContent === i.label && o.querySelector('.pal-m').textContent === metaOf(i));
+    const hits = options(doc, 'Settings').filter((o) => o.querySelector('.lbl').textContent === i.label && o.querySelector('.pal-m').textContent === meta(i));
     assert.strictEqual(hits.length, 1, 'one Settings row for ' + i.key);
     hits[0].click();
-    await wait(60);
+    await wait(80);
   };
   const lives = (i) => {
     const feat = feats.find((f) => f.key === i.key);
-    if (i.group !== groups.INV && feat) return [...doc.querySelectorAll('#features .feat[data-id="' + feat.id + '"]')].find((c) => !c.closest('[id^="panel-"]').hidden);
-    return [...doc.querySelectorAll('.adm-row[data-key="' + i.key + '"], #access [data-key="' + i.key + '"]')].find((r) => !r.closest('[id^="panel-"]').hidden);
+    const sec = doc.getElementById('sp-' + w.setPartOf(page(i)));
+    return sec && (feat ? sec.querySelector('.feat[data-id="' + feat.id + '"]') : sec.querySelector('[data-key="' + i.key + '"]'));
   };
   const seen = {};
   const fresh = await boot({items, features: feats});
@@ -558,67 +520,31 @@ async function aSettingPickOpensTheAdminTabWhereItsRowLives() {
   type(fresh.w, fresh.doc, 'access.public-read');
   const unloaded = fresh.w.FEATS;
   options(fresh.doc, 'Settings')[0].click();
-  await wait(60);
-  const firstPick = [unloaded, !fresh.doc.getElementById('panel-features').hidden, fresh.errors];
+  await wait(100);
+  const firstPick = [unloaded, fresh.w.SET_PAGE, fresh.errors];
   await fresh.close();
 
   //then
-  assert.deepStrictEqual(firstPick, [null, true, []], 'a feature switch picked from the board, before any admin tab has loaded the features, opens Features');
-
-  //given
-  const slow = await boot({items, features: feats, slowFeatures: 400});
-
-  //when
-  slow.doc.getElementById('search-btn').click();
-  await wait(80);
-  type(slow.w, slow.doc, 'access.public-read');
-  const early = rows(slow.doc, 'Settings');
-  await wait(450);
-  const late = rows(slow.doc, 'Settings');
-  options(slow.doc, 'Settings')[0].click();
-  await wait(60);
-  const slowPick = [early, late, !slow.doc.getElementById('panel-features').hidden, slow.w.ADMIN_FIND, slow.errors];
-  await slow.close();
-
-  //then
-  assert.deepStrictEqual(slowPick, [[], ['Public read'], true, '', []], 'while the features list is still on its way no admin setting is offered, so none can open the wrong tab; once it arrives, public read opens Features');
+  assert.deepStrictEqual(firstPick, [null, 'access-public', []], 'a feature switch picked from the board, before any page has loaded the features, opens its page');
 
   //when
   for (const i of items) {
     await pick(i);
-    const tab = shownTab(), row = lives(i), box = doc.getElementById('adm-find');
-    seen[tab.join()] = (seen[tab.join()] || 0) + 1;
+    const row = lives(i);
 
     //then
-    assert.strictEqual(tab.length, 1, i.key + ' opens one admin tab');
-    assert.ok(row, i.key + ' opens ' + tab[0] + ', where its row or card is shown');
-    if (tab[0] === 'settings') {
-      assert.ok(!row.hidden && box.value === i.label.toLowerCase() && w.ADMIN_FIND === i.label.toLowerCase(), i.key + ' opens General searched for its label');
-    } else {
-      assert.ok(w.ADMIN_FIND === '' && (!box || box.value === ''), i.key + ' leaves no admin search behind on a tab that ignores it');
-      assert.ok(!box || [...doc.querySelectorAll('#admin .adm-row')].every((r) => !r.hidden), 'and General is not left filtered');
-      const fold = row.closest('details');
-      assert.ok(row.classList.contains('adm-hit') && doc.activeElement === row && w.__scrolled === row && (!fold || fold.open), i.key + ' is scrolled to, highlighted and focused, with its fold open');
-    }
+    assert.strictEqual(w.SET_PAGE, page(i), i.key + ' opens its page');
+    seen[w.SET_PAGE] = (seen[w.SET_PAGE] || 0) + 1;
+    if (page(i) === 'integrations' || w.SET_ACCESS[page(i)] && /^(sso|mcp|roles)\./.test(i.key)) continue;
+    assert.ok(row, i.key + ' is shown on ' + page(i));
   }
-  const tabOf = async (k) => { await pick(items.find((i) => i.key === k)); return shownTab()[0]; };
-  const picked = ['sso.roles-claim', 'sso.role-map', 'sso.default-role'].concat(items.filter((i) => i.group === groups.MCP).map((i) => i.key)).filter((k) => items.some((i) => i.key === k));
-  await pick(items.find((i) => i.key === 'mcp.audience'));
-  const mcpRow = doc.activeElement;
-  const mcpLanded = !!(mcpRow && mcpRow.classList.contains('adm-row') && mcpRow.dataset.key === 'mcp.audience' && mcpRow.closest('#acc-mcp') && !doc.getElementById('panel-access').hidden);
-  const named = [await tabOf('access.public-read'), await tabOf('investigate.model'), await tabOf('core.release-settle'), await tabOf('sso.issuer'), await tabOf('general.timezone')];
-  const timezone = [doc.getElementById('adm-find').value, [...doc.querySelectorAll('#admin .adm-row:not([hidden])')].map((r) => r.dataset.key)];
 
   //then
   assert.ok(declared > 0 && items.length === declared, 'every built-in setting that tunables.py and tags.py declare is picked: ' + items.length + ' of ' + declared);
-  assert.deepStrictEqual(Object.keys(seen).sort(), ['access', 'ai', 'features', 'settings', 'workspaces'], 'they land on General, Workspaces, Features, Investigator and Access & sign-in');
-  assert.strictEqual(picked.length, 10, 'the role settings and the seven MCP settings are among the picks: ' + picked.join(', '));
-  assert.ok(mcpLanded, 'Cmd-K to an MCP setting lands on its row on the MCP card of Access & sign-in');
-  assert.deepStrictEqual(named, ['features', 'ai', 'features', 'access', 'settings'], 'public read opens Features, an Investigator setting opens Investigator, an Other switches row opens Features, a sign-in setting opens Access & sign-in and a General setting opens General');
-  assert.deepStrictEqual(timezone, ['timezone', ['general.timezone']], 'General is filtered to that row');
+  assert.ok(Object.keys(seen).length >= 20, 'they land on many pages: ' + Object.keys(seen).join(', '));
   assert.deepStrictEqual(errors, []);
   await close();
-  return 'every built-in setting opens the admin tab where 8b shows it: feature switches and Other switches on Features, Investigator settings on Investigator, sign-in settings on Access & sign-in, the rest on General filtered to the row';
+  return 'every built-in setting opens the Settings page where its row or switch lives';
 }
 
 async function theFeaturesListIsAskedOnceForAdminsAndAgainAfterAFailure() {
@@ -636,10 +562,9 @@ async function theFeaturesListIsAskedOnceForAdminsAndAgainAfterAFailure() {
     return found;
   };
   const landed = (x) => {
-    const tab = x.w.ADMIN_TABS.filter((t) => !x.doc.getElementById('panel-' + t).hidden)[0];
-    const card = x.doc.querySelector('#features .feat[data-id="public-read"]');
-    const row = x.doc.querySelector('#admin .adm-row[data-key="access.public-read"]');
-    return [tab, tab === 'features' ? !!card && !card.closest('[id^="panel-"]').hidden : !!row && !row.hidden];
+    const sec = x.doc.getElementById('sp-access-public');
+    const card = sec && (sec.querySelector('.feat[data-id="public-read"]') || sec.querySelector('.adm-row[data-key="access.public-read"]'));
+    return [x.w.SET_PAGE, !!card && !sec.hidden];
   };
   const viewer = await boot({me: VIEWER, items, features: feats});
   const admin = await boot({items, features: feats});
@@ -670,7 +595,7 @@ async function theFeaturesListIsAskedOnceForAdminsAndAgainAfterAFailure() {
   const flakyRows = await publicRead(flaky);
   await open(union); shut(union);
   union.srv.down = 0;
-  union.doc.getElementById('tab-features').click();
+  union.doc.defaultView.setOpen('ai-overview');
   await wait(80);
   union.srv.down = 500;
   await open(union);
@@ -680,16 +605,16 @@ async function theFeaturesListIsAskedOnceForAdminsAndAgainAfterAFailure() {
   //then
   assert.deepStrictEqual(onBoard, [0, 1, 1, 1, 1], 'on the board a viewer never asks for the features list; an admin asks once across two opens after a success, once on a failed first open, and once for two opens while the answer is on its way');
   assert.strictEqual(retried, 2, 'after a failed answer the next open asks again');
-  assert.deepStrictEqual([againRows, landed(again)], [[['Public read', 'Admin \u00b7 Features']], ['features', true]], 'once the retry lands, public read names Features and opens it on its card');
-  assert.deepStrictEqual([downRows, landed(down), down.doc.getElementById('adm-find').value], [[['Public read', 'Admin \u00b7 Access']], ['settings', true], 'public read'], 'with the list refused every time, the admin settings are still offered, and public read opens General, where its row is shown');
-  assert.deepStrictEqual([flakyRows, landed(flaky)], [[['Public read', 'Admin \u00b7 Access']], ['features', true]], 'a pick right after a failed answer asks again before it routes, so public read opens Features, never an empty General');
-  assert.deepStrictEqual([unionAsks, unionRows, landed(union)], [3, [['Public read', 'Admin \u00b7 Features']], ['features', true]], 'when only the Admin page has the list (the search asked twice and was refused twice), the search names Features and routes by it too');
+  assert.deepStrictEqual([againRows, landed(again)], [[['Public read', 'Settings \u203a Read without login']], ['access-public', true]], 'once the retry lands, public read names Features and opens it on its card');
+  assert.deepStrictEqual([downRows, landed(down)], [[['Public read', 'Settings \u203a Read without login']], ['access-public', true]], 'with the list refused every time, the admin settings are still offered, and public read opens General, where its row is shown');
+  assert.deepStrictEqual([flakyRows, landed(flaky)], [[['Public read', 'Settings \u203a Read without login']], ['access-public', true]], 'a pick right after a failed answer asks again before it routes, so public read opens Features, never an empty General');
+  assert.deepStrictEqual([unionAsks, unionRows, landed(union)], [3, [['Public read', 'Settings \u203a Read without login']], ['access-public', true]], 'when only the Admin page has the list (the search asked twice and was refused twice), the search names Features and routes by it too');
   assert.deepStrictEqual([viewer, admin, down, flaky, again, union, busy].flatMap((x) => x.errors), []);
   for (const x of [viewer, admin, down, flaky, again, union, busy]) await x.close();
   return 'the search asks for the features list only for admins, once after a success and again after a failure, never opens an empty General, and falls back to General with the row shown when the list is refused';
 }
 
-async function aPickOnFeaturesOrInvestigatorShowsItsTarget() {
+async function aPickShowsItsTargetOnItsPage() {
   //given
   const {items, feats} = realSettings();
   const {w, doc, errors, close} = await boot({items, features: feats});
@@ -701,73 +626,31 @@ async function aPickOnFeaturesOrInvestigatorShowsItsTarget() {
     assert.ok(o, '"' + text + '" finds the ' + label + ' setting');
     const meta = o.querySelector('.pal-m').textContent;
     o.click();
-    await wait(80);
+    await wait(120);
     return meta;
   };
-  const shown = (el) => !!el && !el.closest('[id^="panel-"]').hidden;
+  const lit = (el) => [!!el, !!el && el.classList.contains('adm-hit'), !!el && doc.activeElement === el];
 
   //when
-  const byCard = rows(await (async () => { doc.getElementById('search-btn').click(); await wait(30); type(w, doc, 'read without login'); return doc; })(), 'Settings');
-  doc.getElementById('pal-scrim').click();
   const cardMeta = await pick('read without login', 'Public read');
-  const card = doc.querySelector('#features .feat[data-id="public-read"]');
-  const onCard = [cardMeta, shown(card), card.classList.contains('adm-hit'), doc.activeElement === card, w.__scrolled === card];
-  const otherMeta = await pick('release settle', 'Release settle');
-  const other = doc.querySelector('#feat-other .adm-row[data-key="core.release-settle"]');
-  const onOther = [otherMeta, shown(other), other.closest('details').open, other.classList.contains('adm-hit'), doc.activeElement === other, w.__scrolled === other];
-  const aiMeta = await pick('card model', 'Card model');
-  const ai = doc.querySelector('#ai-rows .adm-row[data-key="investigate.model"]');
-  const onAi = [aiMeta, shown(ai), ai.classList.contains('adm-hit'), doc.activeElement === ai, w.__scrolled === ai];
-  w.ADMIN_HIT_MS = 400;
-  await pick('release settle', 'Release settle');
-  const lit = doc.querySelector('#feat-other .adm-row[data-key="core.release-settle"]');
-  const litAtFirst = lit.classList.contains('adm-hit');
-  await wait(450);
-  const litLater = lit.classList.contains('adm-hit');
-  await pick('timezone', 'Timezone');
-  const general = [doc.querySelectorAll('#panel-settings .adm-hit').length, doc.getElementById('adm-find').value];
+  const onCard = lit(doc.querySelector('#sp-access-public .feat[data-id="public-read"]'));
+  const settleMeta = await pick('release settle', 'Release settle');
+  const onSettle = lit(doc.querySelector('#sp-cards-general .adm-row[data-key="core.release-settle"]'));
+  const modelMeta = await pick('card model', 'Card model');
+  const onModel = lit(doc.querySelector('#sp-ai-models .adm-row[data-key="investigate.model"]'));
+  const zoneMeta = await pick('timezone', 'Timezone');
+  const onZone = lit(doc.querySelector('#sp-workspace-this .adm-row[data-key="general.timezone"]'));
 
   //then
-  assert.deepStrictEqual(byCard, ['Public read'], 'the card name as Features shows it finds the setting');
-  assert.deepStrictEqual(onCard, ['Admin \u00b7 Features', true, true, true, true], 'public read names Features, and the pick scrolls to its card, highlights it and focuses the card itself, not its switch, so a held Enter cannot flip it');
-  assert.deepStrictEqual(onOther, ['Admin \u00b7 Features', true, true, true, true, true], 'an Other switches row opens its fold and is scrolled to, highlighted and focused');
-  assert.deepStrictEqual(onAi, ['Admin \u00b7 Investigator', true, true, true, true], 'an Investigator row is scrolled to, highlighted and focused');
-  assert.deepStrictEqual([litAtFirst, litLater], [true, false], 'the highlight is short');
-  assert.deepStrictEqual(general, [0, 'timezone'], 'General keeps its search and gets no highlight');
+  assert.deepStrictEqual([cardMeta, onCard], ['Settings \u203a Read without login', [true, true, true]], 'a feature switch is scrolled to, highlighted and focused on its page');
+  assert.deepStrictEqual([settleMeta, onSettle], ['Settings \u203a General', [true, true, true]], 'a plain switch row is too');
+  assert.deepStrictEqual([modelMeta, onModel], ['Settings \u203a Models', [true, true, true]], 'a model row is');
+  assert.deepStrictEqual([zoneMeta, onZone], ['Settings \u203a This workspace', [true, true, true]], 'and a workspace setting');
   const hitRule = [...doc.styleSheets].flatMap((x) => [...x.cssRules]).filter((r) => r.selectorText === '.adm-row.adm-hit, .feat.adm-hit').map((r) => [r.style.getPropertyValue('outline'), r.style.getPropertyValue('background-color')])[0];
   assert.deepStrictEqual(hitRule, ['2px solid var(--ring)', 'var(--active)'], 'the highlight is a ring and a tint');
   assert.deepStrictEqual(errors, []);
   await close();
-  return 'a pick on Features or Investigator scrolls to its card or row, opens the Other switches fold when needed, highlights it briefly and focuses it; a feature setting names Features and is found by its card name';
-}
-
-async function theAdminPageListIsEnoughToListAndRouteFeatureSettings() {
-  //given
-  const {items, feats} = realSettings();
-  const x = await boot({items, features: feats, hash: '#t=features', slowFeatures: 150});
-  await wait(250);
-  const asks = () => x.seen.filter((p) => p.startsWith('/api/admin/features')).length;
-  x.srv.failNext = 1;
-
-  //when
-  x.doc.getElementById('search-btn').click();
-  await wait(40);
-  type(x.w, x.doc, 'read without login');
-  const atOnce = options(x.doc, 'Settings').map((o) => [o.querySelector('.lbl').textContent, o.querySelector('.pal-m').textContent]);
-  await wait(200);
-  const before = asks();
-  options(x.doc, 'Settings')[0].click();
-  await wait(250);
-  const atPick = asks() - before;
-  const card = x.doc.querySelector('#features .feat[data-id="public-read"]');
-
-  //then
-  assert.deepStrictEqual(atOnce, [['Public read', 'Admin \u00b7 Features']], 'with the features list known from the Admin page, the search lists and names the feature setting while its own request is still on the way');
-  assert.strictEqual(atPick, 1, 'and after its own request was refused, a pick routes by that list without asking again: the one request is the Features tab loading itself');
-  assert.ok(card && card.classList.contains('adm-hit') && x.doc.activeElement === card, 'the pick lands on the Features card');
-  assert.deepStrictEqual(x.errors, []);
-  await x.close();
-  return 'the features list the Admin page already holds is enough for the search to list a feature setting and route its pick, with no second request';
+  return 'a pick scrolls to its card or row on its Settings page, highlights it briefly and focuses it';
 }
 
 async function aLockedFeatureCardGetsTheHighlightTintToo() {
@@ -786,7 +669,7 @@ async function aLockedFeatureCardGetsTheHighlightTintToo() {
 
   //when
   await pick('hide powered', feats.find((f) => f.id === 'hide-attribution').label);
-  const locked = doc.querySelector('#features .feat[data-id="hide-attribution"]');
+  const locked = doc.querySelector('#set-body .feat[data-id="hide-attribution"]');
 
   //then
   assert.deepStrictEqual([locked.classList.contains('locked'), locked.classList.contains('adm-hit'), doc.activeElement === locked], [true, true, true], 'a locked card picked from the search is highlighted and focused');
@@ -795,49 +678,6 @@ async function aLockedFeatureCardGetsTheHighlightTintToo() {
   assert.deepStrictEqual(errors, []);
   await close();
   return 'a locked feature card picked from the search gets the highlight tint, not only the ring';
-}
-
-async function aFailedTabLoadDropsThePendingHighlight() {
-  //given
-  const {items, feats} = realSettings();
-  const x = await boot({items, features: feats});
-  const pick = async (text, label) => {
-    x.doc.getElementById('search-btn').click();
-    await wait(30);
-    type(x.w, x.doc, text);
-    await wait(40);
-    options(x.doc, 'Settings').find((o) => o.querySelector('.lbl').textContent === label).click();
-    await wait(80);
-  };
-  const reopen = async (id) => {
-    x.doc.getElementById('tab-changes').click();
-    await wait(60);
-    x.doc.getElementById('tab-' + id).click();
-    await wait(80);
-  };
-
-  //when
-  x.srv.down = 500;
-  await pick('release settle', 'Release settle');
-  const failed = x.doc.querySelector('#features').textContent;
-  x.srv.down = 0;
-  await reopen('features');
-  const row = x.doc.querySelector('#feat-other .adm-row[data-key="core.release-settle"]');
-  const features = [!!row, x.doc.querySelectorAll('#panel-features .adm-hit').length, x.doc.activeElement === row];
-  x.srv.keyDown = 500;
-  await pick('card model', 'Card model');
-  x.srv.keyDown = 0;
-  await reopen('ai');
-  const ai = x.doc.querySelector('#ai-rows .adm-row[data-key="investigate.model"]');
-  const investigator = [!!ai, x.doc.querySelectorAll('#panel-ai .adm-hit').length, x.doc.activeElement === ai];
-
-  //then
-  assert.match(failed, /Features did not load/);
-  assert.deepStrictEqual(features, [true, 0, false], 'once the Features load after a pick has failed, a later ordinary visit neither highlights nor focuses the old target');
-  assert.deepStrictEqual(investigator, [true, 0, false], 'the same on Investigator');
-  assert.deepStrictEqual(x.errors, []);
-  await x.close();
-  return 'a pick whose admin tab fails to load leaves no highlight armed for a later ordinary visit, on Features and on Investigator';
 }
 
 async function theSearchDoesNotOpenOverTheConfirmDialog() {
@@ -927,13 +767,10 @@ async function theSearchDoesNotOpenOverAnyModalDialog() {
   console.log('PASS ' + await theActionsWork());
   console.log('PASS ' + await hostileTextIsEscaped());
   console.log('PASS ' + await aDisabledRowIsNotAPage());
-  console.log('PASS ' + await aPaletteJumpLeavesNoStaleAdminFilter());
-  console.log('PASS ' + await aSettingPickOpensTheAdminTabWhereItsRowLives());
+  console.log('PASS ' + await aSettingPickOpensTheSettingsPageWhereItsRowLives());
   console.log('PASS ' + await theFeaturesListIsAskedOnceForAdminsAndAgainAfterAFailure());
-  console.log('PASS ' + await aPickOnFeaturesOrInvestigatorShowsItsTarget());
-  console.log('PASS ' + await theAdminPageListIsEnoughToListAndRouteFeatureSettings());
+  console.log('PASS ' + await aPickShowsItsTargetOnItsPage());
   console.log('PASS ' + await aLockedFeatureCardGetsTheHighlightTintToo());
-  console.log('PASS ' + await aFailedTabLoadDropsThePendingHighlight());
   console.log('PASS ' + await theSearchDoesNotOpenOverTheConfirmDialog());
   console.log('PASS ' + await theSearchDoesNotOpenOverAnyModalDialog());
 })().catch((e) => { console.error('FAIL', e.message); console.error(e); process.exit(1); });

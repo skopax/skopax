@@ -17,9 +17,10 @@ const PLAIN = 'log|shop-web|ERROR|plain';
 const CRIT = 'log|shop-web|ERROR|crit';
 const HIGH = 'log|shop-web|ERROR|high';
 const LONG_NAME = 'Alexandria Montgomery-Featherstonehaugh';
+const pack = (lang) => JSON.parse(fs.readFileSync(path.join(path.dirname(TEMPLATE), '..', 'locale', lang, 'page.json'), 'utf8')).page;
 const WORDS = {
-  en: {long: 'Stopped firing \u00b7 awaiting action \u00b7 assigned to ' + LONG_NAME},
-  tr: {long: 'Sinyal durdu \u00b7 aksiyon bekleniyor \u00b7 atanan: ' + LONG_NAME},
+  en: {badge: 'Stopped firing', wait: 'waiting to be addressed'},
+  tr: {badge: pack('tr')['Stopped firing'], wait: pack('tr')['waiting to be addressed']},
 };
 
 function card(key, num, extra) {
@@ -69,7 +70,7 @@ async function boot(lang, view) {
 
 const tileOf = (doc, key) => [...doc.querySelectorAll('#anoms .tile')].find((t) => t.dataset.key === key);
 
-async function theTileHoldsNoStatusTagAndTheDrawerKeepsTheLongForm(lang) {
+async function theTileHoldsNoStatusTagAndTheDrawerSaysTheStatusOnce(lang) {
   //given
   const words = WORDS[lang];
   const {doc, errors} = await boot(lang);
@@ -80,7 +81,9 @@ async function theTileHoldsNoStatusTagAndTheDrawerKeepsTheLongForm(lang) {
   const initials = tileOf(doc, WAITING).querySelector('.tile-top .tile-asg').textContent;
   tileOf(doc, WAITING).querySelector('.tile-open').click();
   await wait(60);
-  const drawerStatus = doc.querySelector('.card-drawer .inc-tags .tag.k-cleared').textContent;
+  const drawerBadge = doc.querySelector('.card-drawer .c-status .spill').textContent;
+  const drawerLine = doc.querySelector('.card-drawer .card-state').textContent;
+  const drawerChip = doc.querySelector('.card-drawer .inc-tags .tag.k-cleared');
   const drawer = doc.querySelector('.card-drawer');
   assert.strictEqual(drawer.getAttribute('aria-label'), 'checkout-service / ERROR');
   drawer.querySelector('.cd-close').click();
@@ -92,7 +95,9 @@ async function theTileHoldsNoStatusTagAndTheDrawerKeepsTheLongForm(lang) {
   assert.deepStrictEqual(footTags, [0, 0, 0], 'the tile footer holds no stopped or investigated tag');
   assert.deepStrictEqual(topLine, ['sev', 'tile-num', 'tile-age', 'tile-asg'], 'the top line has severity, number, age and the owner');
   assert.strictEqual(initials, 'AM', 'owner initials');
-  assert.ok(drawerStatus.startsWith(words.long + ' '), 'the tag row in the drawer keeps the long form: ' + drawerStatus);
+  assert.strictEqual(drawerBadge, words.badge, 'the drawer header says the status once');
+  assert.ok(drawerLine.includes(words.wait) && drawerLine.includes(LONG_NAME) && !drawerLine.startsWith(words.badge), 'the line under it adds the wait and the owner without repeating the status: ' + drawerLine);
+  assert.strictEqual(drawerChip, null, 'no third status chip in the drawer');
   assert.strictEqual(bareLabel, 'shop / KubePodNotReady', 'the drawer of a no-service card never says a bare dash');
   assert.deepStrictEqual(errors, []);
   return lang;
@@ -331,8 +336,8 @@ async function hoveringABadgeShowsOnlyTheBadgeTooltip() {
 
 (async () => {
   const jobs = [
-    ['tile tag en', () => theTileHoldsNoStatusTagAndTheDrawerKeepsTheLongForm('en')],
-    ['tile tag tr', () => theTileHoldsNoStatusTagAndTheDrawerKeepsTheLongForm('tr')],
+    ['tile tag en', () => theTileHoldsNoStatusTagAndTheDrawerSaysTheStatusOnce('en')],
+    ['tile tag tr', () => theTileHoldsNoStatusTagAndTheDrawerSaysTheStatusOnce('tr')],
     ['no service', noServiceNeverShowsABareDash],
     ['shared name', theSharedNameIsUsedInTheSearchTheGroupListAndTheClosedList],
     ['tile css', async () => tilesWrapInsideTheColumn()],

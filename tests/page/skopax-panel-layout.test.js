@@ -89,7 +89,8 @@ async function theTopReadsPlainly() {
   assert.strictEqual(art.querySelector('.card-todo p').textContent, 'Roll back the last deploy.');
   assert.ok(!art.querySelector('.card-what').closest('.tech-fold') && !art.querySelector('.card-todo').closest('.tech-fold'));
   const st = art.querySelector('.card-state');
-  assert.ok(st && st.textContent === 'Open' && /^Open \u00b7 first seen /.test(st.title), st && st.textContent + ' / ' + st.title);
+  assert.ok(st && /^first seen \d/.test(st.textContent) && /^Open \u00b7 first seen /.test(st.title), st && st.textContent + ' / ' + st.title);
+  assert.strictEqual(art.querySelector('.inc-title .c-status').textContent.trim(), 'Open', 'the badge says the status, the line only adds the time');
   const close = art.querySelector('.follow-close');
   assert.ok(close && /^Closes as Fixed at /.test(close.textContent), 'the announced close shows at the top');
   assert.ok(art.querySelector('.tech-fold .what') && art.querySelector('.tech-fold .what').textContent === '5 ERROR lines in 10 min', 'the technical what moves into the fold');
@@ -200,10 +201,11 @@ async function theRestIsUnderMore() {
   //then
   assert.deepStrictEqual([more.getAttribute('aria-expanded'), box.hidden], ['true', false]);
   const names = kids(box);
-  ['Mute 24 h', 'Mute 1 w', 'Known noise', 'Start progress', 'Investigate', 'Group', 'Change severity', 'Create Jira task', 'Link ticket', 'Copy link', 'Send to Slack', 'ops-channel', 'Keep open'].forEach((n) => assert.ok(names.includes(n), n + ' is under More: ' + names.join(', ')));
+  ['Mute 24 h', 'Mute 1 w', 'Known noise', 'Take with a note', 'Investigate', 'Group', 'Change severity', 'Create Jira task', 'Link ticket', 'Copy link', 'Send to Slack', 'ops-channel', 'Keep open'].forEach((n) => assert.ok(names.includes(n), n + ' is under More: ' + names.join(', ')));
   assert.ok(!names.includes('Reopen'), 'an open card has nothing to reopen');
   const copy = [...box.querySelectorAll('button')].find((b) => said(b) === 'Copy link');
-  assert.ok(!/alone/.test(copy.title) && /#11/.test(copy.title), copy.title);
+  assert.ok(!/alone/.test(copy.dataset.tip) && /#11/.test(copy.dataset.tip), copy.dataset.tip);
+  assert.strictEqual(copy.getAttribute('title'), null, 'no hover tooltip over the items of an open menu');
 
   //when
   [...box.querySelectorAll('button')].find((b) => said(b) === 'Keep open').click();
@@ -230,7 +232,7 @@ async function theRestIsUnderMore() {
   assert.deepStrictEqual(posts.slice(1).map((p) => [p.type, p.key]), [['reopen', MUTED]]);
   assert.deepStrictEqual(errors, []);
   w.close();
-  return 'More holds Mute, Start progress, Reopen when it applies, Investigate, Jira, routes, Copy link, Keep open and the rest';
+  return 'More holds Mute, Take with a note, Reopen when it applies, Investigate, Jira, routes, Copy link, Keep open and the rest';
 }
 
 async function aPastCardKeepsOnlyWhatMakesSense() {
@@ -245,8 +247,8 @@ async function aPastCardKeepsOnlyWhatMakesSense() {
   //then
   assert.deepStrictEqual([...art.querySelector('.card-main').children].map((b) => b.textContent.trim()), ['Ask AI']);
   art.querySelector('button.card-more').click();
-  assert.deepStrictEqual(kids(art.querySelector('.card-more-box')), ['Copy link'], 'a past card gets no Take it, Start progress, Resolve or Reopen');
-  assert.ok(art.querySelector('.card-state').textContent === 'Closed' && /^Closed \u00b7 last seen /.test(art.querySelector('.card-state').title), art.querySelector('.card-state').title);
+  assert.deepStrictEqual(kids(art.querySelector('.card-more-box')), ['Copy link'], 'a past card gets no Take it, Take with a note, Resolve or Reopen');
+  assert.ok(/^last seen /.test(art.querySelector('.card-state').textContent) && /^Closed \u00b7 last seen /.test(art.querySelector('.card-state').title) && art.querySelector('.c-status').textContent.trim() === 'Closed', art.querySelector('.card-state').title);
   assert.ok(!/Stopped firing/.test(art.querySelector('.inc-head').textContent), 'a past card does not read as stopped firing');
   const last = art.querySelector('.last-act');
   assert.ok(last && !last.hidden && last.querySelector('summary').title === 'Last action' && /alice/.test(last.textContent), 'the last action the card API sends shows: ' + (last && last.textContent));
@@ -281,7 +283,7 @@ async function technicalDetailsFold() {
   assert.ok(fold && fold.tagName === 'DETAILS', 'a details element');
   assert.strictEqual(fold.open, false, 'closed by default');
   assert.strictEqual(fold.querySelector('summary').textContent.trim(), 'Technical details');
-  ['.cause-line', '.known', '.already-active', '.line', '.sus', '.keyline', '.follow', '.card-shots', '.kids', '.card-runs', '.sdraft', '.clear-note'].forEach((s) => assert.ok(fold.querySelector(s), s + ' is in the fold'));
+  ['.cause-line', '.known', '.already-active', '.line', '.keyline', '.follow', '.card-shots', '.kids', '.card-runs', '.sdraft', '.clear-note'].forEach((s) => assert.ok(fold.querySelector(s), s + ' is in the fold'));
   assert.ok(/errors stay at zero/.test(fold.querySelector('.follow').textContent) && /Not done yet/.test(fold.querySelector('.follow').textContent));
   assert.ok(/calm since the rollback/.test(fold.querySelector('.clear-note').textContent));
   assert.ok(!art.querySelector('.last-act').closest('.tech-fold'), 'the last action stays in view');
@@ -360,7 +362,8 @@ async function aBareCardReadsClosedWithoutAnEmptyDate() {
   const art = doc.querySelector('.card-drawer article.inc');
 
   //then
-  assert.strictEqual(art.querySelector('.card-state').textContent, 'Closed');
+  assert.strictEqual(art.querySelector('.card-state'), null, 'the badge already says Closed, so there is no second line with nothing to add');
+  assert.strictEqual(art.querySelector('.c-status').textContent.trim(), 'Closed');
   assert.ok(!/Not assessed yet/.test(art.textContent), 'a past card does not invite an investigation it cannot get');
   assert.deepStrictEqual(errors, []);
   w.close();
@@ -417,7 +420,7 @@ async function opensWide() {
   const drawer = doc.querySelector('.card-drawer');
 
   //then
-  assert.ok(drawer.classList.contains('wide'), 'with no saved choice the panel opens wide');
+  assert.ok(!drawer.classList.contains('wide'), 'with no saved choice the panel opens narrow');
 
   //when
   drawer.querySelector('.cd-expand').click();
@@ -425,8 +428,8 @@ async function opensWide() {
   await openCard(doc, MAIN);
 
   //then
-  assert.ok(!doc.querySelector('.card-drawer').classList.contains('wide'), 'a person who shrinks it keeps it narrow');
-  assert.strictEqual(w.__kept['skopax.drawer.wide'], '0');
+  assert.ok(doc.querySelector('.card-drawer').classList.contains('wide'), 'a person who widens it keeps it wide');
+  assert.strictEqual(w.__kept['skopax.drawer.wide'], '1');
   assert.deepStrictEqual(errors, []);
   w.close();
 
@@ -437,7 +440,7 @@ async function opensWide() {
   await openCard(blocked.doc, MAIN);
 
   //then
-  assert.ok(blocked.doc.querySelector('.card-drawer').classList.contains('wide'), 'blocked storage still opens wide');
+  assert.ok(!blocked.doc.querySelector('.card-drawer').classList.contains('wide'), 'blocked storage still opens narrow');
   assert.deepStrictEqual(blocked.errors, []);
   blocked.w.close();
   return 'the panel opens wide by default and keeps a shrink';

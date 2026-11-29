@@ -11,7 +11,6 @@ const iso = (min) => new Date(Date.now() - min * 60000).toISOString();
 const EVIL = '<img src=x onerror=alert(1)>"\'';
 const FEATURE_SRC = fs.readFileSync(path.join(path.dirname(TEMPLATE), '..', 'features.py'), 'utf8');
 const TABLE = [...FEATURE_SRC.matchAll(/Feature\('([a-z-]+)', '([a-z.-]+)', '([^']+)',\s*'([^']*)', '([a-z]+)'(?:, edition='([a-z]+)')?/g)].map((m) => ({id: m[1], key: m[2], label: m[3], help: m[4], icon: m[5], edition: m[6] || 'community'}));
-const SUBNAV = [['tab-settings', 'Settings', 'gear'], ['tab-access', 'Access & sign-in', 'lock'], ['tab-workspaces', 'Workspaces', 'server'], ['tab-features', 'Features', 'toggle'], ['tab-ai', 'Investigator', 'spark'], ['tab-changes', 'Changes', 'history']];
 
 function setting(key, group, label, extra) {
   return Object.assign({key, group, label, help: label + ' help', kind: 'bool', live: true, value: 'true', base: 'true', default: 'true', source: 'default', by: null, at: null}, extra || {});
@@ -87,35 +86,37 @@ async function boot(opts) {
   return {dom, w: dom.window, doc: dom.window.document, errors, calls, srv};
 }
 
-const navRows = (doc) => [...doc.querySelectorAll('#adm-nav a.tab')];
+const MAP = JSON.parse(/var SET_MAP = ([\s\S]*);\s*$/.exec(fs.readFileSync(path.join(path.dirname(TEMPLATE), 'static', 'settingpages.js'), 'utf8'))[1]);
+const SHOWN = MAP.pages.filter((p) => p.id !== 'you-email');
+const navRows = (doc) => [...doc.querySelectorAll('#set-nav a.tab')];
 const currentIds = (doc) => [...doc.querySelectorAll('[aria-current="page"]')].map((a) => a.id);
 
-async function theSubNavListsTheSixSectionsWithTheirIconsAndCounts() {
+async function theSettingsMenuGroupsEveryPageByTopic() {
   //given
-  const {dom, w, doc, errors} = await boot({hash: '#t=settings'});
-  const nav = doc.getElementById('adm-nav');
+  const {dom, doc, errors} = await boot({hash: '#t=settings/ai-guard'});
+  const nav = doc.getElementById('set-nav');
 
   //then
-  assert.ok(nav.matches('nav.adm-nav') && nav.getAttribute('aria-label') === 'Admin sections', 'one Admin sections navigation');
-  assert.deepStrictEqual(navRows(doc).map((a) => [a.id, a.querySelector('.lbl').textContent]), SUBNAV.map((r) => [r[0], r[1]]));
-  assert.deepStrictEqual(navRows(doc).map((a) => a.querySelector('svg.i').outerHTML), SUBNAV.map((r) => svg(doc, w.navIcon(r[2]))), 'each section has the mockup icon');
-  assert.deepStrictEqual(navRows(doc).map((a) => a.getAttribute('href')), SUBNAV.map((r) => '#t=' + r[0].slice(4)));
-  assert.strictEqual(doc.getElementById('count-features').textContent, '11/16', 'Features counts the switches that are on out of all of them');
+  assert.ok(nav.matches('nav.adm-nav') && nav.getAttribute('aria-label') === 'Settings pages', 'one Settings pages navigation');
+  assert.deepStrictEqual([...nav.querySelectorAll('.set-gh .g-t')].map((h) => h.textContent), MAP.groups.map((g) => g.label));
+  assert.deepStrictEqual(navRows(doc).map((a) => [a.dataset.set, a.querySelector('.lbl').textContent]), SHOWN.map((p) => [p.id, p.label]), 'Email shows once the server can send mail');
+  assert.deepStrictEqual(navRows(doc).map((a) => a.getAttribute('href')), SHOWN.map((p) => '#t=settings/' + p.id));
   assert.ok(!doc.getElementById('adm-shell').hidden && doc.getElementById('tab-settings').getAttribute('aria-current') === 'page');
-  assert.strictEqual(doc.getElementById('crumb-page').textContent, 'Admin \u203a Settings');
+  assert.strictEqual(doc.getElementById('crumb-page').textContent, 'Settings \u203a AI & Investigator \u203a Guard');
+  assert.strictEqual(doc.getElementById('set-title').textContent, 'Guard');
   assert.deepStrictEqual(errors, []);
   dom.window.close();
-  return 'the Admin sub-nav lists General, Access & sign-in, Features, Investigator and Changes with their icons, and Features counts the features that are on';
+  return 'the Settings menu lists every page under its group, with its own link, and the crumb names the page';
 }
 
-async function aLinkToAccessShowsItWithTheAdminRowCurrentAndOtherTabsHideTheShell() {
+async function aLinkOpensItsPageWithTheSettingsRowCurrentAndOtherTabsHideTheShell() {
   //given
-  const {dom, w, doc, errors, calls} = await boot({hash: '#t=access'});
+  const {dom, doc, errors, calls} = await boot({hash: '#t=settings/access-sso'});
 
   //then
-  assert.ok(!doc.getElementById('panel-access').hidden && doc.getElementById('panel-settings').hidden, 'the link opens Access');
-  assert.deepStrictEqual(currentIds(doc).sort(), ['side-admin', 'tab-access', 'user-btn'], 'the user menu button, the hidden Admin row and the Access section are current');
-  assert.strictEqual(doc.getElementById('crumb-page').textContent, 'Admin \u203a Access & sign-in');
+  assert.ok(!doc.getElementById('sp-access').hidden && !doc.getElementById('panel-settings').hidden, 'the link opens Access');
+  assert.deepStrictEqual(currentIds(doc).sort(), ['set-tab-access-sso', 'tab-settings', 'user-btn'], 'the account button, the Settings row and the page are current');
+  assert.strictEqual(doc.getElementById('crumb-page').textContent, 'Settings \u203a Access \u203a Single sign-on');
   assert.ok(calls.some((c) => c[1] === '/api/admin/users'), 'Access loads its users');
 
   //when
@@ -123,17 +124,17 @@ async function aLinkToAccessShowsItWithTheAdminRowCurrentAndOtherTabsHideTheShel
   await wait(30);
 
   //then
-  assert.ok(doc.getElementById('adm-shell').hidden && !doc.getElementById('panel-anoms').hidden, 'the admin shell hides on the board');
-  assert.ok(!doc.getElementById('side-admin').hasAttribute('aria-current'));
+  assert.ok(doc.getElementById('adm-shell').hidden && !doc.getElementById('panel-anoms').hidden, 'the settings shell hides on the board');
+  assert.ok(!doc.getElementById('tab-settings').hasAttribute('aria-current'));
   assert.deepStrictEqual(errors, []);
   dom.window.close();
-  return 'a #t=access link opens Access with the Admin row and its section current, and the shell hides on any other page';
+  return 'a settings link opens its page with the Settings row current, and the shell hides on any other page';
 }
 
-async function everyAdminSectionHasItsOwnLinkAndTheAdminRowOpensTheLastOne() {
+async function theSettingsRowOpensTheLastPageAndTheFirstTimeTheAdminHome() {
   //given
   const fresh = await boot({hash: '#t=anoms'});
-  const row = fresh.doc.getElementById('side-admin');
+  const row = fresh.doc.getElementById('tab-settings');
   const first = row.getAttribute('href');
 
   //when
@@ -141,54 +142,49 @@ async function everyAdminSectionHasItsOwnLinkAndTheAdminRowOpensTheLastOne() {
   await wait(60);
 
   //then
-  assert.strictEqual(first, '#t=settings', 'the first time, the Admin row opens General');
-  assert.ok(!fresh.doc.getElementById('panel-settings').hidden);
+  assert.strictEqual(first, '#t=settings', 'the Settings row links to Settings itself');
+  assert.strictEqual(fresh.w.SET_PAGE, 'ai-overview', 'the first time an admin lands on Overview & mode');
+  assert.ok(!fresh.doc.getElementById('sp-ai-overview').hidden);
   fresh.dom.window.close();
-  for (const id of ['features', 'ai', 'changes']) {
+  for (const id of ['ai-models', 'cards-tags', 'workspace-changes']) {
     //when
-    const t = await boot({hash: '#t=' + id});
-    const shown = [...t.doc.querySelectorAll('#adm-shell .panel')].filter((p) => !p.hidden).map((p) => p.id);
+    const t = await boot({hash: '#t=settings/' + id});
     t.doc.getElementById('tab-anoms').click();
     await wait(20);
+    t.doc.getElementById('tab-settings').click();
+    await wait(60);
 
     //then
-    assert.deepStrictEqual(shown, ['panel-' + id], 'a #t=' + id + ' link opens that section for an admin');
-    assert.strictEqual(t.w.localStorage.getItem('skopax-admin-tab'), id, 'and remembers it');
-    assert.strictEqual(t.doc.getElementById('side-admin').getAttribute('href'), '#t=' + id, 'so the Admin row goes back to it');
-    assert.strictEqual(t.doc.getElementById('count-settings').textContent, '1', 'and General still counts its settings set here');
+    assert.strictEqual(t.w.SET_PAGE, id, 'the Settings row goes back to ' + id);
+    assert.strictEqual(t.w.localStorage.getItem('skopax-set-page'), id, 'and remembers it');
     assert.deepStrictEqual(t.errors, []);
     t.dom.window.close();
   }
 
   //when
-  const back = await boot({hash: '#t=anoms', stored: {'skopax-admin-tab': 'ai'}});
-  back.doc.getElementById('side-admin').click();
-  await wait(60);
-  const bogus = await boot({hash: '#t=anoms', stored: {'skopax-admin-tab': 'anoms'}});
+  const back = await boot({hash: '#t=settings', stored: {'skopax-set-page': 'ai-guard'}});
+  const bogus = await boot({hash: '#t=settings', stored: {'skopax-set-page': 'nothing'}});
 
   //then
-  assert.ok(!back.doc.getElementById('panel-ai').hidden, 'the stored section opens after a reload');
-  assert.strictEqual(bogus.doc.getElementById('side-admin').getAttribute('href'), '#t=settings', 'a stored value that is not an admin section is ignored');
+  assert.strictEqual(back.w.SET_PAGE, 'ai-guard', 'a stored page opens after a reload');
+  assert.strictEqual(bogus.w.SET_PAGE, 'ai-overview', 'a stored value that is not a page is ignored');
   back.dom.window.close(); bogus.dom.window.close();
-  return 'deep links open Features, Investigator and Changes; the Admin row opens the last admin section, General the first time';
+  return 'the Settings row opens the last page, the admin home the first time, and a stored page that does not exist is ignored';
 }
 
-async function generalLeavesOutTheFeaturesTheirKeysAndTheInvestigatorGroup() {
+async function everySettingKeyOfASectionLandsOnItsOwnPageOnly() {
   //given
-  const {dom, doc, errors} = await boot({hash: '#t=settings'});
-  const keys = [...doc.querySelectorAll('#admin .adm-row')].map((r) => r.dataset.key);
-  const groups = [...doc.querySelectorAll('#admin .adm-grp')].map((g) => g.dataset.group);
+  const {dom, doc, errors} = await boot({hash: '#t=settings/slack-slack'});
+  const keys = [...doc.querySelectorAll('#set-body .adm-row')].map((r) => r.dataset.key);
 
   //then
-  assert.deepStrictEqual(keys, ['slack.channel', 'access.session-hours'], 'only the settings no other section owns');
-  assert.deepStrictEqual(groups, ['Slack', 'Access']);
-  assert.ok(!doc.querySelector('#admin .adm-hist-grp') && !doc.querySelector('#admin .adm-hist'), 'no Changes fold in General');
-  assert.strictEqual(doc.getElementById('count-settings').textContent, '1', 'General counts the settings set here in it');
-  assert.ok(/1 set here \u00b7 2 settings/.test(doc.querySelector('#admin .adm-head').textContent));
-  assert.ok(doc.getElementById('adm-find'), 'the settings search stays');
+  assert.deepStrictEqual(keys, ['slack.channel'], 'only the settings this page owns');
+  assert.ok(!doc.querySelector('#set-body .adm-row[data-key="access.session-hours"]'), 'no row of another page');
+  assert.ok(!doc.querySelector('#set-body .adm-hist'), 'no Changes list on a settings page');
+  assert.ok(!doc.getElementById('adm-find'), 'no filter box: the search opens a setting on its page');
   assert.deepStrictEqual(errors, []);
   dom.window.close();
-  return 'General has no Features-group row, no row the Features tab owns (public read) and no Investigator row, and no Changes fold';
+  return 'a page shows only its own keys, with no filter box and no Changes list';
 }
 
 async function accessRowsInChangesAreNamedAndHaveNoRevert() {
@@ -199,7 +195,7 @@ async function accessRowsInChangesAreNamedAndHaveNoRevert() {
   ];
 
   //when
-  const {dom, doc, errors} = await boot({hash: '#t=changes', history});
+  const {dom, doc, errors} = await boot({hash: '#t=settings/workspace-changes', history});
   const rows = [...doc.querySelectorAll('#changes .adm-hist tbody tr')];
 
   //then
@@ -218,7 +214,7 @@ async function changesListsTheHistoryAndASecretRowHasNoRevert() {
     {id: 'h2', seq: 2, key: 'anthropic.api-key', old: null, new: 'set', by: 'alice@example.com', at: iso(5), secret: true},
     {id: 'h1', seq: 1, key: 'slack.channel', old: null, new: 'C0123', by: 'alice@example.com', at: iso(20)},
   ];
-  const {dom, doc, errors, calls} = await boot({hash: '#t=changes', history});
+  const {dom, doc, errors, calls} = await boot({hash: '#t=settings/workspace-changes', history});
   const rows = [...doc.querySelectorAll('#changes .adm-hist tbody tr')];
 
   //then
@@ -233,21 +229,21 @@ async function changesListsTheHistoryAndASecretRowHasNoRevert() {
   return 'Changes lists the history; the AI key row reads not set to set and has no Revert';
 }
 
-async function noticesAreTextAndOnlyAWarningPutsADotOnTheAdminRow() {
+async function noticesAreTextAndOnlyAWarningPutsADotOnTheSettingsRow() {
   //given
   const info = [{id: 'secret-key', level: 'info', text: 'Secrets are sealed with a generated key.'}];
   const warned = info.concat([{id: 'proxy', level: 'warn', text: EVIL, at: iso(3)}, {id: 'plugin:bad', level: 'warn', text: 'bad was not loaded: ' + EVIL}]);
   const calm = await boot({hash: '#t=anoms', notices: info});
-  const loud = await boot({hash: '#t=features', notices: warned});
+  const loud = await boot({hash: '#t=settings/ai-overview', notices: warned});
   const strip = loud.doc.getElementById('adm-notices');
-  const dot = (t) => t.doc.querySelector('#side-admin .a-dot');
+  const dot = (t) => t.doc.querySelector('#tab-settings .a-dot');
 
   //then
   assert.ok(calm.calls.some((c) => c[1] === '/api/admin/notices'), 'notices load for an admin on any page');
-  assert.ok(dot(calm).hidden, 'an info notice alone puts no dot on the Admin row');
+  assert.ok(dot(calm).hidden, 'an info notice alone puts no dot on the Settings row');
   assert.strictEqual(calm.doc.getElementById('adm-notices').textContent, info[0].text, 'but it is in the strip');
-  assert.ok(!dot(loud).hidden && /2 warnings/.test(loud.doc.getElementById('side-admin').title), 'warnings put a dot on the Admin row: ' + loud.doc.getElementById('side-admin').title);
-  assert.ok(!strip.hidden && strip.closest('#adm-shell') && strip.compareDocumentPosition(loud.doc.getElementById('panel-features')) & loud.w.Node.DOCUMENT_POSITION_FOLLOWING, 'the strip sits above the admin section');
+  assert.ok(!dot(loud).hidden && /2 warnings/.test(loud.doc.getElementById('tab-settings').title), 'warnings put a dot on the Settings row: ' + loud.doc.getElementById('tab-settings').title);
+  assert.ok(!strip.hidden && strip.closest('#adm-shell') && strip.compareDocumentPosition(loud.doc.getElementById('panel-settings')) & loud.w.Node.DOCUMENT_POSITION_FOLLOWING, 'the strip sits above the settings page');
   assert.deepStrictEqual([...strip.querySelectorAll('.adm-notice')].map((n) => [n.dataset.id, n.classList.contains('k-warn')]), [['secret-key', false], ['proxy', true], ['plugin:bad', true]]);
   assert.strictEqual(strip.querySelectorAll('img').length, 0, 'a hostile notice text is never markup');
   assert.strictEqual(strip.querySelector('[data-id="proxy"] .adm-notice-t').textContent, EVIL);
@@ -256,118 +252,96 @@ async function noticesAreTextAndOnlyAWarningPutsADotOnTheAdminRow() {
   //when
   const before = loud.calls.filter((c) => c[1] === '/api/admin/notices').length;
   loud.srv.notices = info;
-  loud.doc.getElementById('tab-ai').click();
+  loud.w.setOpen('ai-providers');
   await wait(60);
   const after = loud.calls.filter((c) => c[1] === '/api/admin/notices').length;
   const cleared = dot(loud).hidden;
   loud.srv.notices = warned;
-  loud.doc.getElementById('tab-changes').click();
+  loud.w.setOpen('workspace-changes');
   await wait(60);
   loud.w.setAdminAccess(false);
   await wait(20);
 
   //then
-  assert.strictEqual(after, before + 1, 'each admin section asks for the notices again');
+  assert.strictEqual(after, before + 1, 'each admin page asks for the notices again');
   assert.ok(cleared, 'and the dot goes once the warnings are gone');
-  assert.ok(dot(loud).hidden && loud.doc.getElementById('side-admin').hidden && loud.doc.getElementById('adm-notices').hidden, 'losing the role clears the dot and the strip');
+  assert.ok(dot(loud).hidden && loud.doc.getElementById('adm-notices').hidden, 'losing the role clears the dot and the strip');
   assert.ok(!loud.doc.getElementById('panel-anoms').hidden, 'and leaves the admin pages');
   assert.deepStrictEqual(calm.errors.concat(loud.errors), []);
   calm.dom.window.close(); loud.dom.window.close();
-  return 'notices show as text in one strip above every admin section, are fetched again on each section, and only a warning puts a dot on the Admin row';
+  return 'notices show as text in one strip above every settings page, are fetched again on each page, and only a warning puts a dot on the Settings row';
 }
 
-async function aViewerHasNoAdminRowAndAdminLinksFallBack() {
+async function aViewerSeesOnlyTheYouPagesAndAdminLinksFallBack() {
   //given
-  const t = await boot({admin: false, hash: '#t=features'});
+  const t = await boot({admin: false, hash: '#t=settings/ai-guard'});
 
   //then
-  assert.ok(t.doc.getElementById('side-admin').hidden, 'no Admin row');
-  assert.ok(!t.doc.getElementById('panel-anoms').hidden && t.doc.getElementById('panel-features').hidden && t.doc.getElementById('adm-shell').hidden, '#t=features opens the board instead');
-  assert.ok(navRows(t.doc).every((a) => a.hidden && a.getAttribute('aria-disabled') === 'true'), 'every admin section link is hidden and disabled');
+  assert.ok(!t.doc.getElementById('panel-anoms').hidden && t.doc.getElementById('panel-settings').hidden && t.doc.getElementById('adm-shell').hidden, '#t=settings/ai-guard opens the board instead');
+  assert.deepStrictEqual(navRows(t.doc).map((a) => a.dataset.set), ['you-appearance', 'you-account', 'integrations'], 'a signed-in viewer sees You and Integrations, nothing else');
 
   //when
   t.w.location.hash = '#t=changes';
   await wait(60);
-  t.doc.getElementById('tab-ai').click();
+  t.w.setOpen('ai-providers');
   await wait(30);
 
   //then
-  assert.ok(t.doc.getElementById('panel-changes').hidden && t.doc.getElementById('panel-ai').hidden, 'no admin page opens');
+  assert.ok(t.doc.getElementById('panel-settings').hidden || t.w.SET_PAGE === 'you-appearance', 'no admin page opens');
+  assert.ok(!t.doc.querySelector('#sp-workspace-changes:not([hidden]), #sp-ai-providers:not([hidden])'), 'no admin page section is shown');
   assert.deepStrictEqual(t.calls, [], 'and the admin API is never called');
   assert.deepStrictEqual(t.errors, []);
   t.dom.window.close();
-  return 'a viewer has no Admin row, its links are disabled, and #t=features or #t=changes fall back to the board without calling the admin API';
+  return 'a viewer sees only the You pages, an admin link falls back, and the admin API is never called';
 }
 
-async function theSubNavIsAColumnOnWideContentAndAChipRowOnNarrow() {
+async function theMenuIsAColumnOnWideContentAndASelectOnNarrow() {
   //given
   const css = fs.readFileSync(TEMPLATE, 'utf8');
   const rule = (text, sel) => (new RegExp('(^|\\n)\\s*' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{([^}]*)\\}').exec(text) || [])[2] || '';
   const narrow = /@container content \(max-width: 899px\) \{\n([\s\S]*?)\n\}/.exec(css);
 
   //then
-  assert.match(rule(css, '.adm-shell'), /grid-template-columns: 178px minmax\(0, 1fr\)/, 'a 178 px column beside the section');
+  assert.match(rule(css, '.adm-shell'), /grid-template-columns: 216px minmax\(0, 1fr\)/, 'a 216 px column beside the page');
   assert.match(rule(css, '.adm-nav'), /flex-direction: column/);
+  assert.match(rule(css, '.set-pick-w'), /display: none/, 'the select is hidden while the column shows');
   assert.ok(narrow, 'the narrow rule follows the content width, not the window');
-  assert.match(rule(narrow[1], '.adm-shell'), /grid-template-columns: minmax\(0, 1fr\)/, 'below 900 px the section takes the whole width');
-  assert.match(rule(narrow[1], '.adm-nav'), /flex-direction: row;.*overflow-x: auto/, 'and the sub-nav is a row that scrolls sideways');
-  assert.match(rule(narrow[1], '.adm-nav .tab'), /border-radius: 99px/, 'of chips');
-  return 'the sub-nav is a 178 px column while the content is 900 px or wider, and a sideways-scrolling chip row below that';
+  assert.match(rule(narrow[1], '.adm-shell'), /grid-template-columns: minmax\(0, 1fr\)/, 'below 900 px the page takes the whole width');
+  assert.match(rule(narrow[1], '.set-nav'), /display: none/, 'the column goes');
+  assert.match(rule(narrow[1], '.set-pick-w'), /display: block/, 'and a select takes its place');
+  return 'the menu is a 216 px column while the content is 900 px or wider, and a select below that';
 }
 
-async function generalCountsRightOnEverySectionAndListsAreFetchedOnce() {
+async function theSelectOnNarrowListsTheSamePagesAndOpensOne() {
   //given
-  const items = settings().map((i) => i.key === 'access.public-read' ? Object.assign({}, i, {value: 'true', source: 'admin', by: 'alice@example.com', at: iso(10)}) : i);
-  const t = await boot({hash: '#t=features', items});
-  const counts = [t.doc.getElementById('count-settings').textContent];
+  const t = await boot({hash: '#t=settings/ai-overview'});
+  const pick = t.doc.getElementById('set-pick');
 
   //when
-  for (const id of ['ai', 'changes', 'access', 'integrations']) {
-    t.doc.getElementById('tab-' + id).click();
-    await wait(60);
-    counts.push(t.doc.getElementById('count-settings').textContent);
-  }
-  const fetched = (path) => t.calls.filter((c) => c[1] === path).length;
+  pick.value = 'cards-tags';
+  pick.dispatchEvent(new t.w.Event('change', {bubbles: true}));
+  await wait(60);
 
   //then
-  assert.deepStrictEqual(counts, ['1', '1', '1', '1', '1'], 'General counts only its own row set here (the channel), never public read, on every section');
-  assert.strictEqual(fetched('/api/admin/features'), 1, 'the features list is fetched once for the counts and kept');
-  assert.strictEqual(fetched('/api/admin/plugins'), 1, 'the plug-ins are fetched only by the Integrations page itself, never for an Admin count');
+  assert.deepStrictEqual([...pick.querySelectorAll('option')].map((o) => o.value), navRows(t.doc).map((a) => a.dataset.set), 'the same pages as the column');
+  assert.ok(SHOWN.every((p) => pick.querySelector('option[value="' + p.id + '"]')));
+  assert.deepStrictEqual([...pick.querySelectorAll('optgroup')].map((g) => g.label), MAP.groups.map((g) => g.label));
+  assert.strictEqual(t.w.SET_PAGE, 'cards-tags');
+  assert.ok(!t.doc.getElementById('sp-cards-tags').hidden);
   assert.deepStrictEqual(t.errors, []);
   t.dom.window.close();
-  return 'General counts its own settings set here on every section, with public read set here, and the lists fetched for the counts are kept';
-}
-
-async function accessIsCountedBeforeItsTabIsOpened() {
-  //given
-  const user = (email, role) => ({email, name: email.split('@')[0], role, source: 'local', disabled: false, lastLogin: null});
-  const t = await boot({hash: '#t=settings', users: [user('alice@example.com', 'admin'), user('bob@example.com', 'viewer')]});
-  const counts = [t.doc.getElementById('count-access').textContent];
-
-  //when
-  for (const id of ['ai', 'changes', 'access', 'features']) {
-    t.doc.getElementById('tab-' + id).click();
-    await wait(60);
-    counts.push(t.doc.getElementById('count-access').textContent);
-  }
-  const fetched = t.calls.filter((c) => c[1] === '/api/admin/users').length;
-
-  //then
-  assert.deepStrictEqual(counts, ['2', '2', '2', '2', '2'], 'Access & sign-in shows its user count on the first Admin section opened, before its own tab, and keeps it');
-  assert.strictEqual(fetched, 2, 'the users are fetched once for the count and once by Access itself');
-  assert.deepStrictEqual(t.errors, []);
-  t.dom.window.close();
-  return 'the Access & sign-in count is known on the first Admin section opened, with no dash, and the users are fetched once for it';
+  return 'the select lists every page under its group and opens the one picked';
 }
 
 async function aShortTextWithLinesIsAMultiLineBoxAndAPlainOneStaysOneLine() {
   //given
-  const items = settings().concat([setting('slack.about', 'Slack', 'About', {kind: 'text', value: 'Shop team', base: '', default: '', limit: 300, lines: 4})]);
-  const {dom, doc, errors} = await boot({hash: '#t=settings', items});
+  const items = settings().concat([setting('core.org-about', 'Investigator', 'About', {kind: 'text', value: 'Shop team', base: '', default: '', limit: 300, lines: 4}),
+    setting('core.own-sites', 'Investigator', 'Your websites', {kind: 'text', value: 'example.com', base: '', default: '', limit: 300})]);
+  const {dom, doc, errors} = await boot({hash: '#t=settings/ai-behaviour', items});
 
   //when
-  const about = doc.querySelector('#admin .adm-row[data-key="slack.about"] textarea');
-  const channel = doc.querySelector('#admin .adm-row[data-key="slack.channel"]');
+  const about = doc.querySelector('#set-body .adm-row[data-key="core.org-about"] textarea');
+  const channel = doc.querySelector('#set-body .adm-row[data-key="core.own-sites"]');
 
   //then
   assert.ok(about, 'a text setting with lines is a text box');
@@ -382,16 +356,15 @@ async function aShortTextWithLinesIsAMultiLineBoxAndAPlainOneStaysOneLine() {
 }
 
 (async () => {
-  console.log('PASS ' + await theSubNavListsTheSixSectionsWithTheirIconsAndCounts());
-  console.log('PASS ' + await aLinkToAccessShowsItWithTheAdminRowCurrentAndOtherTabsHideTheShell());
-  console.log('PASS ' + await everyAdminSectionHasItsOwnLinkAndTheAdminRowOpensTheLastOne());
-  console.log('PASS ' + await generalLeavesOutTheFeaturesTheirKeysAndTheInvestigatorGroup());
+  console.log('PASS ' + await theSettingsMenuGroupsEveryPageByTopic());
+  console.log('PASS ' + await aLinkOpensItsPageWithTheSettingsRowCurrentAndOtherTabsHideTheShell());
+  console.log('PASS ' + await theSettingsRowOpensTheLastPageAndTheFirstTimeTheAdminHome());
+  console.log('PASS ' + await everySettingKeyOfASectionLandsOnItsOwnPageOnly());
   console.log('PASS ' + await changesListsTheHistoryAndASecretRowHasNoRevert());
   console.log('PASS ' + await accessRowsInChangesAreNamedAndHaveNoRevert());
-  console.log('PASS ' + await noticesAreTextAndOnlyAWarningPutsADotOnTheAdminRow());
-  console.log('PASS ' + await aViewerHasNoAdminRowAndAdminLinksFallBack());
-  console.log('PASS ' + await theSubNavIsAColumnOnWideContentAndAChipRowOnNarrow());
-  console.log('PASS ' + await generalCountsRightOnEverySectionAndListsAreFetchedOnce());
-  console.log('PASS ' + await accessIsCountedBeforeItsTabIsOpened());
+  console.log('PASS ' + await noticesAreTextAndOnlyAWarningPutsADotOnTheSettingsRow());
+  console.log('PASS ' + await aViewerSeesOnlyTheYouPagesAndAdminLinksFallBack());
+  console.log('PASS ' + await theMenuIsAColumnOnWideContentAndASelectOnNarrow());
+  console.log('PASS ' + await theSelectOnNarrowListsTheSamePagesAndOpensOne());
   console.log('PASS ' + await aShortTextWithLinesIsAMultiLineBoxAndAPlainOneStaysOneLine());
 })().catch((e) => { console.error('FAIL', e.message); console.error(e); process.exit(1); });

@@ -1,27 +1,11 @@
-var ADMIN_OK = false, ADMIN_ROLE = 'admin', ADMIN_WANTED = false, ADMIN = null, ADMIN_HIST = null, ADMIN_SEQ = 0, ADMIN_FIND = '', ADMIN_TALK = null;
+var ADMIN_OK = false, ADMIN_ROLE = 'admin', ADMIN = null, ADMIN_HIST = null, ADMIN_SEQ = 0, ADMIN_TALK = null;
 var ADMIN_NOTES = [], NOTES_SEQ = 0, FEATS = null, FEATS_SEQ = 0, AIKEY = null, OAIKEY = null, AIKEY_SEQ = 0, AI_TESTING = {anthropic: false, openai: false}, CHANGES_SEQ = 0, AIUSES = null, AICONN = null, AIVTX = null;
 var FEAT_PENDING = {}, FEAT_HELD = {}, FEAT_SAID = {}, FEAT_HOLD_MS = 15000;
 var TALK_NAMES = {'small-talk.enabled': 'Small talk replies', 'small-talk.hourly-cap': 'Small talk replies per hour', 'small-talk.rules': 'Small talk rules'};
-var ADMIN_FOLD = {}, ADMIN_HIST_SHOW = 10, ADMIN_HIST_STEP = 20, ADMIN_HIST_MAX = 200, ADMIN_CLIP = 140, ADMIN_LINE_MAX = 1000;
-var FEATURES_GROUP = 'Features', AI_GROUP = 'Investigator', SIGNIN_GROUP = 'Sign-in', MCP_GROUP = 'MCP', INSTANCES_GROUP = 'Workspaces', OTHER_SWITCHES = 'Other switches';
-var ADMIN_REVEAL = null, ADMIN_HIT_MS = 2000;
-var ADMIN_TITLES = {settings: 'Settings: the tunable settings', access: 'Access & sign-in: single sign-on, users, API tokens and MCP',
-  workspaces: 'Workspaces: the other workspaces the switcher opens', features: 'Features: core features to switch on or off', ai: 'Investigator: the AI providers and their keys, which model each use runs, and the investigator settings', changes: 'Changes: what was changed in Admin, with Revert'};
-function markAdminTab(id, on) {
-  var tab = document.getElementById('tab-' + id);
-  if (!tab) return;
-  tab.hidden = !on;
-  tab.setAttribute('aria-label', ADMIN_LABELS[id] || id);
-  if (on) { tab.removeAttribute('aria-disabled'); tab.title = ADMIN_TITLES[id] || ''; return; }
-  tab.setAttribute('aria-disabled', 'true');
-  tab.title = 'Admins only: needs the ' + ADMIN_ROLE + ' role';
-  var c = document.getElementById('count-' + id);
-  if (c) c.textContent = '\u2013';
-}
-ADMIN_TABS.forEach(function (id) { markAdminTab(id, false); });
+var ADMIN_HIST_SHOW = 10, ADMIN_HIST_STEP = 20, ADMIN_HIST_MAX = 200, ADMIN_CLIP = 140, ADMIN_LINE_MAX = 1000;
+var FEATURES_GROUP = 'Features', AI_GROUP = 'Investigator', SIGNIN_GROUP = 'Sign-in', MCP_GROUP = 'MCP', INSTANCES_GROUP = 'Workspaces';
 function setAdminAccess(on) {
   ADMIN_OK = !!on;
-  ADMIN_TABS.forEach(function (id) { markAdminTab(id, ADMIN_OK); });
   if (typeof renderMeta === 'function') renderMeta();
   document.dispatchEvent(new CustomEvent('skopax:admin', {detail: {on: ADMIN_OK}}));
   if (!ADMIN_OK) {
@@ -49,28 +33,17 @@ function setAdminAccess(on) {
     if (typeof gsmClear === 'function') gsmClear();
     NOTES_SEQ++;
     adminNotes([]);
-    if (ADMIN_TABS.indexOf(curTab) >= 0) showTab('anoms');
-    if (curTab === 'integrations' && typeof intLeave === 'function') { intLeave(); var ib = document.getElementById('integrations'); if (ib) ib.textContent = ''; if (typeof intShow === 'function') intShow(); }
+    if (typeof sideAdmin === 'function') sideAdmin();
+    if (setIs(SET_PROBE)) { intLeave(); var ib = document.getElementById('integrations'); if (ib) ib.textContent = ''; setAccessChanged(); if (typeof intShow === 'function') intShow(); return; }
+    setAccessChanged();
     return;
   }
   if (typeof sideAdmin === 'function') sideAdmin();
-  if (ADMIN_WANTED) { var wanted = ADMIN_WANTED; ADMIN_WANTED = false; showTab(wanted); }
-  else if (ADMIN_TABS.indexOf(curTab) >= 0) adminShow(curTab);
-  else adminNotices();
+  var shown = setAccessChanged();
+  if (!shown && typeof curTab !== 'undefined' && curTab === SET_TAB && (setAdminOnly(SET_PAGE) || SET_PAGE === SET_PROBE)) setShow();
+  else if (!shown) adminNotices();
 }
-function adminShow(id) {
-  if (!ADMIN_OK || ADMIN_TABS.indexOf(id) < 0) return;
-  save(ADMIN_KEY, id);
-  if (typeof sideAdmin === 'function') sideAdmin();
-  adminNotices();
-  if (id === 'settings') loadAdmin();
-  else if (id === 'access') loadAccess();
-  else if (id === 'features') loadFeatures();
-  else if (id === 'ai') loadAi();
-  else if (id === 'workspaces') loadInstances();
-  else loadChanges();
-  adminCounts(id);
-}
+var ADMIN_INLINE = ['/api/admin/settings', '/api/admin/small-talk', '/api/admin/features/', '/api/admin/tags/', '/api/admin/plugins/'];
 async function adminApi(method, path, body, signal, raw) {
   var headers = {'Accept': 'application/json'};
   if (body !== undefined) headers['Content-Type'] = raw || 'application/json';
@@ -85,7 +58,8 @@ async function adminApi(method, path, body, signal, raw) {
     var list = Array.isArray(detail);
     if (list) detail = detail.map(function (d) { return d && d.msg; }).filter(Boolean).join('; ');
     var said = typeof detail === 'string' && detail ? detail : null;
-    if (method !== 'GET') failToast((said || 'the change was not saved') + ' (' + r.status + ')');
+    var inline = !!said && [400, 409, 422].indexOf(r.status) >= 0 && ADMIN_INLINE.some(function (base) { return path.indexOf(base) === 0; });
+    if (method !== 'GET' && !inline) failToast((said || 'the change was not saved') + ' (' + r.status + ')');
     throw {code: r.status, detail: said, field: typeof field === 'string' ? field : null, list: list};
   }
   if (r.status === 204) return null;
@@ -119,37 +93,8 @@ function featHeld(f) {
 function setFeats(data) {
   var items = data && Array.isArray(data.items) ? data.items : [];
   FEATS = {edition: data && data.edition, items: items.filter(featValid).map(featHeld)};
-  markFeatCount(FEATS);
-  markAdminCount();
 }
-async function adminCounts(id) {
-  var settings = !ADMIN && id === 'access', feats = !FEATS && id !== 'features' && id !== 'settings', users = ACCESS_N === null && !ACCESS && id !== 'access';
-  if (users) ACCESS_N = -1;
-  var r = await Promise.all([settings ? adminApi('GET', '/api/admin/settings').catch(adminNone) : null, feats ? adminApi('GET', '/api/admin/features').catch(adminNone) : null,
-    users ? adminApi('GET', '/api/admin/users').catch(adminNone) : null]);
-  if (!ADMIN_OK) return;
-  if (r[0] && !ADMIN) ADMIN = r[0];
-  if (r[1] && !FEATS) setFeats(r[1]);
-  if (users && !ACCESS) { if (Array.isArray(r[2])) markAccessCount(r[2].length); else ACCESS_N = null; }
-  markAdminCount();
-}
-function markAccessCount(n) {
-  ACCESS_N = n;
-  var c = document.getElementById('count-access');
-  if (c) c.textContent = String(n);
-}
-function markAdminCount(data) {
-  var c = document.getElementById('count-settings'), d = data || ADMIN;
-  if (c && d && Array.isArray(d.items)) c.textContent = String(generalOf(d.items).filter(function (i) { return i.source === 'admin'; }).length);
-}
-function markFeatCount(data) {
-  var c = document.getElementById('count-features'), items = data && Array.isArray(data.items) ? data.items : null;
-  if (c && items) c.textContent = items.filter(function (f) { return f && f.on === true; }).length + '/' + items.length;
-}
-function markIntegCount(data) {
-  var c = document.getElementById('count-integrations'), list = data && Array.isArray(data.plugins) ? data.plugins : null;
-  if (c && list) c.textContent = String(list.filter(intConnected).length);
-}
+function markAccessCount(n) { ACCESS_N = n; }
 async function adminNotices() {
   var seq = ++NOTES_SEQ;
   try {
@@ -181,45 +126,32 @@ function adminNotes(list) {
   if (typeof sideAdmin === 'function') sideAdmin();
 }
 async function loadAdmin() {
-  var seq = ++ADMIN_SEQ, box = document.getElementById('admin');
+  var seq = ++ADMIN_SEQ, page = SET_PAGE, box = document.getElementById('sk-' + setPartOf(page));
   try {
-    var r = await Promise.all([adminApi('GET', '/api/admin/settings'), adminApi('GET', '/api/admin/small-talk').catch(adminNone), adminApi('GET', '/api/admin/features').catch(adminNone),
-      adminApi('GET', '/api/admin/tags').catch(adminNone), adminApi('GET', '/api/admin/ai-uses').catch(adminNone)]);
+    var r = await Promise.all([adminApi('GET', '/api/admin/settings'), page === 'slack-talk' ? adminApi('GET', '/api/admin/small-talk').catch(adminNone) : null, adminApi('GET', '/api/admin/features').catch(adminNone),
+      page === 'cards-tags' ? adminApi('GET', '/api/admin/tags').catch(adminNone) : null, adminApi('GET', '/api/admin/ai-uses').catch(adminNone)]);
     if (seq !== ADMIN_SEQ) return;
-    ADMIN = r[0]; ADMIN_TALK = r[1]; ADMIN_TAGS = r[3] && Array.isArray(r[3].tags) ? r[3] : null;
+    ADMIN = r[0];
+    if (page === 'slack-talk') ADMIN_TALK = r[1];
+    if (page === 'cards-tags') ADMIN_TAGS = r[3] && Array.isArray(r[3].tags) ? r[3] : null;
     if (r[4] !== null) AIUSES = aiuOf(r[4]);
     if (r[2]) setFeats(r[2]);
+    if (typeof intPanelRows === 'function') intPanelRows();
+    if (page !== SET_PAGE) return;
     renderAdmin();
   } catch (e) {
     if (seq !== ADMIN_SEQ) return;
     adminFailed(box, adminDenied(e) ? null : 'Settings did not load; open the tab again.');
   }
 }
-async function loadFeatures() {
-  var seq = ++FEATS_SEQ, box = document.getElementById('features');
-  FEAT_SAID = {};
-  try {
-    var r = await Promise.all([adminApi('GET', '/api/admin/features'), adminApi('GET', '/api/admin/settings').catch(adminNone)]);
-    if (seq !== FEATS_SEQ) return;
-    setFeats(r[0]);
-    if (r[1]) ADMIN = r[1];
-    markAdminCount();
-    renderFeatures();
-    renderFeatOther();
-    adminReveal('features');
-  } catch (e) {
-    if (seq !== FEATS_SEQ) return;
-    adminUnreveal('features');
-    adminFailed(box, adminDenied(e) ? null : 'Features did not load; open the tab again.');
-  }
-}
 async function loadAi(said, saidFor) {
-  var seq = ++AIKEY_SEQ, box = document.getElementById('ai');
+  var seq = ++AIKEY_SEQ, page = SET_PAGE, box = document.getElementById((SET_WIDGETS[setPartOf(page)] || ['ai'])[0]) || document.getElementById('ai');
   try {
     var failed = function (e) { return {failed: true, code: e && e.code}; };
     var r = await Promise.all([adminApi('GET', '/api/admin/anthropic-key'), adminApi('GET', '/api/admin/settings').catch(adminNone), adminApi('GET', '/api/admin/openai-key').catch(function () { return {failed: true}; }),
-      adminApi('GET', '/api/admin/ai-connections').catch(failed), adminApi('GET', '/api/admin/ai-uses').catch(failed), adminApi('GET', '/api/admin/ai-vertex').catch(failed), adminApi('GET', '/api/admin/ai-bedrock').catch(failed)]);
+      adminApi('GET', '/api/admin/ai-connections').catch(failed), adminApi('GET', '/api/admin/ai-uses').catch(failed), adminApi('GET', '/api/admin/ai-vertex').catch(failed), adminApi('GET', '/api/admin/ai-bedrock').catch(failed), adminApi('GET', '/api/admin/features').catch(adminNone)]);
     if (seq !== AIKEY_SEQ) return;
+    if (r[7]) setFeats(r[7]);
     AIKEY = keyStatus(r[0]);
     OAIKEY = r[2] && r[2].failed ? {failed: true} : keyStatus(r[2]);
     if (r[1]) ADMIN = r[1];
@@ -228,13 +160,14 @@ async function loadAi(said, saidFor) {
     BRKTX = brkOf(r[6]);
     AIU_FAILED = !!(r[4] && r[4].failed && r[4].code !== 404);
     AIUSES = r[4] && r[4].failed ? null : aiuOf(r[4]);
-    markAdminCount();
     paintAiKey(said, saidFor);
     renderAiRows();
-    adminReveal('ai');
+    renderAdmin();
+    setOverview();
+    setReveal();
   } catch (e) {
     if (seq !== AIKEY_SEQ) return;
-    adminUnreveal('ai');
+    SET_REVEAL = null;
     adminFailed(box, adminDenied(e) ? null : 'The key did not load; open the tab again.');
   }
 }
@@ -244,7 +177,6 @@ async function loadChanges() {
     var r = await Promise.all([adminApi('GET', '/api/admin/settings'), adminApi('GET', '/api/admin/history?limit=' + ADMIN_HIST_MAX)]);
     if (seq !== CHANGES_SEQ) return;
     ADMIN = r[0]; ADMIN_HIST = Array.isArray(r[1]) ? r[1] : [];
-    markAdminCount();
     renderChanges();
   } catch (e) {
     if (seq !== CHANGES_SEQ) return;
@@ -444,19 +376,68 @@ function adminJiraField(i, row) {
   input.addEventListener('focus', fill);
   input.addEventListener('input', paint);
 }
+function adminFill(template, values) {
+  return values.reduce(function (text, v, n) { return text.replace('{' + n + '}', function () { return v; }); }, tx(template));
+}
+function adminJiraAuto(i, row) {
+  var host = row.querySelector('.adm-c');
+  if (!host) return;
+  var box = el('div', 'adm-jira-auto'), state = accText('p', 'adm-help adm-jira-auto-state', ''), go = accText('button', 'btn sec small adm-jira-auto-go', ''), note = accText('p', 'adm-help adm-jira-auto-note', ''), shown = null, timer = null;
+  [state, go, note].forEach(function (n) { n.setAttribute('data-no-tx', ''); });
+  go.type = 'button';
+  go.hidden = true;
+  box.appendChild(state);
+  box.appendChild(go);
+  box.appendChild(note);
+  host.insertBefore(box, host.querySelector('.adm-acts'));
+  function label() { go.textContent = adminFill('Create tasks for the {0} open cards that match', [shown.backlog]); delete go.dataset.confirm; }
+  function paint() {
+    var lines = [shown.on ? adminFill('Automatic tasks are on for project {0}', [shown.project || '-']) : tx('Automatic tasks are off')];
+    if (shown.on) {
+      lines.push(adminFill('Created this hour: {0} of {1}', [shown.createdHour, shown.cap]), adminFill('Created today: {0}', [shown.createdToday]));
+      if (shown.lastError) lines.push(adminFill('Last error: {0}', [shown.lastError.text]));
+      if (!shown.backlog) lines.push(tx('No card matches right now'));
+    }
+    state.textContent = lines.join(' \u00b7 ');
+    go.hidden = !(shown.on && shown.backlog > 0 && !shown.problem);
+    if (!go.hidden) label();
+  }
+  async function load() {
+    try { shown = await adminApi('GET', '/api/admin/jira-auto'); paint(); } catch (e) { state.textContent = ''; go.hidden = true; }
+  }
+  go.addEventListener('click', async function () {
+    if (!go.dataset.confirm) {
+      go.dataset.confirm = '1';
+      go.textContent = adminFill('Click again to create {0} tasks; the hourly limit still applies, so they go out over time', [shown.backlog]);
+      timer = setTimeout(function () { if (shown) label(); }, 8000);
+      return;
+    }
+    clearTimeout(timer);
+    go.disabled = true;
+    try {
+      var done = await adminApi('POST', '/api/admin/jira-auto/backlog', {confirm: true});
+      note.textContent = adminFill('{0} cards queued', [done.queued]);
+    } catch (e) {
+      note.textContent = tx(e && e.detail ? e.detail : 'The tasks could not be queued');
+    }
+    go.disabled = false;
+    await load();
+  });
+  load();
+}
 function adminRow(i, card) {
   var row = el('div', 'adm-row' + (i.source === 'admin' ? ' set' : '') + (card ? ' adm-field' : ''));
   row.dataset.key = i.key;
   row.dataset.find = (i.label + ' ' + i.key + ' ' + i.help + ' ' + Object.keys(i.ruleHelp || {}).map(function (k) { return k + ' ' + i.ruleHelp[k]; }).join(' ')).toLowerCase();
-  row.innerHTML = !card ? admRowHtml(i) : '<div class="adm-l"><div class="adm-n"><b id="' + esc(adminId(i.key) + '-l') + '">' + esc(i.label) + '</b>' + adminSource(i) +
+  row.innerHTML = !card ? admRowHtml(i) : '<div class="adm-l"><div class="adm-n"><b id="' + esc(adminId(i.key) + '-l') + '"' + (/^tags\./.test(i.key) && !tagBuiltin(i.key.split('.')[1]) ? ' data-no-tx' : '') + '>' + esc(i.label) + '</b>' + adminSource(i) +
     (i.live ? '' : '<span class="tag k-warn" title="Read when the service starts: saved now, used after the next restart">after restart</span>') + '</div>' +
     '<p class="adm-help">' + esc(i.help) + '</p><code class="adm-key">' + esc(i.key) + '</code></div>' +
-    '<div class="adm-c">' + adminControl(i) + (i.pluginTerms && i.pluginTerms.length ? '<p class="adm-help adm-plugin-terms">' + esc(tx('Also tagged by plug-ins (fixed, added to yours):')) + ' ' + i.pluginTerms.map(function (t) { return '<code>' + esc(t) + '</code>'; }).join(' ') + '</p>' : '') + '<div class="adm-acts">' + (card ? '' : '<button type="button" class="btn small adm-save" disabled>Save</button>') +
-    (i.source === 'admin' ? '<button type="button" class="btn sec small adm-reset" title="' + esc('Drop the value set here and go back to ' + (i.base ? i.base : 'the default')) + '">Reset</button>' : '') +
+    '<div class="adm-c"><div class="adm-ctl">' + adminControl(i) + admResetBtn(i) + '</div>' + (i.pluginTerms && i.pluginTerms.length ? '<p class="adm-help adm-plugin-terms">' + esc(tx('Also tagged by plug-ins (fixed, added to yours):')) + ' ' + i.pluginTerms.map(function (t) { return '<code>' + esc(t) + '</code>'; }).join(' ') + '</p>' : '') + '<div class="adm-acts">' + (card ? '' : '<button type="button" class="btn small adm-save" disabled>Save</button>') +
     '<span class="adm-msg" role="status"></span></div></div>';
   if (i.builtIn && i.builtIn.length) adminBuiltIn(i, row);
   if (i.ownFrom) adminOwnFrom(i, row);
   if (JIRA_FIELD_ROLES[i.key]) adminJiraField(i, row);
+  if (i.key === 'jira.auto') adminJiraAuto(i, row);
   var chipIn = i.items && i.kind !== 'rules' ? row.querySelector('.adm-in') : null;
   if (chipIn && chipIn.tagName === 'INPUT') admChipsMount(chipIn, i.items, i.label);
   if (i.channelName) row.querySelector('.adm-c').insertBefore(accText('p', 'adm-help adm-channel-name', 'Posts to #' + i.channelName), row.querySelector('.adm-c .adm-acts'));
@@ -881,7 +862,7 @@ async function adminReset(i, b, msg) {
   }
 }
 function adminHistory() {
-  if (!ADMIN_HIST.length) return '<p class="muted">No changes made in Admin yet.</p>';
+  if (!ADMIN_HIST.length) return '<p class="muted">No changes made in Settings yet.</p>';
   var label = {};
   adminItems().forEach(function (i) { label[i.key] = i.label; });
   var shown = function (v) {
@@ -946,11 +927,7 @@ function talkGroup() {
     talkCall(reset, msg, function () { return adminApi('DELETE', '/api/admin/small-talk'); }, 'Back to the default');
   });
   d.appendChild(row);
-  d.open = ADMIN_FIND ? true : ADMIN_FOLD[name] === 1;
-  d.addEventListener('toggle', function () {
-    if (ADMIN_FIND) return;
-    ADMIN_FOLD[name] = d.open ? 1 : 0;
-  });
+  d.open = true;
   return d;
 }
 async function talkCall(b, msg, run, said) {
@@ -959,7 +936,7 @@ async function talkCall(b, msg, run, said) {
     ADMIN_TALK = await run();
     try { ADMIN_HIST = await adminApi('GET', '/api/admin/history?limit=' + ADMIN_HIST_MAX); } catch (e) {}
     adminPaintAll('small-talk');
-    var m = document.querySelector('#admin .talk-row .adm-msg');
+    var m = document.querySelector('#set-body .talk-row .adm-msg');
     if (m) { m.textContent = said; m.className = 'adm-msg ok'; }
   } catch (e) {
     b.disabled = false;
@@ -967,20 +944,8 @@ async function talkCall(b, msg, run, said) {
     msg.className = 'adm-msg bad';
   }
 }
-function adminFilter() {
-  document.querySelectorAll('#admin .adm-grp').forEach(function (d) {
-    var n = 0;
-    d.querySelectorAll('.adm-row').forEach(function (r) { var on = !ADMIN_FIND || r.dataset.find.indexOf(ADMIN_FIND) >= 0; r.hidden = !on; if (on) n++; });
-    d.querySelectorAll('.adm-multi').forEach(function (m) { m.hidden = !m.querySelector('.adm-row:not([hidden])'); });
-    d.hidden = !n;
-    if (ADMIN_FIND && n) d.open = true;
-    else if (!ADMIN_FIND && d.dataset.group) d.open = ADMIN_FOLD[d.dataset.group] === 1;
-  });
-  admFilterCards(document.getElementById('admin'), ADMIN_FIND);
-}
-
 function adminRowEl(key) {
-  return document.querySelector(['#admin', '#feat-other', '#ai-rows', '#ai', '#acc-mcp', '#acc-sso .sso-roles'].map(function (box) { return box + ' .adm-row[data-key="' + key + '"]'; }).join(', '));
+  return document.querySelector(['.set-keys', '#ai-rows', '#ai-guard-rows', '#ai', '#acc-mcp', '#acc-sso .sso-roles', '#int-panel'].map(function (box) { return box + ' .adm-row[data-key="' + key + '"]'; }).join(', '));
 }
 function adminKeep(box, saved, paint) {
   var keep = document.activeElement && box.contains(document.activeElement) ? document.activeElement.id : null, edits = saved ? unsaved(box, saved) : [];
@@ -1020,8 +985,8 @@ function accShowSaid(edits) {
 function accNotSaved(failed) { return 'Not saved: ' + failed.map(function (e) { return e.i.label || e.i.key; }).join(', '); }
 function adminPaintAll(saved) {
   renderAdmin(saved);
-  renderFeatOther(saved);
   renderAiRows(saved);
+  if (typeof intPanelRows === 'function') intPanelRows(saved);
   renderInstances(saved);
   renderMcpRows(saved);
   renderSsoRoles(saved);
@@ -1063,54 +1028,6 @@ function renderChanges() {
     if (next) { next.tabIndex = -1; next.focus(); }
   });
 }
-function renderAdmin(saved) {
-  var box = document.getElementById('admin');
-  if (!box || !ADMIN) return;
-  adminKeep(box, saved, function () {
-    var items = generalOf(adminItems());
-    box.innerHTML = '';
-    var head = el('div', 'adm-head');
-    head.innerHTML = '<input type="search" id="adm-find" placeholder="Find a setting" aria-label="Find a setting" value="' + esc(ADMIN_FIND) + '">' +
-      '<span class="muted">' + items.filter(function (i) { return i.source === 'admin'; }).length + ' set here \u00b7 ' + items.length + ' settings</span>';
-    box.appendChild(head);
-    var groups = [], by = {};
-    items.forEach(function (i) { if (!by[i.group]) { by[i.group] = []; groups.push(i.group); } by[i.group].push(i); });
-    groups.forEach(function (g) {
-      var d = el('details', 'adm-grp');
-      d.dataset.group = g;
-      var set = by[g].filter(function (i) { return i.source === 'admin'; }).length;
-      d.appendChild(el('summary', 'chev', '<h3>' + esc(g) + '</h3><span class="count">' + by[g].length + '</span>' + (set ? '<span class="tag k-act">' + set + ' set here</span>' : '')));
-      admCards(d, by[g]);
-      d.open = ADMIN_FIND ? true : ADMIN_FOLD[g] === 1;
-      d.addEventListener('toggle', function () {
-        if (ADMIN_FIND) return;
-        ADMIN_FOLD[g] = d.open ? 1 : 0;
-      });
-      box.appendChild(d);
-    });
-    if (ADMIN_TALK) box.appendChild(talkGroup());
-    var find = document.getElementById('adm-find');
-    find.addEventListener('input', function () { ADMIN_FIND = find.value.trim().toLowerCase(); adminFilter(); });
-    adminFilter();
-    markAdminCount();
-  });
-}
-function renderFeatOther(saved) {
-  var box = document.getElementById('feat-other');
-  if (!box || !ADMIN || !FEATS) return;
-  adminKeep(box, saved, function () {
-    var items = otherSwitches();
-    box.textContent = '';
-    if (!items.length) return;
-    var d = el('details', 'adm-grp feat-other');
-    d.dataset.group = OTHER_SWITCHES;
-    d.appendChild(el('summary', 'chev', '<h3>' + OTHER_SWITCHES + '</h3><span class="count">' + items.length + '</span>'));
-    admCards(d, items);
-    d.open = ADMIN_FOLD[OTHER_SWITCHES] === 1;
-    d.addEventListener('toggle', function () { ADMIN_FOLD[OTHER_SWITCHES] = d.open ? 1 : 0; });
-    box.appendChild(d);
-  });
-}
 var AI_PAIRS = {'investigate.model': ['investigate.effort', 'Card model and effort'], 'investigate.slack-model': ['investigate.slack-effort', 'Slack model and effort'],
   'investigate.gate-model': ['investigate.gate-effort', 'Topic gate model and effort'], 'chat.model': ['chat.effort', 'Chat model and effort']};
 function aiPair(model, effort, title) {
@@ -1149,47 +1066,28 @@ function cardModelSummary() {
     ' \u00b7 Warning and Info cards ' + cardModelActive();
 }
 function renderAiRows(saved) {
-  var box = document.getElementById('ai-rows');
-  if (!box || !ADMIN) return;
+  var guard = setIs('ai-guard'), box = document.getElementById(guard ? 'ai-guard-rows' : 'ai-rows');
+  if (!box || !ADMIN || !(guard || setIs('ai-models'))) return;
   adminKeep(box, saved, function () {
-    var covered = aiuCovered(), items = aiItems().filter(function (i) { return !covered[i.key]; });
+    var items = setItems(SET_PAGE);
     box.textContent = '';
     if (AIU_FAILED) box.appendChild(aiuFailed());
-    if (AIUSES && AIUSES.length) box.appendChild(aiuSection());
-    if (!items.length) { gsmPlace(box); return; }
-    var s = el('section', 'adm-grp ai-grp');
-    s.dataset.group = AI_GROUP;
-    s.appendChild(accText('h3', null, 'Investigator settings'));
-    admCards(s, items);
-    box.appendChild(s);
-    gsmPlace(box);
+    if (AIUSES && AIUSES.length) box.appendChild(aiuSection(guard ? 'guard' : 'models'));
+    if (items.length) {
+      var s = el('section', 'adm-grp ai-grp');
+      s.dataset.group = AI_GROUP;
+      admCards(s, items);
+      box.appendChild(s);
+    }
+    if (guard) gsmPlace(box);
+    setReveal();
   });
-}
-function adminUnreveal(tab) { if (ADMIN_REVEAL && ADMIN_REVEAL.tab === tab) ADMIN_REVEAL = null; }
-function adminReveal(tab) {
-  var want = ADMIN_REVEAL;
-  if (!want || want.tab !== tab) return;
-  ADMIN_REVEAL = null;
-  var panel = document.getElementById('panel-' + tab), f = tab === 'features' ? featItems().filter(function (x) { return x.key === want.key; })[0] : null;
-  if (!panel || panel.hidden) return;
-  var hit = [].filter.call(panel.querySelectorAll(f ? '.feat' : tab === 'access' ? '.adm-row, .sso-f, .sso-sw' : '.adm-row, .aiu-row'), function (n) { return f ? n.dataset.id === f.id : n.dataset.key === want.key; })[0];
-  if (!hit) return;
-  var part = tab === 'access' ? hit.closest('.acc-part') : null;
-  if (part) accSelect(part.id.slice(4), false);
-  var fold = hit.closest('details');
-  if (fold) fold.open = true;
-  hit.classList.add('adm-hit');
-  setTimeout(function () { hit.classList.remove('adm-hit'); }, ADMIN_HIT_MS);
-  hit.scrollIntoView({block: 'center'});
-  var ctl = hit.classList.contains('aiu-row') ? hit.querySelector('select.aiu-in') : null;
-  if (ctl && !ctl.disabled) { ctl.focus({preventScroll: true}); return; }
-  hit.tabIndex = -1;
-  hit.focus({preventScroll: true});
 }
 function featById(id) { return featItems().filter(function (f) { return f.id === id; })[0]; }
 function featCard(f) {
   var card = accText('article', 'feat' + (f.locked ? ' locked' : ''));
   card.dataset.id = f.id;
+  card.dataset.key = f.key;
   card.appendChild(el('span', 'feat-i', navIcon(String(f.icon || ''))));
   var t = accText('div', 'feat-t'), name = accText('div', 'feat-n');
   name.appendChild(accText('b', 'feat-l', f.label));
@@ -1224,17 +1122,6 @@ function featCard(f) {
   sw.addEventListener('click', function () { featSwitch(f.id); });
   card.appendChild(sw);
   return card;
-}
-function renderFeatures() {
-  var box = document.getElementById('features');
-  if (!box || !FEATS) return;
-  var keep = document.activeElement && box.contains(document.activeElement) ? document.activeElement.id : null;
-  box.textContent = '';
-  var grid = accText('div', 'feat-grid');
-  featItems().forEach(function (f) { grid.appendChild(featCard(f)); });
-  box.appendChild(grid);
-  if (keep && document.getElementById(keep)) document.getElementById(keep).focus();
-  markFeatCount(FEATS);
 }
 async function featSwitch(id) {
   var f = featById(id);
@@ -1428,7 +1315,7 @@ var ACCESS = null, ACCESS_SEQ = 0, ACCESS_N = null, ACCESS_ROLES = ['viewer', 'o
 var ACCESS_PW_MIN = 12, ACCESS_PW_MAX = 256, ACCESS_EMAIL = /^[^@\s]{1,64}@[^@\s]{1,189}$/, ACCESS_ROLE_LABELS = {viewer: 'Viewer', operator: 'Operator', admin: 'Admin'};
 var ACCESS_FIND = '', ACCESS_ROLE_F = '', ACCESS_FAIL = {users: false, tokens: false}, ACCESS_MENU_WIRED = false, ACCESS_SOON_DAYS = 7, ACCESS_DAY_MS = 86400000;
 var ACCESS_SECTIONS = [['people', 'People', 'people'], ['sso', 'Single sign-on', 'single sign-on'], ['tokens', 'API tokens', 'API tokens'], ['mcp', 'MCP sign-in', 'MCP sign-in']];
-var ACCESS_TAB = 'people', ACCESS_TAB_KEYS = {ArrowRight: 1, ArrowLeft: -1, Home: 'first', End: 'last'};
+var ACCESS_TAB = 'people';
 var ACCESS_USER_HEADS = ['Person', 'Role', 'Sign-in', 'Last sign-in', 'Disabled', 'SSO link', ''], ACCESS_TOKEN_HEADS = ['Name', 'Role', 'Token', 'Created by', 'Created', 'Last used', 'Expires', ''];
 var ACCESS_EXPIRY = [['', 'Never'], ['7', '7 days'], ['30', '30 days'], ['90', '90 days'], ['365', '1 year']];
 var ACCESS_LAST_ADMIN = 'The last admin keeps the admin role and stays enabled: make someone else an admin first';
@@ -1502,22 +1389,23 @@ async function loadAccess() {
   try {
     accShell(box);
     var r = await Promise.all([held(adminApi('GET', '/api/admin/users')), held(adminApi('GET', '/api/admin/tokens')), adminApi('GET', '/api/admin/sso').catch(adminNone),
-      adminApi('GET', '/api/admin/settings').catch(adminNone)]);
+      adminApi('GET', '/api/admin/settings').catch(adminNone), adminApi('GET', '/api/admin/features').catch(adminNone)]);
     if (seq !== ACCESS_SEQ) return;
+    if (r[4]) setFeats(r[4]);
     if (adminDenied(r[0].err) || adminDenied(r[1].err)) throw r[0].err && adminDenied(r[0].err) ? r[0].err : r[1].err;
     ACCESS_FAIL = {users: !Array.isArray(r[0].ok), tokens: !Array.isArray(r[1].ok)};
     ACCESS = {users: ACCESS_FAIL.users ? [] : r[0].ok, tokens: ACCESS_FAIL.tokens ? [] : r[1].ok};
     SSO = r[2] ? ssoView(r[2]) : null;
     if (r[3]) ADMIN = r[3];
     MCP_FAILED = !r[3];
-    markAdminCount();
     renderAccess();
     renderSso();
     renderMcpRows();
-    adminReveal('access');
+    renderAdmin();
+    setReveal();
   } catch (e) {
     if (seq !== ACCESS_SEQ) return;
-    adminUnreveal('access');
+    SET_REVEAL = null;
     box.textContent = '';
     box.appendChild(accText('p', 'muted', e && (e.code === 401 || e.code === 403) ? 'Admins only: log in with the ' + ADMIN_ROLE + ' role.' : 'Access did not load; open the tab again.'));
   }
@@ -1562,31 +1450,13 @@ function clearAccessSecret() {
 function accShell(box) {
   if (box.querySelector('#acc-people')) return;
   box.textContent = '';
-  var page = accText('div', 'acc-page'), nav = accText('div', 'acc-nav'), main = accText('div', 'acc-main');
-  nav.setAttribute('role', 'tablist');
-  nav.setAttribute('aria-label', 'Access sections');
+  var page = accText('div', 'acc-page'), main = accText('div', 'acc-main');
   ACCESS_SECTIONS.forEach(function (s) {
-    var b = accText('button', 'acc-nav-b'), dot = accText('span', 'acc-dot');
-    b.type = 'button';
-    b.id = 'acc-tab-' + s[0];
-    b.dataset.sec = s[0];
-    b.setAttribute('role', 'tab');
-    b.setAttribute('aria-controls', 'acc-' + s[0]);
-    b.appendChild(accText('span', 'acc-nav-l', s[1]));
-    b.appendChild(accText('span', 'count acc-nav-n', ''));
-    dot.hidden = true;
-    b.appendChild(dot);
-    b.addEventListener('click', function () { accSelect(s[0], true); });
-    nav.appendChild(b);
     var part = accText('div', 'acc-part acc-' + s[0]);
     part.id = 'acc-' + s[0];
-    part.setAttribute('role', 'tabpanel');
-    part.setAttribute('aria-labelledby', 'acc-tab-' + s[0]);
     part.appendChild(accText('p', 'muted acc-loading', 'Loading ' + s[2] + '\u2026'));
     main.appendChild(part);
   });
-  nav.addEventListener('keydown', accTabKey);
-  page.appendChild(nav);
   page.appendChild(main);
   box.appendChild(page);
   accTabsPaint();
@@ -1605,36 +1475,19 @@ function renderAccess() {
   var back = accFocusKey();
   renderPeople();
   renderTokens();
-  accNavPaint();
   if (!ACCESS_FAIL.users) markAccessCount(ACCESS.users.length);
   accFocusBack(back);
 }
 function accKnown(sec) { return ACCESS_SECTIONS.some(function (s) { return s[0] === sec; }); }
 function accTabsPaint() {
   ACCESS_SECTIONS.forEach(function (s) {
-    var on = s[0] === ACCESS_TAB, b = document.getElementById('acc-tab-' + s[0]), part = document.getElementById('acc-' + s[0]);
-    if (b) { b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
-    if (part) part.hidden = !on;
+    var part = document.getElementById('acc-' + s[0]);
+    if (part) part.hidden = s[0] !== ACCESS_TAB;
   });
 }
 function accWant(sec) {
   ACCESS_TAB = accKnown(sec) ? sec : 'people';
   accTabsPaint();
-}
-function accSelect(sec, focus) {
-  if (!accKnown(sec)) return;
-  ACCESS_TAB = sec;
-  accTabsPaint();
-  if (focus) { var b = document.getElementById('acc-tab-' + sec); if (b) b.focus(); }
-  if (typeof curTab !== 'undefined' && curTab === 'access' && typeof markTab === 'function') markTab();
-}
-function accTabKey(e) {
-  var step = ACCESS_TAB_KEYS[e.key], ids = ACCESS_SECTIONS.map(function (s) { return s[0]; });
-  if (step === undefined || !e.target.closest || !e.target.closest('[role=tab]')) return;
-  e.preventDefault();
-  var at = ids.indexOf(e.target.dataset.sec);
-  var to = step === 'first' ? 0 : step === 'last' ? ids.length - 1 : (at + step + ids.length) % ids.length;
-  accSelect(ids[to], true);
 }
 function accFailed(text) {
   var p = accText('p', 'adm-msg bad acc-failed', text + ' '), again = accText('button', 'btn sec small acc-again', 'Try again');
@@ -1671,29 +1524,6 @@ function accExpiry(t) {
 }
 function accTokenWarn(t) { var x = accExpiry(t); return !t.revoked && !!x && (x.past || x.soon); }
 function accLabel(tr, heads) { [].forEach.call(tr.children, function (td, n) { if (heads[n]) td.dataset.l = heads[n]; }); }
-function accNavState() {
-  var a = ACCESS || {users: [], tokens: []}, mcp = mcpState();
-  var soon = a.tokens.filter(accTokenWarn).length, expired = a.users.filter(function (u) { var l = accLink(u); return l && l.state === 'expired'; }).length;
-  return {
-    people: {n: ACCESS && !ACCESS_FAIL.users ? String(a.users.length) : '', warn: ACCESS_FAIL.users ? 'People did not load' : expired ? expired + ' SSO link' + (expired === 1 ? '' : 's') + ' expired' : ''},
-    sso: {n: SSO ? ssoPill()[0] : '', warn: SSO ? ssoAttention() : ACCESS ? 'Single sign-on did not load' : ''},
-    tokens: {n: ACCESS && !ACCESS_FAIL.tokens ? String(a.tokens.length) : '', warn: ACCESS_FAIL.tokens ? 'API tokens did not load' : soon ? soon + ' expiring within ' + ACCESS_SOON_DAYS + ' days or expired' : ''},
-    mcp: {n: mcp[0], warn: MCP_FAILED ? 'MCP settings did not load' : mcp[2]}
-  };
-}
-function accNavPaint() {
-  var nav = document.querySelector('#access .acc-nav');
-  if (!nav) return;
-  var st = accNavState();
-  [].forEach.call(nav.querySelectorAll('.acc-nav-b'), function (b) {
-    var s = st[b.dataset.sec] || {n: '', warn: ''}, dot = b.querySelector('.acc-dot');
-    b.querySelector('.acc-nav-n').textContent = s.n;
-    dot.hidden = !s.warn;
-    dot.textContent = s.warn ? 'needs attention' : '';
-    b.title = s.warn || '';
-    b.classList.toggle('warn', !!s.warn);
-  });
-}
 function accFocusKey() {
   var a = document.activeElement, box = document.getElementById('access');
   if (!a || !box || a === document.body || !box.contains(a) || a.closest('#acc-sso, #acc-mcp')) return null;
@@ -2688,7 +2518,7 @@ function ssoStatus() {
   parts.push(at ? 'Provider: ' + (SSO_MARK_NAMES[mark] || SSO_MARK_NAMES.key) : 'Provider: not set');
   if (at) parts.push(at.host);
   parts.push(SSO_LAST_TEST ? (SSO_LAST_TEST.ok ? 'Test passed ' : 'Test failed ') + hm(SSO_LAST_TEST.at) : 'Not tested since this page opened');
-  return '<p class="sso-status" data-tested="' + (SSO_LAST_TEST ? SSO_LAST_TEST.ok ? 'ok' : 'bad' : 'none') + '">' + esc(parts.join(' \u00b7 ')) + '</p>';
+  return '<p class="sso-status" data-tested="' + (SSO_LAST_TEST ? SSO_LAST_TEST.ok ? 'ok' : 'bad' : 'none') + '">' + esc(parts.map(function (part) { return tx(part); }).join(' \u00b7 ')) + '</p>';
 }
 function ssoIconBox() {
   var i = SSO.icon, state = i.set ? (SSO_ICON_TYPES[i.type] || 'Image') + ', ' + (i.size < 1024 ? i.size + ' bytes' : Math.round(i.size / 102.4) / 10 + ' KiB') : 'None uploaded';
@@ -2940,7 +2770,6 @@ function renderSso(said) {
     lost.appendChild(lostH);
     lost.appendChild(accFailed('Single sign-on did not load.'));
     box.appendChild(lost);
-    accNavPaint();
     return;
   }
   var pill = ssoPill(), prov = ssoProvider(), stops = ssoResetStops();
@@ -2975,7 +2804,6 @@ function renderSso(said) {
   ssoPreview();
   ssoAtIcon();
   ssoBarPaint();
-  accNavPaint();
   if (said) ssoSay(said);
 }
 function ssoLive(t) {
@@ -3119,7 +2947,7 @@ function ssoRestore(draft, skip) {
   var chip = document.getElementById(SSO_CHIP_IN);
   if (draft.pending && chip && skip.indexOf(SSO_DOMAINS) < 0) chip.value = draft.pending;
   var secret = document.getElementById('sso-in-' + SSO_SEALED);
-  var shown = typeof curTab !== 'undefined' && curTab === 'access';
+  var shown = setPart('access');
   if (shown && draft.secret && secret && !secret.readOnly && skip.indexOf(SSO_SEALED) < 0) secret.value = draft.secret;
 }
 function ssoRepaint(said, draft, skip) {
@@ -3330,7 +3158,6 @@ function renderMcpRows(saved) {
     box.appendChild(s);
     admChipsGate(box);
   });
-  accNavPaint();
 }
 async function mcpSave(b, said) {
   if (admChipsBad(document.getElementById('acc-mcp'))) return;

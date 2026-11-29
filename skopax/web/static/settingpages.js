@@ -1,0 +1,33 @@
+var SET_MAP = {
+"groups": [{"id": "you", "label": "You", "admin": false}, {"id": "ai", "label": "AI & Investigator", "admin": true}, {"id": "slack", "label": "Slack & Chat", "admin": true}, {"id": "cards", "label": "Cards & Tickets", "admin": true}, {"id": "integrations", "label": "Integrations", "admin": false}, {"id": "access", "label": "Access", "admin": true}, {"id": "workspace", "label": "Workspace", "admin": true}],
+"pages": [
+{"id": "you-appearance", "group": "you", "label": "Appearance", "keys": []},
+{"id": "you-account", "group": "you", "label": "Account & password", "keys": []},
+{"id": "you-email", "group": "you", "label": "Email", "keys": []},
+{"id": "ai-overview", "group": "ai", "label": "Overview & mode", "keys": ["core.investigator", "investigate.mode"]},
+{"id": "ai-providers", "group": "ai", "label": "Providers & keys", "keys": ["investigate.provider", "core.allow-private-ai"]},
+{"id": "ai-models", "group": "ai", "label": "Models", "keys": ["investigate.model", "investigate.model-critical", "investigate.model-high", "investigate.effort", "investigate.slack-model", "investigate.slack-effort", "investigate.gate-model", "investigate.gate-effort", "chat.model", "chat.effort", "self-review.model"]},
+{"id": "ai-guard", "group": "ai", "label": "Guard", "keys": ["investigate.guard-model", "investigate.guard-second-model", "guard.check-questions", "guard.check-answers", "guard.mode", "guard.on-hold", "guard.keep-samples-days"]},
+{"id": "ai-spend", "group": "ai", "label": "Spend & reports", "keys": ["investigate.daily-usd", "investigate.cost-alert-percent", "investigate.weekly-digest", "investigate.weekly-digest-slack", "page.ask-cap", "chat.max-chars", "chat.daily-cap", "investigate.max-cards", "investigate.rooms", "investigate.max-tool-calls", "investigate.assess-max-tool-calls", "investigate.slack-max-tool-calls", "chat.max-tool-calls", "screenshot.max-per-day"]},
+{"id": "ai-behaviour", "group": "ai", "label": "Behaviour", "keys": ["investigate.language", "investigate.refire-hours", "investigate.strict-tools", "core.org-about", "investigate.follow-up-hours", "investigate.follow-up-days", "investigate.follow-up-close-hours", "investigate.settle-max-per-day", "core.own-sites", "investigate.web-domains", "investigate.web-searches", "investigate.web-fetches"]},
+{"id": "ai-review", "group": "ai", "label": "Self-review", "keys": ["self-review.enabled", "self-review.dm", "self-review.hour"]},
+{"id": "ai-tracing", "group": "ai", "label": "Tracing & search", "keys": ["core.langfuse-tracing", "langfuse.trace-instance", "langfuse.trace-content", "langfuse.trace-sample", "core.semantic-search", "embed.model", "embed.query-prefix", "embed.passage-prefix", "embed.timeout-seconds", "embed.batch-timeout-seconds", "embed.batch", "embed.backfill-per-pass", "embed.docs-per-pass", "embed.max-vectors", "embed.sources", "investigate.similar-in-brief"]},
+{"id": "slack-slack", "group": "slack", "label": "Slack", "keys": ["core.slack-autosend", "core.slack-listener", "core.push", "core.warn-digest", "slack.channel", "slack.ask-cap", "slack.user-ask-cap", "slack.ask-channels", "slack.thread-summary", "slack.thread-hours", "slack.great-emoji", "slack.remind-hours", "slack.clear-note-minutes", "slack.warn-digest-at", "routes.wait-minutes", "routes.slack-echo", "slack.post-sev", "slack.crit-now", "slack.fallback-minutes", "slack.state-notes", "slack.listen", "slack.push-user", "slack.operator-cache-seconds", "slack.attach-screenshots"]},
+{"id": "slack-talk", "group": "slack", "label": "Small talk", "keys": []},
+{"id": "slack-chat", "group": "slack", "label": "Chat", "keys": ["core.chat", "slack.dm-chats"]},
+{"id": "cards-general", "group": "cards", "label": "General", "keys": ["core.settle", "core.release-settle", "core.assign-dm", "cards.archive-hours", "core.auto-resolve-hours", "core.auto-resolve-hours-crit", "alerts.warn", "core.auto-resolve-hours-high", "core.auto-resolve-hours-warn", "core.info-auto-close-days", "core.business-days", "core.auto-resolve-days", "recurring.count", "recurring.days"]},
+{"id": "cards-jira", "group": "cards", "label": "Jira tasks", "keys": ["core.jira-links", "jira.projects", "jira.project", "jira.parent", "jira.points", "jira.dev-scope", "jira.sprint-default", "jira.scope-field", "jira.points-field", "jira.developer-field", "jira.sprint-field", "jira.tech-project", "jira.tech-assignee", "jira.backlink", "jira.release-name", "jira.auto", "jira.auto-project", "jira.auto-min-sev", "jira.auto-wait-minutes", "jira.auto-after-investigation", "jira.auto-services", "jira.auto-skip-services", "jira.auto-issue-type", "jira.auto-priority", "jira.auto-labels", "jira.auto-epic", "jira.auto-assignee", "jira.auto-components", "jira.auto-hourly-cap"]},
+{"id": "cards-tags", "group": "cards", "label": "Card tags", "keys": ["core.tag-report", "tags.report-at", "tags.mail"]},
+{"id": "cards-monitor", "group": "cards", "label": "Monitor rules", "keys": ["core.postdeploy", "core.certs", "core.cert-skip"]},
+{"id": "integrations", "group": "integrations", "label": "Integrations", "keys": ["core.probe", "core.probe-extra"]},
+{"id": "access-people", "group": "access", "label": "People", "keys": []},
+{"id": "access-sso", "group": "access", "label": "Single sign-on", "keys": ["sso.enabled", "sso.issuer", "sso.client-id", "sso.scope", "sso.claims", "sso.client-auth", "sso.require-verified-email", "sso.authorize-url", "sso.token-url", "sso.extra-token-headers", "sso.jwks-url", "sso.button-text", "sso.button-icon", "sso.roles-claim", "sso.role-map", "sso.default-role", "sso.new-accounts", "sso.allowed-domains", "roles.stale-max-minutes"]},
+{"id": "access-tokens", "group": "access", "label": "API tokens", "keys": []},
+{"id": "access-mcp", "group": "access", "label": "MCP server", "keys": ["core.mcp", "mcp.client-id", "mcp.audience", "mcp.required-role", "mcp.issuer", "mcp.scope", "mcp.resource-url", "mcp.allowed-clients", "mcp.dive-cap", "mcp.wait-seconds"]},
+{"id": "access-public", "group": "access", "label": "Read without login", "keys": ["access.public-read"]},
+{"id": "workspace-this", "group": "workspace", "label": "This workspace", "keys": ["general.timezone", "core.language", "core.log-format", "core.log-color", "core.log-level", "core.update-check", "core.hide-attribution"]},
+{"id": "workspace-others", "group": "workspace", "label": "Other workspaces", "keys": ["core.workspace-links", "core.workspace-icon"]},
+{"id": "workspace-changes", "group": "workspace", "label": "Changes", "keys": []}
+],
+"rules": [{"match": "^tags\\.[a-z0-9-]+\\.rules$", "page": "cards-tags"}, {"match": "^(investigate|chat)\\.[a-z-]+-advisor(-uses|-tokens)?$", "page": "ai-models"}]
+};

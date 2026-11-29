@@ -125,10 +125,9 @@ async function theChoiceIsRemembered() {
   tile(doc, A).click();
 
   //then
-  assert.ok(doc.querySelector('.card-drawer').classList.contains('wide'), 'with no saved choice the first drawer opens wide');
+  assert.ok(!doc.querySelector('.card-drawer').classList.contains('wide'), 'with no saved choice the first drawer opens narrow');
 
   //when
-  doc.querySelector('.cd-expand').click();
   doc.querySelector('.cd-expand').click();
 
   //then
@@ -161,20 +160,20 @@ async function itStillTogglesWhenStorageThrows() {
   const drawer = doc.querySelector('.card-drawer');
 
   //then
-  assert.ok(drawer.classList.contains('wide'), 'blocked storage opens wide, the default');
-
-  //when
-  drawer.querySelector('.cd-expand').click();
-
-  //then
-  assert.ok(!drawer.classList.contains('wide'));
-  assert.strictEqual(drawer.querySelector('.cd-expand').textContent, 'Expand');
+  assert.ok(!drawer.classList.contains('wide'), 'blocked storage opens narrow, the default');
 
   //when
   drawer.querySelector('.cd-expand').click();
 
   //then
   assert.ok(drawer.classList.contains('wide'));
+  assert.strictEqual(drawer.querySelector('.cd-expand').textContent, 'Shrink');
+
+  //when
+  drawer.querySelector('.cd-expand').click();
+
+  //then
+  assert.ok(!drawer.classList.contains('wide'));
   assert.deepStrictEqual(errors, []);
 }
 

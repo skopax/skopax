@@ -77,7 +77,7 @@ async function aSecurityUpdateGivesAWarningDotAndNotice() {
   //then
   assert.ok(!dot.hidden && dot.classList.contains('k-warn') && dot.getAttribute('aria-label') === WARN.text && dot.title === WARN.text);
   assert.ok(note.classList.contains('k-warn') && note.querySelector('.adm-notice-t').textContent === WARN.text);
-  assert.ok(!doc.getElementById('side-admin').querySelector('.a-dot').hidden, 'a warning notice also marks the Admin row');
+  assert.ok(!doc.getElementById('tab-settings').querySelector('.a-dot').hidden, 'a warning notice also marks the Settings row');
   assert.deepStrictEqual(errors, []);
   dom.window.close();
   return 'a security update gives the warning colour on the dot, the label Security update available and a warning notice';
@@ -120,7 +120,7 @@ async function theRailMarkCarriesTheDotAndAHiddenLineMovesItToTheMenuOrAdminRow(
   assert.ok(phone && !phone.hidden && phone.getAttribute('aria-label') === WARN.text, 'the phone line has the dot too');
   assert.strictEqual(info.doc.querySelectorAll('.attr-up').length, 0, 'a hidden attribution has no version line');
   assert.ok(!menu(info).hidden && menu(info).classList.contains('plain') && menu(info).getAttribute('aria-label') === INFO.text, 'the user menu shows a plain dot for an information update');
-  assert.ok(!info.doc.querySelector('#um-admin').hidden && info.doc.querySelector('#um-admin').title === 'Admin \u00b7 ' + INFO.text);
+  assert.ok(!info.doc.querySelector('#um-admin').hidden && info.doc.querySelector('#um-admin').title === 'Settings \u00b7 ' + INFO.text);
   assert.ok(!menu(secure).hidden && !menu(secure).classList.contains('plain') && menu(secure).getAttribute('aria-label') === '1 warning', 'a security update is a warning and is not plain');
   assert.deepStrictEqual(shown.errors.concat(info.errors, secure.errors), []);
   shown.dom.window.close();
@@ -140,7 +140,7 @@ async function aViewerSeesNeitherTheNoticeNorTheDot() {
   //then
   assert.ok(dots(doc).every((d) => d.hidden && !d.hasAttribute('aria-label')), 'the dot stays hidden for a viewer even when notices are present');
   assert.ok(doc.querySelector('#user-btn .u-dot') === null || doc.querySelector('#user-btn .u-dot').hidden, 'and so does the user menu dot');
-  assert.ok(doc.getElementById('side-admin').querySelector('.a-dot').hidden);
+  assert.ok(doc.getElementById('tab-settings').querySelector('.a-dot').hidden);
   assert.deepStrictEqual(calls.filter((c) => c[1] === '/api/admin/notices'), [], 'a viewer never asks for admin notices');
   assert.deepStrictEqual(errors, []);
   dom.window.close();

@@ -41,7 +41,7 @@ async function boot(serve, hash) {
         calls.push(p.split('?')[0]);
         const ok = (body) => ({ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(body)), text: async () => JSON.stringify(body)});
         if (p.startsWith('/api/investigator/status')) return serve.board ? ok(serve.board) : {ok: false, status: 503, json: async () => ({})};
-        if (p.startsWith('/api/me')) return ok({loginEnabled: true, user: null, operator: false});
+        if (p.startsWith('/api/me')) return ok({loginEnabled: true, user: 'vic@example.com', operator: false});
         if (p.startsWith('/api/actions') || p.startsWith('/api/deploy-reports') || p.startsWith('/api/requests')) return ok([]);
         if (p.startsWith('/api/rev')) return ok({rev: 1});
         if (p.startsWith('/api/nodes')) return ok({nodes: []});
@@ -73,6 +73,7 @@ async function thePageShowsRoomsTheQueueLimitsAndRecentRuns() {
   assert.deepStrictEqual(lims.map((l) => l.textContent), ['Slack questions this hour10 of 10', 'Page questions this hour1 of 6', 'Topic checks this hour12 of 60', 'Spend today ($)4.10 of 25.00']);
   assert.ok(lims[0].classList.contains('full') && !lims[1].classList.contains('full') && !lims[3].classList.contains('full'), 'only a limit that is used up is marked');
   assert.ok(doc.getElementById('inv').textContent.includes('Asked in Slack this hour: adam.baker 4/4 \u00b7 nina.white 1/4'));
+  assert.ok(!doc.querySelector('#inv .inv-recent').classList.contains('ctable'), 'Recent runs uses the shared cell padding, not the flush-left collapsed table');
   const recent = [...doc.querySelectorAll('#inv .inv-recent tbody tr')].map((r) => [...r.children].map((c) => c.textContent));
   assert.deepStrictEqual(recent.map((r) => r.slice(1)), [['New cards', 'checkout-service / ERROR lines', 'done', '7', '$0.42'], ['Slack question', 'can you see the ios repo?', 'failed', '1', '$0.05'], ['Chat message', 'private chat message', 'done', '2', '$0.12']], 'a chat run says it is private instead of a dash');
   const tab = doc.getElementById('tab-inv');
@@ -109,13 +110,13 @@ async function aSwitchedOffInvestigatorSaysWhereToTurnItOn() {
 
   //then
   const banner = off.doc.querySelector('#inv .inv-banner');
-  assert.strictEqual(banner.textContent, 'The AI investigator is turned off in Admin \u203a Features. Nothing new starts until it is turned back on; queued work waits.');
+  assert.strictEqual(banner.textContent, 'The AI investigator is turned off in Settings \u203a AI & Investigator \u203a Overview & mode. Nothing new starts until it is turned back on; queued work waits.');
   assert.ok(banner.classList.contains('k-warn'));
   const tab = off.doc.getElementById('tab-inv');
   assert.ok(tab.classList.contains('k-warn') && tab.title === 'the AI investigator is turned off', 'the tab shows it on any page');
   assert.deepStrictEqual(off.errors, []);
   off.w.close();
-  console.log('PASS a switched-off investigator says so in its banner and on its tab, naming Admin \u203a Features');
+  console.log('PASS a switched-off investigator says so in its banner and on its tab, naming Settings \u203a AI & Investigator \u203a Overview & mode');
 }
 
 async function thePolledRowStaysASidebarTabThatOpeningThePageMarksCurrent() {

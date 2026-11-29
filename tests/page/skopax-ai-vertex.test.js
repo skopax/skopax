@@ -331,7 +331,7 @@ async function vertexModelsAppearInWhoDoesWhat() {
   const groups = Object.assign({}, GROUPS, {'eu': ['eu/claude-opus-5-5']});
   const choices = MODELS.concat(['eu/claude-opus-5-5']);
   const items = settings().map((i) => i.key === 'investigate.slack-model' ? Object.assign({}, i, {value: 'eu/claude-opus-5-5', choices, choiceGroups: groups}) : i.choices && i.choiceGroups ? Object.assign({}, i, {choices: i.choices.concat(['eu/claude-opus-5-5']), choiceGroups: groups}) : i);
-  const {dom, doc, errors} = await boot(TEMPLATE, {vertex: three(), items});
+  const {dom, doc, errors} = await boot(TEMPLATE, {hash: '#t=settings/ai-models', vertex: three(), items});
 
   //when
   const row = doc.querySelector('#ai-rows .aiu-row[data-use="slack"]');

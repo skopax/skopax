@@ -82,9 +82,9 @@ async function theSidebarListsTheMapInOrder() {
   assert.strictEqual(groups[0].getAttribute('aria-label'), 'Board and investigator', 'the first group has no header, only a name for screen readers');
   assert.deepStrictEqual(groups.slice(1, 4).map((g) => g.querySelector('.g-h').textContent), ['Observe', 'Activity', 'Connect']);
   assert.deepStrictEqual(groups.slice(1, 4).map((g) => g.getAttribute('aria-labelledby')), groups.slice(1, 4).map((g) => g.querySelector('.g-h').id));
-  assert.deepStrictEqual(groups.map(labels), [['Board', 'Requests', 'Chat', 'Investigator'], ['Services', 'Information', 'Latency', 'Releases', 'Deploy reports'], ['Notifications', 'Events', 'History', 'Costs'], ['Integrations', 'Tools', 'Connect MCP'], ['SLOs', 'Review', 'Docs']]);
-  assert.deepStrictEqual(labels(doc.getElementById('pinned')), [], 'a signed-in person has Settings and Admin in the user menu, not as rows');
-  const ids = ['anoms', 'reqs', 'chat', 'inv', 'svcs', 'info', 'lat', 'rels', 'reps', 'slack', 'hist', 'acts', 'costs', 'integrations', 'tools', 'mcp', 'slos', 'review', 'docs', 'prefs'];
+  assert.deepStrictEqual(groups.map(labels), [['Board', 'Requests', 'Chat', 'Investigator'], ['Services', 'Information', 'Latency', 'Releases', 'Deploy reports'], ['Notifications', 'Events', 'History', 'Costs'], ['Tools', 'Connect MCP'], ['SLOs', 'Review', 'Docs']]);
+  assert.deepStrictEqual(labels(doc.getElementById('pinned')), ['Settings'], 'Settings is pinned at the bottom for everyone signed in');
+  const ids = ['anoms', 'reqs', 'chat', 'inv', 'svcs', 'info', 'lat', 'rels', 'reps', 'slack', 'hist', 'acts', 'costs', 'tools', 'mcp', 'slos', 'review', 'docs', 'settings'];
   assert.deepStrictEqual([...doc.querySelectorAll('#side a.tab[data-tab]')].map((a) => a.id), ids.map((id) => 'tab-' + id), 'every row is tab-<id>');
   assert.ok(ids.every((id) => doc.getElementById('count-' + id) && doc.getElementById('tab-' + id).contains(doc.getElementById('count-' + id))), 'and carries count-<id>');
   assert.ok(ids.every((id) => doc.getElementById('tab-' + id).getAttribute('href') === '#t=' + id || id === 'anoms'), 'rows are #t= links');
@@ -346,27 +346,41 @@ async function onAPhoneTheHamburgerOpensTheDrawer() {
   return 'at 600 px the hamburger opens the drawer with the content inert and the focus on the close button; Escape, the scrim or a pick close it and give the focus back';
 }
 
-async function theAdminRowShowsForAdminsOnly() {
+async function theSettingsRowShowsForEveryoneSignedInAndOpensTheirHome() {
   //given
   const viewer = await boot({hash: '#t=anoms'});
   const admin = await boot({hash: '#t=anoms', me: {admin: true, userRole: 'admin'}});
-  const row = admin.doc.getElementById('side-admin');
+  const row = admin.doc.getElementById('tab-settings');
 
   //when
   row.click();
-  await wait(40);
+  await wait(60);
 
   //then
-  assert.ok(viewer.doc.getElementById('side-admin').hidden, 'a viewer sees no Admin row');
-  assert.ok(row.hidden && !admin.doc.getElementById('um-admin').hidden && viewer.doc.getElementById('um-admin').hidden, 'an admin has Admin in the user menu, a viewer does not');
-  assert.ok(!admin.doc.getElementById('panel-settings').hidden, 'the first time it opens General');
-  assert.deepStrictEqual(current(admin.doc), ['side-admin', 'user-btn'], 'and the user button is marked current');
-  assert.strictEqual(admin.doc.getElementById('crumb-page').textContent, 'Admin \u203a Settings');
-  assert.deepStrictEqual([...admin.doc.querySelectorAll('#adm-nav a.tab')].map((a) => [a.id, a.querySelector('.lbl').textContent]), [['tab-settings', 'Settings'], ['tab-access', 'Access & sign-in'], ['tab-workspaces', 'Workspaces'], ['tab-features', 'Features'], ['tab-ai', 'Investigator'], ['tab-changes', 'Changes']], 'the admin pages keep their tab ids');
-  assert.ok(!admin.doc.getElementById('adm-shell').hidden && viewer.doc.getElementById('adm-shell').hidden, 'their sub-nav shows only on an admin page');
+  assert.ok(!viewer.doc.getElementById('tab-settings').hidden && !row.hidden, 'a viewer and an admin both have the Settings row');
+  assert.ok(!admin.doc.getElementById('um-admin').hidden && viewer.doc.getElementById('um-admin').hidden, 'an admin has the AI & Investigator entry in the user menu, a viewer does not');
+  assert.ok(!admin.doc.getElementById('panel-settings').hidden, 'the first time it opens the admin home');
+  assert.strictEqual(admin.w.SET_PAGE, 'ai-overview');
+  assert.deepStrictEqual(current(admin.doc).sort(), ['tab-settings', 'user-btn'], 'and the user button is marked current');
+  assert.strictEqual(admin.doc.getElementById('crumb-page').textContent, 'Settings \u203a AI & Investigator \u203a Overview & mode');
+  assert.ok(!admin.doc.getElementById('adm-shell').hidden && viewer.doc.getElementById('adm-shell').hidden, 'the menu shows only on a settings page');
   assert.deepStrictEqual(viewer.errors.concat(admin.errors), []);
   viewer.dom.window.close(); admin.dom.window.close();
-  return 'the Admin row is hidden for a viewer and shown for an admin, opens the last admin section (General the first time) and marks itself current';
+  return 'the Settings row is shown for everyone signed in, opens the last page (the admin home the first time) and marks itself current';
+}
+
+async function aPluginPageCanNeverTakeAnOldOrCurrentCoreTabId() {
+  //given
+  const ids = ['ai', 'access', 'features', 'changes', 'workspaces', 'prefs', 'integrations', 'settings'];
+  const plugins = [{id: 'demo', name: 'Demo', passes: [], instances: [], pages: ids.concat(['fine']).map((tab) => ({tab, label: 'Page ' + tab, group: 'observe', icon: '/plugins/demo/icon.svg'}))}];
+  const {dom, doc, errors} = await boot({hash: '#t=anoms', plugins, settle: 500});
+
+  //then
+  assert.deepStrictEqual(ids.filter((id) => doc.querySelector('#snav a[data-plugin][data-tab="' + id + '"]')), [], 'no plug-in row takes a reserved id');
+  assert.ok(doc.querySelector('#snav a[data-plugin][data-tab="fine"]'), 'an ordinary id still works');
+  assert.deepStrictEqual(errors, []);
+  dom.window.close();
+  return 'a plug-in page cannot take an old or current core tab id, so a redirect can never hijack it';
 }
 
 async function aPluginPageGetsARowAndASection() {
@@ -374,10 +388,10 @@ async function aPluginPageGetsARowAndASection() {
   const plugins = [{id: 'demo', name: EVIL, icon: '/plugins/demo/icon.svg', tab: 'demo', passes: [], instances: [], pages: [{tab: 'demo', label: EVIL, group: 'observe', icon: '/plugins/demo/icon.svg'}]}];
   const {dom, w, doc, errors} = await boot({hash: '#t=demo', plugins, listen: true, serverDelay: 120, settle: 500});
   const row = doc.getElementById('tab-demo');
-  const observe = doc.querySelector('#snav .s-grp[data-grp="observe"]');
+  const observe = doc.querySelector('#snav .s-grp[data-grp="plugins"]');
 
   //then
-  assert.ok(row && observe.lastElementChild === row, 'the plug-in row ends its group');
+  assert.ok(row && observe.lastElementChild === row, 'the plug-in row ends the Plug-ins group');
   assert.strictEqual(row.querySelector('.lbl').textContent, EVIL, 'the label is text');
   assert.strictEqual(row.querySelector('.lbl').children.length, 0);
   assert.strictEqual(row.querySelector('.b-plug'), null, 'the row carries no plug-in pill');
@@ -464,7 +478,7 @@ async function theThemeButtonCyclesTheMode() {
   //when
   const steps = [mode()];
   for (let i = 0; i < 3; i++) { btn.click(); steps.push(mode()); }
-  doc.querySelector('#panel-prefs [data-ap="size"] button[data-v="lg"]').click();
+  doc.querySelector('#pf-ap [data-ap="size"] button[data-v="lg"]').click();
   const kept = JSON.parse(w.localStorage.getItem('skopax-appearance'));
 
   //then
@@ -521,7 +535,8 @@ async function theTopBarHoldsTheCrumbAndTheLastCheck() {
   console.log('PASS ' + await theRailIsRememberedAndShowsLabelsAsTips());
   console.log('PASS ' + await aRailTipCarriesTheRowBadges());
   console.log('PASS ' + await onAPhoneTheHamburgerOpensTheDrawer());
-  console.log('PASS ' + await theAdminRowShowsForAdminsOnly());
+  console.log('PASS ' + await theSettingsRowShowsForEveryoneSignedInAndOpensTheirHome());
+  console.log('PASS ' + await aPluginPageCanNeverTakeAnOldOrCurrentCoreTabId());
   console.log('PASS ' + await aPluginPageGetsARowAndASection());
   console.log('PASS ' + await theOverlaysSitOutsideTheContainer());
   console.log('PASS ' + await theAttributionSitsAtTheFootAndInTheRail());

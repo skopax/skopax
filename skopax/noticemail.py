@@ -33,7 +33,7 @@ BATCH = 200
 KEEP_DAYS = 3
 PERIOD = 60
 OFFSET = 7
-PREFS = '/#t=prefs'
+PREFS = '/#t=settings/you-email'
 INBOX = '/#t=slack'
 WHY_LIMIT = 200
 ANSWER_OFF_OWNER = 'core-answer-mail-off'

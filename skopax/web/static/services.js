@@ -23,10 +23,10 @@ function renderSvcs() {
     var req = s.req != null ? s.req : s['gw-req'] != null ? s['gw-req'] : s['ing-req'];
     var tr = el('tr'), bad = s.status !== 'ok', n = (s.drivers || []).length;
     var st = bad ? '<td title="' + esc(svcTip(s)) + '"><button type="button" class="state go ' + (SEV[s.status] || SEV.info)[1] + '">' + esc((SEV[s.status] || [s.status])[0]) + (n ? ' <span class="go-n">' + n + (n === 1 ? ' card' : ' cards') + ' ›</span>' : '') + '</button></td>' : '<td>' + state(s.status) + '</td>';
-    tr.innerHTML = st + '<td><span class="svc">' + esc(s.svc) + '</span><span class="ns">' + esc(s.ns) + '</span></td><td><span class="tag plain">' + esc(s.kind) + '</span></td>' +
+    tr.innerHTML = st + '<td><span class="svc">' + esc(s.svc) + '</span><span class="ns" data-no-tx>' + esc(s.ns) + '</span></td><td><span class="tag plain">' + esc(s.kind) + '</span></td>' +
       '<td class="num">' + num(req) + '</td><td class="num">' + num(s.err) + '</td><td class="num">' + num(s.warn) + '</td><td class="num">' + num(s['5xx'] != null ? s['5xx'] : s['ing-5xx']) + '</td>' +
       '<td class="num">' + num(s['out-err']) + '</td><td class="num">' + num(s['gw-err']) + '</td><td class="num">' + num(s.avgMs, 'ms') + '</td><td class="num">' + num(s.p95Ms, 'ms') + '</td>' +
-      '<td class="num">' + num(s.lag) + '</td><td class="num">' + num(s.restarts) + '</td><td class="when">' + (s.deployedAt ? '<b>' + esc(dayhm(s.deployedAt)) + '</b><span class="ns">' + esc(s.image || '') + '</span>' : '') + '</td>';
+      '<td class="num">' + num(s.lag) + '</td><td class="num">' + num(s.restarts) + '</td><td class="when">' + (s.deployedAt ? '<b>' + esc(dayhm(s.deployedAt)) + '</b><span class="ns" data-no-tx>' + esc(s.image || '') + '</span>' : '') + '</td>';
     tr.dataset.svc = s.svc;
     tr.dataset.ns = s.ns;
     if (bad) {
@@ -92,3 +92,38 @@ function renderRoutes() {
   });
 }
 
+
+function tableCue(box) {
+  var left = Math.abs(box.scrollLeft), max = box.scrollWidth - box.clientWidth;
+  box.classList.toggle('sc-l', max > 2 && left > 2);
+  box.classList.toggle('sc-r', max > 2 && left < max - 2);
+}
+var TABLE_RO = null, TABLE_SEEN = [];
+function tableWatch() {
+  if (typeof ResizeObserver !== 'function') return;
+  if (!TABLE_RO) TABLE_RO = new ResizeObserver(function (list) { list.forEach(function (e) { if (e.target.isConnected) tableCue(e.target); }); });
+  var live = [].slice.call(document.querySelectorAll('.box'));
+  TABLE_SEEN = TABLE_SEEN.filter(function (b) {
+    if (live.indexOf(b) >= 0) return true;
+    TABLE_RO.unobserve(b);
+    return false;
+  });
+  live.forEach(function (b) {
+    if (TABLE_SEEN.indexOf(b) >= 0) return;
+    TABLE_SEEN.push(b);
+    TABLE_RO.observe(b);
+  });
+}
+function tableCues() {
+  tableWatch();
+  [].forEach.call(document.querySelectorAll('.box'), tableCue);
+}
+(function () {
+  var frame = 0;
+  var later = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : function (f) { return setTimeout(f, 16); };
+  function soon() { if (!frame) frame = later(function () { frame = 0; tableCues(); }); }
+  document.addEventListener('scroll', function (e) { if (e.target && e.target.classList && e.target.classList.contains('box')) tableCue(e.target); }, true);
+  if (typeof ResizeObserver !== 'function') window.addEventListener('resize', soon);
+  if (typeof MutationObserver === 'function') new MutationObserver(soon).observe(document.body, {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden']});
+  soon();
+})();

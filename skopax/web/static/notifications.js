@@ -34,7 +34,10 @@ function ntBadge(n) {
     b.hidden = !n;
   }
   var all = document.getElementById('nt-read-all');
-  if (all) all.disabled = !!NT.readingAll || (!n && !NT.items.some(function (x) { return x.fresh; }));
+  if (all) {
+    all.disabled = !!NT.readingAll || (!n && !NT.items.some(function (x) { return x.fresh; }));
+    if (all.disabled) all.title = tx('Nothing unread to mark'); else all.removeAttribute('title');
+  }
   if (typeof sideMarkFolds === 'function') sideMarkFolds();
   var tb = document.getElementById('top-bell-badge'), bell = document.getElementById('top-bell');
   if (tb) {
@@ -195,8 +198,13 @@ async function ntMail(on) {
 function ntMailAgain() {
   if (NT.signed) ntMail(true);
 }
+function ntBellShow() {
+  var bell = document.getElementById('top-bell');
+  if (bell) bell.hidden = NT.signed !== true;
+}
 function ntSignedIn(on) {
   NT.signed = !!on;
+  ntBellShow();
   ntMail(!!on);
   if (!NT.ready) return;
   if (on) ntCount(); else ntShow(false);
@@ -238,8 +246,8 @@ function ntTab(on) {
     tb.appendChild(document.createTextNode('0'));
     tb.appendChild(el('span', 'sr')).textContent = ' unread';
     bell.appendChild(tb);
+    ntBellShow();
     bell.addEventListener('click', function () {
-      if (NT.signed === false) { window.__skopaxGo('/login?next=' + encodeURIComponent(location.pathname + location.search + location.hash)); return; }
       pickTab('slack');
       var head = document.getElementById('crumb-page');
       if (head) { head.tabIndex = -1; head.focus(); }

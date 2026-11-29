@@ -79,7 +79,7 @@ def test_jira_identity_and_manifest():
     assert (loaded.state, loaded.reason) == ('ok', None) and 'skopax.plugins.jira' in BUILTIN
     assert Registry.load({}, entry_points=False).get('jira').state == 'ok'
     assert (manifest['name'], manifest['version'], manifest['category'], manifest['author'], manifest['licence'], manifest['core'], manifest['edition'], manifest['maxInstances']) == (
-        'Jira', '0.1.0', 'tickets', 'Skopax', 'AGPL-3.0-only', '>=0.1,<0.8', 'community', 1)
+        'Jira', '0.1.0', 'tickets', 'Skopax', 'AGPL-3.0-only', '>=0.1,<0.9', 'community', 1)
     assert manifest['capabilities'] == {'hosts': ['@url', 'api.atlassian.com'], 'secrets': ['api-token'], 'agentReads': False} and manifest['uses'] == []
     assert [(f['key'], f['kind'], f['required'], f['ui']) for f in manifest['fields']] == [('url', 'url', True, True), ('email', 'text', True, False), ('api-token', 'secret', True, False),
                                                                                            ('cloud-id', 'text', False, False)]
@@ -200,7 +200,7 @@ def test_create_task_with_jira_off_is_refused_cleanly(store: Store):
     # then
     assert page.status_code == 201 and (page.json()['status'], page.json()['result']) == ('failed', refusal)
     assert clicked == 'refused' and ephemerals(api) == [msg('slackevents.click.refused', reason=refusal)]
-    assert 'Connect \u203a Integrations' in refusal and 'jira.url' not in refusal
+    assert 'Settings \u203a Integrations' in refusal and 'jira.url' not in refusal
     assert 'triage' not in store.anomaly(KEY) and 'ticket' not in store.get_action(act['id']) and http.calls == []
     assert (me['jira'], me['jiraUrl']) == (False, '')
 

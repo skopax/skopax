@@ -76,10 +76,10 @@ async function boot(hash, extra = []) {
 
 const typeIn = (w, inp, value) => { inp.value = value; inp.dispatchEvent(new w.Event('input', {bubbles: true})); };
 
-async function savingOneSettingKeepsTheOtherUnsavedEditsOnTheAdminTab() {
+async function savingOneSettingKeepsTheOtherUnsavedEditsOnTheSettingsPage() {
   //given
-  const {w, doc, errors, calls} = await boot('#t=settings');
-  const row = (key) => doc.querySelector('#admin .adm-row[data-key="' + key + '"], #ai-rows .adm-row[data-key="' + key + '"]');
+  const {w, doc, errors, calls} = await boot('#t=settings/workspace-this');
+  const row = (key) => doc.querySelector('#set-body .adm-row[data-key="' + key + '"]');
   typeIn(w, row('monitor.umami-rules').querySelector('input[data-rule="low_warn"]'), '0.3');
   typeIn(w, row('monitor.ga-rules').querySelector('input[data-rule="low_warn"]'), '0.2');
 
@@ -92,11 +92,13 @@ async function savingOneSettingKeepsTheOtherUnsavedEditsOnTheAdminTab() {
   assert.strictEqual(row('monitor.umami-rules').querySelector('.adm-msg').textContent, 'Saved, live within 15 s on every pod');
   assert.strictEqual(row('monitor.ga-rules').querySelector('input[data-rule="low_warn"]').value, '0.2', 'the other rule table keeps its edit');
   assert.ok(!row('monitor.ga-rules').querySelector('.adm-save').disabled, 'and can still be saved');
-  assert.ok(row('investigate.daily-usd').closest('#ai-rows'), 'the Investigator setting lives on Admin \u00b7 Investigator');
+  assert.ok(!row('investigate.daily-usd'), 'the spend limit lives on Spend & reports, not on this page');
+  w.setOpen('ai-spend');
+  await wait(80);
   assert.strictEqual(row('investigate.daily-usd').querySelector('.adm-in').value, '25', 'an untouched field shows the stored value');
   assert.deepStrictEqual(errors, []);
   w.close();
-  console.log('PASS on the Admin tab, saving one setting keeps the other unsaved edits (another rule table) ready to save');
+  console.log('PASS on a Settings page, saving one setting keeps the other unsaved edits (another rule table) ready to save');
 }
 
 function textEntry(key, group, label, kind, limit) {
@@ -107,8 +109,9 @@ async function aTextSettingTakesItsLengthLimitFromTheEntry() {
   //given
   const extra = [textEntry('core.org-about', 'Investigator', 'About your company', 'text', 300), textEntry('investigate.web-domains', 'Investigator', 'Web sites', 'text', 1000),
     textEntry('general.timezone', 'General', 'Timezone', 'text', 1000), textEntry('jira.projects', 'Jira tasks', 'Projects', 'list', 1000)];
-  const ai = await boot('#t=ai', extra);
-  const {w, doc, errors} = await boot('#t=settings', extra);
+  const ai = await boot('#t=settings/ai-behaviour', extra);
+  const {w, doc, errors} = await boot('#t=settings/workspace-this', extra);
+  const jira = await boot('#t=settings/cards-jira', extra);
 
   //when
   const box = (d, key) => d.querySelector('.adm-row[data-key="' + key + '"] input.adm-in');
@@ -117,16 +120,17 @@ async function aTextSettingTakesItsLengthLimitFromTheEntry() {
   assert.strictEqual(box(ai.doc, 'core.org-about').getAttribute('maxlength'), '300', 'About your company stops at the 300 characters the server takes');
   assert.strictEqual(box(ai.doc, 'investigate.web-domains').getAttribute('maxlength'), '1000', 'another Investigator text setting keeps the limit its entry gives');
   assert.strictEqual(box(doc, 'general.timezone').getAttribute('maxlength'), '1000', 'a text setting on Settings too');
-  assert.strictEqual(box(doc, 'jira.projects').getAttribute('maxlength'), '1000', 'and a list setting');
-  assert.deepStrictEqual(errors.concat(ai.errors), []);
+  assert.strictEqual(box(jira.doc, 'jira.projects').getAttribute('maxlength'), '1000', 'and a list setting');
+  assert.deepStrictEqual(errors.concat(ai.errors, jira.errors), []);
   w.close();
   ai.w.close();
+  jira.w.close();
   console.log('PASS a text setting takes its length limit from its entry: About your company stops at 300 characters');
 }
 
 async function aLongTextSettingIsATextAreaThatKeepsItsLineBreaks() {
   //given
-  const {w, doc, errors, calls} = await boot('#t=settings', [textEntry('website.scan-prompt', 'Website', 'Scan prompt', 'text', 20000), textEntry('general.timezone', 'General', 'Timezone', 'text', 1000)]);
+  const {w, doc, errors, calls} = await boot('#t=settings/workspace-this', [textEntry('website.scan-prompt', 'Website', 'Scan prompt', 'text', 20000), textEntry('general.timezone', 'General', 'Timezone', 'text', 1000)]);
   const row = (key) => doc.querySelector('.adm-row[data-key="' + key + '"]');
   const area = row('website.scan-prompt').querySelector('.adm-in');
 
@@ -146,7 +150,7 @@ async function aLongTextSettingIsATextAreaThatKeepsItsLineBreaks() {
 }
 
 (async () => {
-  await savingOneSettingKeepsTheOtherUnsavedEditsOnTheAdminTab();
+  await savingOneSettingKeepsTheOtherUnsavedEditsOnTheSettingsPage();
   await aTextSettingTakesItsLengthLimitFromTheEntry();
   await aLongTextSettingIsATextAreaThatKeepsItsLineBreaks();
 })().catch((e) => { console.error('FAIL', e.message); console.error(e); process.exit(1); });

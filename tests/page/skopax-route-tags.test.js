@@ -63,35 +63,30 @@ async function boot(hash) {
   return {w: dom.window, doc: dom.window.document, errors, calls};
 }
 
-async function eachCardTagsRowShowsItsIdAsAnEscapedChipAndTheFilterFindsIt() {
+async function eachCardTagsRowShowsItsIdAsAnEscapedChip() {
   //given
-  const {w, doc, errors} = await boot('#t=settings');
-  const row = (id) => doc.querySelector('#admin .adm-row[data-key="tags.' + id + '.rules"]');
+  const {w, doc, errors} = await boot('#t=settings/cards-tags');
+  const row = (id) => doc.querySelector('#set-body .adm-row[data-key="tags.' + id + '.rules"]');
 
   //when
   const chips = IDS.map((id) => [...row(id).querySelectorAll('.adm-n code.adm-tag-id')].map((c) => c.textContent));
   const input = row('infra').querySelector('.adm-in');
   const note = row('infra').querySelector('.adm-plugin-terms').textContent;
-  const find = doc.getElementById('adm-find');
-  find.value = 'ops-team';
-  find.dispatchEvent(new w.Event('input', {bubbles: true}));
-  const visible = IDS.filter((id) => !row(id).hidden);
 
   //then
   assert.deepStrictEqual(chips, [['developer'], ['infra'], ['ops-team']], 'every row shows its id in a code chip next to the label');
   assert.strictEqual(input.placeholder, 'Add rules, such as type:log, log|checkout-*', 'the empty rule box invites typing');
   assert.strictEqual(note, 'Also tagged by plug-ins (fixed, added to yours): type:newsletter');
   assert.strictEqual(doc.getElementById('pwn'), null, 'a label with markup stays text');
-  assert.deepStrictEqual(visible, ['ops-team'], 'the row filter finds a tag by its id');
   assert.deepStrictEqual(errors, []);
   w.close();
-  console.log('PASS Admin, Settings, Card tags: every row shows the tag id in a code chip and the filter finds it');
+  console.log('PASS Admin, Settings, Card tags: every row shows the tag id in a code chip');
 }
 
 async function theCardTagsFieldOfARouteSuggestsTheTagIds() {
   //given
   const {w, doc, errors, calls} = await boot('#t=anoms');
-  doc.getElementById('tab-integrations').click();
+  doc.defaultView.setOpen('integrations');
   await wait(120);
   const panel = doc.getElementById('int-panel');
   [...doc.querySelectorAll('#integrations .int-tile')].filter((x) => x.dataset.id === 'teams')[0].querySelector('.int-open').click();
@@ -115,7 +110,7 @@ async function theCardTagsFieldOfARouteSuggestsTheTagIds() {
 }
 
 (async () => {
-  for (const t of [eachCardTagsRowShowsItsIdAsAnEscapedChipAndTheFilterFindsIt, theCardTagsFieldOfARouteSuggestsTheTagIds]) {
+  for (const t of [eachCardTagsRowShowsItsIdAsAnEscapedChip, theCardTagsFieldOfARouteSuggestsTheTagIds]) {
     try { await t(); } catch (e) { console.error('FAIL ' + t.name + ': ' + e.message.split('\n')[0]); process.exitCode = 1; }
   }
   process.exit(process.exitCode || 0);

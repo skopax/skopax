@@ -61,37 +61,36 @@ async function turnOn(t, search) {
 (async () => {
   //given
   const a = await boot();
-  assert.ok(!a.doc.getElementById('clear-all') && !a.doc.getElementById('all-f'), 'nothing to clear on the default board');
+  assert.strictEqual(a.doc.getElementById('fb-clear-all').hidden, true, 'nothing to clear on the default board');
 
   //when
   await turnOn(a, 'checkout');
 
   //then
-  assert.ok(a.doc.getElementById('clear-all') && a.doc.getElementById('all-f'), 'the line shows All and Clear filters');
-  assert.ok(a.doc.getElementById('clear-f'), 'Back to Open stays while it still keeps the chip and the search');
+  assert.strictEqual(a.doc.getElementById('fb-clear-all').hidden, false, 'the toolbar shows one Clear all');
+  assert.ok(!a.doc.getElementById('clear-all') && !a.doc.getElementById('clear-f') && !a.doc.getElementById('all-f') && !a.doc.getElementById('clear-type'), 'and the line under it has no second clear control');
 
   //when
-  a.doc.getElementById('clear-all').click();
+  a.doc.getElementById('fb-clear-all').click();
   await wait(30);
 
   //then
   assert.deepStrictEqual(pressed(a.doc).filter((x) => x === 'open' || x === 'sev:warn' || x === 'who:none'), ['open'], 'Clear filters goes back to Open with no chip');
   assert.strictEqual(a.doc.getElementById('card-search').value, '', 'and empties the search');
   assert.strictEqual(a.w.location.hash, '#t=anoms', 'and the address is the plain board');
-  assert.ok(!a.doc.getElementById('clear-all'), 'nothing left to clear');
-  console.log('PASS Clear filters resets the filter, the chip and the search');
+  assert.strictEqual(a.doc.getElementById('fb-clear-all').hidden, true, 'nothing left to clear');
+  console.log('PASS Clear all resets the filter, the chip and the search');
 
   //given
   const b = await boot();
   await turnOn(b);
 
   //when
-  b.doc.getElementById('all-f').click();
+  chip(b.doc, 'all').click();
   await wait(30);
 
   //then
   assert.ok(pressed(b.doc).includes('all') && pressed(b.doc).includes('who:none'), 'and keeps the chip');
-  assert.ok(!b.doc.getElementById('all-f'), 'All is not offered on All');
   console.log('PASS All switches to all and keeps the chip');
 
   //given
@@ -117,7 +116,7 @@ async function turnOn(t, search) {
 
   //then
   assert.ok(!pressed(d.doc).includes('who:none') && pressed(d.doc).includes('open') && !pressed(d.doc).includes('sev:warn'), 'Esc on the board clears every filter');
-  assert.ok(!d.doc.getElementById('clear-all'));
+  assert.strictEqual(d.doc.getElementById('fb-clear-all').hidden, true);
   const stays = async (setup, why) => {
     const t = await boot();
     await turnOn(t);

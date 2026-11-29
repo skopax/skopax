@@ -265,7 +265,7 @@ async function bedrockModelsAppearInWhoDoesWhat() {
   const groups = Object.assign({}, GROUPS, {bedrock: [ref]});
   const items = settings().map((i) => i.key === 'investigate.slack-model' ? Object.assign({}, i, {value: ref, choices: MODELS.concat([ref]), choiceGroups: groups}) : i);
   const rows = [{use: 'slack', label: 'Slack answers', setting: 'investigate.slack-model', model: ref, provider: 'bedrock:eu', company: 'Amazon Bedrock (eu-central-1)', price: {input: 5, output: 25}, avgCost7d: null, problem: null, fit: 'ok', advisor: null}];
-  const {dom, doc, errors} = await boot(TEMPLATE, {bedrock: three(), items, rows});
+  const {dom, doc, errors} = await boot(TEMPLATE, {hash: '#t=settings/ai-models', bedrock: three(), items, rows});
 
   //when
   const row = doc.querySelector('#ai-rows .aiu-row[data-use="slack"]');

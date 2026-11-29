@@ -58,7 +58,7 @@ async function boot(serve) {
 
 async function requestsSitApartFromAnomaliesWithWhereWhoAndTheAnswer() {
   //given
-  const {w, doc, errors, calls} = await boot({requests: requests(), hash: '#t=reqs'});
+  const {w, doc, errors, calls} = await boot({requests: requests(), hash: '#t=reqs', me: {user: 'nina.white@example.com', operator: true, slackChannel: '#alerts'}});
 
   //then
   const tab = doc.getElementById('tab-reqs');

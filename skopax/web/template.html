@@ -194,6 +194,7 @@ body:not(.is-rail) .side .search { display: none; }
 .g-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .g-sum { display: none; min-width: 15px; padding: 0 4px; border-radius: 8px; font-size: 9.5px; line-height: 15px; text-align: center; letter-spacing: 0; color: var(--muted); background: var(--sunken); }
 .s-grp.folded .g-sum { display: inline-block; }
+.g-sum:not(.hot) { background: transparent; padding: 0; font-weight: 400; }
 .g-sum.hot { color: var(--fg-2); }
 .g-sum.hot::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 4px; border-radius: 50%; background: var(--c, var(--warn)); vertical-align: 0.05em; }
 .g-chev .i { width: 12px; height: 12px; color: var(--muted); transition: transform .15s ease; }
@@ -275,6 +276,14 @@ body:not(.is-rail) .s-grp.folded > a.tab:not([aria-current="page"]):not(.k-crit)
 .content { --pad-x: clamp(16px, 2.2vw, 36px); min-width: 0; display: flex; flex-direction: column; }
 .top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; height: var(--top-h); box-sizing: border-box; padding: 0 var(--pad-x); border-bottom: 1px solid var(--line); background: var(--bg); min-width: 0; }
 .top .hamb { display: none; }
+.skip { position: fixed; left: 12px; top: 0; z-index: 200; transform: translateY(-120%); padding: 10px 16px; border-radius: 0 0 8px 8px; background: var(--btn-bg); color: var(--btn-fg); font: 600 0.86rem var(--font-ui); text-decoration: none; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
+.skip:focus, .skip:focus-visible { transform: none; outline: 2px solid var(--ring); outline-offset: 2px; }
+#main-content:focus { outline: none; }
+.fb-sheet-btn, .fb-scrim, .fb-sheet-h { display: none; }
+.fb-sheet { display: contents; }
+.fb-sheet-b { display: contents; }
+.fb-sheet-n { min-width: 18px; height: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--btn-fg); font: 700 11px/18px var(--font-data); text-align: center; }
+.fb-sheet-n[hidden] { display: none; }
 .top-find { position: relative; flex: 1 1 280px; min-width: 200px; max-width: 560px; margin-left: 8px; display: flex; align-items: center; gap: 9px; height: 34px; box-sizing: border-box; padding: 0 8px 0 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); cursor: text; }
 .top-find:hover { border-color: var(--line-2); }
 .top-find:focus-within { border-color: var(--ring); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 25%, transparent); }
@@ -310,7 +319,7 @@ body:not(.is-rail) .s-grp.folded > a.tab:not([aria-current="page"]):not(.k-crit)
 .pal.drop .pal-scrim { background: transparent; clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, var(--hole-x) var(--hole-y), var(--hole-r) var(--hole-y), var(--hole-r) var(--hole-b), var(--hole-x) var(--hole-b), var(--hole-x) var(--hole-y)); }
 .pal.drop .pal-box { position: absolute; left: var(--drop-x); top: var(--drop-y); width: var(--drop-w); max-height: min(560px, calc(100vh - var(--drop-y) - 16px)); }
 .pal.drop .pal-in { display: none; }
-.crumb { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 0.85rem; color: var(--muted); }
+.crumb { flex: 0 0 clamp(7rem, 16vw, 15rem); width: clamp(7rem, 16vw, 15rem); display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 0.85rem; color: var(--muted); }
 .crumb b { color: var(--fg); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top-r { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .run-ind { position: relative; flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--info); box-shadow: 0 0 0 2px color-mix(in srgb, var(--info) 25%, transparent); }
@@ -347,6 +356,7 @@ article.inc:not(.open) .run-banner { display: none; }
   .top-find { min-width: 140px; }
 }
 @media (max-width: 760px) {
+  .crumb { flex: 0 1 auto; width: auto; }
   .top-find { display: none; }
   .sem-find { display: none; }
   #top-find-btn { display: inline-grid; }
@@ -367,7 +377,23 @@ article.inc:not(.open) .run-banner { display: none; }
   .run-ind::after { display: none; animation: none; }
 }
 .pane { container: content / inline-size; min-width: 0; }
-.adm-shell { display: grid; grid-template-columns: 178px minmax(0, 1fr); gap: 16px 20px; align-items: start; min-width: 0; }
+.adm-shell { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 16px 24px; align-items: start; min-width: 0; }
+.adm-nav.set-nav { gap: 14px; }
+.set-grp { display: grid; gap: 2px; }
+.set-gh.g-h { height: auto; line-height: 1.5; padding: 0 10px 2px; }
+.set-pick-w { display: none; }
+.set-pick { width: 100%; min-height: 44px; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); color: var(--fg); font: inherit; font-weight: 600; }
+.set-page { display: grid; gap: var(--sp-4); min-width: 0; align-content: start; }
+.set-page[hidden] { display: none; }
+.set-body { display: grid; gap: var(--sp-4); min-width: 0; }
+.set-state { display: grid; gap: 6px; margin: 0; max-width: 760px; }
+.set-state-r { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 4px 16px; padding: 8px 0; border-top: 1px solid var(--line); }
+.set-state-r:first-child { border-top: 0; }
+.set-state dt { margin: 0; color: var(--muted); font-size: 0.84rem; }
+.set-state dd { margin: 0; color: var(--fg); overflow-wrap: anywhere; }
+.set-state-r.k-warn dd { color: var(--warn); font-weight: 600; }
+.set-over { display: grid; gap: var(--sp-3); justify-items: start; }
+.set-feats:empty { display: none; }
 .adm-nav { position: sticky; top: calc(var(--top-h) + 16px); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .adm-nav .tab { color: var(--fg-2); border-radius: 6px; padding: 7px 10px; }
 .adm-nav .tab::before { display: none; }
@@ -387,10 +413,9 @@ article.inc:not(.open) .run-banner { display: none; }
 .adm-notice-link { color: var(--link); font-size: 0.82rem; }
 @container content (max-width: 899px) {
   .adm-shell { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .adm-nav { position: static; flex-direction: row; gap: 6px; padding-bottom: 4px; overflow-x: auto; scrollbar-width: thin; }
-  .adm-nav .tab { flex: none; padding: 4px 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); white-space: nowrap; }
-  .adm-nav .tab[aria-current="page"] { color: var(--bg); background: var(--fg); border-color: var(--fg); }
-  .adm-nav .tab[aria-current="page"] .count { color: inherit; }
+  .set-nav { display: none; }
+  .set-pick-w { display: block; }
+  .set-state-r { grid-template-columns: minmax(0, 1fr); }
 }
 .side .a-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
 .side .a-dot.plain { background: var(--info); }
@@ -404,6 +429,10 @@ h1 .home, .home-mark { color: inherit; text-decoration: none; }
 .home-mark:hover { border-color: rgba(255, 255, 255, 0.32); }
 h1 .wordmark { display: inline-flex; vertical-align: middle; }
 h1 .wordmark svg { display: block; height: 24px; width: auto; }
+.wordmark .wm-dark { display: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .wordmark .wm-light { display: none; } :root:not([data-theme="light"]) .wordmark .wm-dark { display: block; } }
+:root[data-theme="dark"] .wordmark .wm-light { display: none; }
+:root[data-theme="dark"] .wordmark .wm-dark { display: block; }
 h1 .home:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
 h1 .home:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 3px; }
 .sub { margin: 0; color: var(--muted); font-size: 0.84rem; }
@@ -432,7 +461,9 @@ td.any-wrap, td.any-wrap .svc { overflow-wrap: anywhere; white-space: normal; }
 .src-q { font-size: 0.6875rem; color: var(--fg-2); border: 1px solid var(--line-2); border-radius: 999px; padding: 0 6px; white-space: nowrap; }
 .src-i-error { color: var(--fg); font-weight: 600; }
 .src-i-warn { color: var(--warn); font-weight: 600; }
-.off-tag { font-family: var(--font-data); font-size: 0.7rem; font-weight: 600; letter-spacing: 0.08em; color: var(--warn); white-space: nowrap; }
+.off-tag { font-family: var(--font-data); font-size: 0.7rem; font-weight: 600; letter-spacing: 0.08em; color: var(--warn); white-space: nowrap; background: none; border: 0; padding: 0; cursor: pointer; }
+.off-tag:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (min-width: 641px) { .top .off-tag { display: none; } }
 
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
 .overview { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 8px; }
@@ -462,12 +493,19 @@ td.any-wrap, td.any-wrap .svc { overflow-wrap: anywhere; white-space: normal; }
 
 .banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 16px; border-radius: 6px; background: var(--raised); border: 1px solid var(--line-2); border-left: 3px solid var(--c); }
 .banner b { color: var(--fg); }
+.banner.stack { display: grid; gap: 6px; }
+.banner .bn-row { margin: 0; min-width: 0; }
+.banner .bn-src summary { display: flex; align-items: center; gap: 4px 10px; cursor: pointer; min-width: 0; }
+.banner .bn-src .bn-names { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); }
+.banner .bn-src .bn-more { flex: none; color: var(--link); font-size: 0.82rem; }
+.banner .bn-src > summary > b { flex: none; }
+.banner .bn-detail { margin: 6px 0 0; font-size: 0.86rem; color: var(--fg-2); overflow-wrap: anywhere; }
 
 .queue { padding: 14px 18px; display: grid; gap: 10px; border-color: color-mix(in srgb, var(--act) 40%, var(--line)); }
 .queue-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .queue-head .t { font-weight: 600; }
 .queue-head .t b { color: var(--act); }
-.nt-sec { display: grid; gap: 6px; max-width: 52rem; margin-bottom: 20px; }
+.nt-sec { display: grid; gap: 6px; margin-bottom: 20px; }
 .nt-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .nt-top .sub-h { margin: 0; }
 .nt-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; align-content: start; }
@@ -489,6 +527,7 @@ td.any-wrap, td.any-wrap .svc { overflow-wrap: anywhere; white-space: normal; }
 .inv-menu { position: relative; display: inline-flex; }
 .inv-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 70; min-width: 17rem; display: grid; gap: 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; box-shadow: 0 12px 32px rgba(10, 13, 18, 0.18); }
 .inv-pop .inv-state { margin: 0; font-size: 0.8rem; color: var(--fg-2); }
+.inv-pop .inv-state.warn { color: var(--warn); font-weight: 600; }
 .inv-pop .inv-link { font-size: 0.8rem; }
 #inv-btn.stopped { color: var(--warn); border-color: var(--warn); }
 #inv-btn.off { color: var(--muted); }
@@ -581,7 +620,7 @@ a.btn, .btn.with-icon { display: inline-flex; align-items: center; gap: 7px; tex
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px 0; align-items: start; }
 .layout.no-live { grid-template-columns: minmax(0, 1fr); }
 .main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
-.live { position: sticky; top: calc(var(--top-h) + 16px); box-sizing: border-box; width: 20rem; margin-left: 20px; max-height: calc(100vh - var(--top-h) - 32px); display: flex; flex-direction: column; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.live { position: sticky; top: calc(var(--top-h) + 16px); box-sizing: border-box; width: 20rem; margin-left: var(--live-gap, 20px); max-height: calc(100vh - var(--top-h) - 32px); display: flex; flex-direction: column; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
 .live-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line-2); }
 .live-head h2 { margin: 0; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
 .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
@@ -600,7 +639,7 @@ a.btn, .btn.with-icon { display: inline-flex; align-items: center; gap: 7px; tex
 .live-rows li.child .lx { color: var(--muted); }
 .live-rows li.run .lx, .live-rows li.write .lx, .live-rows li.switch .lx { color: var(--fg); }
 .live-rows li.err .lx { color: var(--crit); }
-.live.is-closed { width: auto; }
+.live.is-closed { width: var(--live-tab, 30px); }
 .live.is-closed .live-head { border-bottom: 0; padding: 8px 5px; }
 .live.is-closed h2, .live.is-closed .live-dot, .live.is-closed .live-rows { display: none; }
 .live.is-closed .live-hide { writing-mode: vertical-rl; margin: 0; }
@@ -622,7 +661,11 @@ td.nowrap { white-space: nowrap; }
 @keyframes pop-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
 .panel, .pg-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
 .pg-sub { justify-self: start; }
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 20px; }
+.toolbar > .panel-note, .toolbar > p { flex: 1 1 24rem; min-width: 0; }
+.page-add { flex: none; align-self: flex-start; box-sizing: border-box; min-height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 14px; font-size: 0.86rem; line-height: 1.35; border-radius: 6px; }
+.btn.small.page-add { font-size: 0.86rem; padding: 6px 14px; }
+@container content (min-width: 901px) { .layout.no-live { padding-inline-end: calc(var(--live-tab, 30px) + var(--live-gap, 20px)); } }
 .toolbar p, .panel-note { margin: 0; color: var(--muted); font-size: 0.86rem; max-width: 95ch; }
 .help > summary { display: inline; cursor: pointer; }
 .help .q, .brief-by .q, .panel-note .q, .who-q, .adm-rule-q { display: inline-grid; place-items: center; width: 1.2rem; height: 1.2rem; margin-left: 4px; border-radius: 50%; border: 1px solid var(--line-2); font-size: 0.72rem; font-weight: 700; line-height: 1; vertical-align: 1px; }
@@ -636,14 +679,19 @@ a.who-q { color: var(--muted); text-decoration: none; }
 .seg button { font: inherit; font-size: 0.86rem; font-weight: 500; color: var(--fg-2); background: transparent; border: 0; border-radius: 4px; padding: 5px 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .seg button:hover { color: var(--fg); background: color-mix(in srgb, var(--surface) 60%, transparent); }
 .seg button .count { background: transparent; padding: 0; }
+.ap-flag { flex: none; width: 14px; height: 10px; border-radius: 2px; overflow: hidden; box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 28%, transparent); display: block; }
+.ap-flag.ap-globe { width: 14px; height: 14px; border-radius: 0; box-shadow: none; stroke: currentColor; fill: none; stroke-width: 2; }
+.ap-flag.ap-code { display: inline-flex; align-items: center; justify-content: center; font-size: 7px; font-weight: 700; line-height: 1; color: var(--fg-2); background: var(--sunken); }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--fg); font-weight: 600; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c, var(--fg-2)) 55%, var(--line-2)); }
 .seg button[aria-pressed="true"] .count { color: var(--fg); }
 .filter-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: 30px; padding: 0 2px; color: var(--muted); font-size: 0.86rem; }
 .filter-note:not(.on) { display: none; }
-.card-search { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
+.card-search { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
 .card-search > input { flex: 0 1 26rem; min-width: 0; font: inherit; font-size: 0.88rem; color: var(--fg); background: var(--surface); border: 1px solid var(--line-2); border-radius: 4px; padding: 7px 10px; transition: border-color .15s ease; }
 .card-search > input:hover { border-color: var(--btn-line); }
-.card-search-n { font-size: 0.82rem; }
+.card-search-n { position: absolute; top: 0; left: 0; display: flex; align-items: center; justify-content: flex-end; box-sizing: border-box; width: min(26rem, 100%); height: 37px; padding-right: 12px; font-size: 0.82rem; pointer-events: none; }
+.card-search-n:empty { display: none; }
+.card-search > input:not(:placeholder-shown) { padding-right: 11rem; }
 .filter-note .fn-cur { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .filter-note .fn-cur::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
 .filter-note .fn-cur b { color: var(--fg); font-weight: 600; }
@@ -939,7 +987,7 @@ td .tag.plain { border-color: transparent; padding-inline: 0; }
 .asg-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 0.88rem; }
 .asg-head span { font-size: 0.78rem; color: var(--muted); }
 .asg-form .tsg { flex: none; }
-.asg-form .tsg > input { height: 34px; padding: 0 10px; border-radius: 6px; font-size: 0.88rem; }
+.asg-form .tsg > input, .asg-form > input { height: 34px; padding: 0 10px; border-radius: 6px; font-size: 0.88rem; }
 .asg-quick { display: grid; gap: 2px; margin: 0 -6px; }
 .acts .asg-quick .btn { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 8px; font-size: 0.86rem; font-weight: 500; color: var(--fg); background: transparent; border-color: transparent; text-align: left; }
 .acts .asg-quick .btn:hover:not(:disabled) { background: var(--sunken); border-color: transparent; }
@@ -1081,7 +1129,12 @@ a.shot.phone img { width: 60px; }
 .podrun ul { margin: 4px 0 0; padding-left: 18px; }
 .podflag { color: var(--warn); font-size: 0.85rem; margin: 4px 0 0; }
 .sub-h { font-size: 0.95rem; margin: 18px 0 4px; }
-.pod-ctl { display: flex; align-items: center; gap: 12px; margin: 8px 0; flex-wrap: wrap; }
+.pod-ctl { display: flex; align-items: center; gap: 8px 12px; margin: 0; flex-wrap: wrap; }
+#panel-acts > .sub-h.first { margin-bottom: -8px; }
+.pod-ctl .pod-state { flex-basis: 100%; font-size: 0.9rem; color: var(--fg-2); }
+.pod-ctl .pod-why { flex-basis: 100%; font-size: 0.84rem; font-weight: 600; color: var(--warn); }
+.pod-ctl .pod-acts, .pod-ctl .pod-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pod-ctl .pod-filter { margin-left: auto; }
 .pod-usage { flex-basis: 100%; font-size: 0.82rem; }
 .tab[hidden] { display: none; }
 .tab[aria-disabled="true"], .tab[aria-disabled="true"]:hover { color: var(--muted); background: transparent; cursor: not-allowed; }
@@ -1192,11 +1245,6 @@ a.shot.phone img { width: 60px; }
 #ai-rows .aiu-t .adm-m:empty { display: none; }
 .adm-body .aiu-t td > .aiu-meta:not(:has(.tag:not(.src-default), .btn)), #ai-rows .aiu-t .adm-row > .adm-m:not(:has(.tag:not(.src-default), .btn)) { position: absolute; width: 1px; height: 1px; min-height: 0; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #ai-rows .aiu-t .adm-row .adm-n, #ai-rows .aiu-t .adm-row .adm-help:not(.adm-off-why):not(.adm-problem), #ai-rows .aiu-t .adm-row .adm-key, #ai-rows .aiu-t .adm-row .adm-more { display: none; }
-#ai-rows .aiu-t .aiu-guard { display: grid; gap: 8px; margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
-#ai-rows .aiu-t .aiu-guard .adm-row { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-#ai-rows .aiu-t .aiu-guard .adm-row > .adm-l { display: flex; order: 1; flex: 1 1 12em; flex-direction: column; align-items: flex-start; gap: 2px; }
-#ai-rows .aiu-t .aiu-guard .adm-row .adm-n { display: flex; }
-#ai-rows .aiu-t .aiu-guard .adm-row > .adm-m { order: 2; flex-basis: 100%; }
 .aiu-k { display: none; }
 .aiu-prov { margin-left: 6px; font-size: 0.72rem; }
 .aiu-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
@@ -1229,10 +1277,10 @@ a.shot.phone img { width: 60px; }
 .adm-head input[type="search"], .adm-c .adm-in, .adm-rules input { font: inherit; font-size: 0.88rem; color: var(--fg); background: var(--surface); border: 1px solid var(--line-2); border-radius: 4px; padding: 6px 10px; box-sizing: border-box; }
 .adm-head input[type="search"] { flex: 1 1 220px; max-width: 360px; min-width: 0; }
 .adm-head input[type="search"]:focus-visible, .adm-c .adm-in:focus-visible, .adm-rules input:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.mcp-info { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; max-width: 60rem; }
+.mcp-info { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; max-width: 60rem; font-size: 0.875rem; }
 .mcp-info h3 { margin: 0 0 6px; font-size: 0.98rem; }
 .mcp-info p, .mcp-info li { margin: 0; line-height: 1.55; color: var(--fg-2); }
-.mcp-info .mcp-lead { font-size: 1rem; color: var(--fg); }
+.mcp-info .mcp-lead { color: var(--fg); }
 .mcp-info ol, .mcp-info ul { margin: 0; padding-left: 1.2rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .mcp-state { display: inline-flex; align-items: center; gap: 8px; font-size: 0.86rem; }
 .mcp-cmd { display: flex; align-items: stretch; gap: 8px; margin-top: 6px; min-width: 0; }
@@ -1261,6 +1309,9 @@ a.shot.phone img { width: 60px; }
 .adm-key { font-size: 0.72rem; color: var(--muted); overflow-wrap: anywhere; }
 .adm-tag-id { font-size: 0.72rem; margin-left: 0.4rem; padding: 0.05rem 0.35rem; border-radius: 4px; border: 1px solid var(--line, currentColor); color: var(--muted); overflow-wrap: anywhere; }
 .adm-c { display: grid; gap: 6px; align-content: start; min-width: 0; }
+.adm-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.adm-body .adm-c .adm-ctl > .adm-in:not(.adm-sw) { flex: 1 1 12rem; width: auto; }
+.adm-ctl > .btn.adm-reset { flex: none; }
 .adm-c .adm-in { width: 100%; max-width: 420px; min-width: 0; box-sizing: border-box; }
 .adm-c .adm-long { width: min(100%, 36rem); max-width: 100%; min-width: min(100%, 14rem); resize: both; }
 .adm-built { display: grid; gap: 4px; min-width: 0; }
@@ -1475,15 +1526,6 @@ a.shot.phone img { width: 60px; }
 .sso-ct { color: var(--fg-2); overflow-wrap: anywhere; }
 .sso-check.bad .sso-ct { color: var(--crit); }
 .acc-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
-.acc-nav { position: sticky; top: calc(var(--top-h) + 6px); z-index: 6; display: flex; flex-wrap: wrap; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06); }
-.acc-nav-b { display: flex; align-items: center; gap: 8px; width: auto; padding: 6px 12px; font: inherit; font-size: 0.85rem; color: var(--fg-2); text-align: left; background: none; border: 0; border-radius: 5px; cursor: pointer; }
-.acc-nav-b:hover { background: var(--hover); color: var(--fg); }
-.acc-nav-b:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.acc-nav-b[aria-selected="true"] { color: var(--fg); font-weight: 600; background: var(--active); }
-.acc-nav-l { flex: 1 1 auto; min-width: 0; }
-.acc-nav-n:empty { display: none; }
-.acc-dot { flex: none; width: 8px; height: 8px; overflow: hidden; color: transparent; font-size: 0; border-radius: 50%; background: var(--warn); }
-.acc-dot[hidden] { display: none; }
 .acc-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
 .acc-part { display: grid; min-width: 0; scroll-margin-top: calc(var(--top-h) + 64px); }
 .acc-part h3:focus { outline: none; }
@@ -1679,9 +1721,10 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 .int-find:focus-visible, .int-search:focus-visible { outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 22%, transparent); }
 .int-kbd { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); font: 500 11px/16px var(--font-data); color: var(--muted); border: 1px solid var(--line-2); border-radius: 5px; padding: 0 5px; pointer-events: none; }
 .int-find:focus + .int-kbd, .int-find:not(:placeholder-shown) + .int-kbd { display: none; }
-.int-picker { position: relative; margin-left: auto; }
-.int-find-w + .int-picker { margin-left: 0; }
-.int-picker + .int-add-mcp { margin-left: 0; }
+.int-picker { position: relative; }
+.int-h-acts { display: contents; }
+.int-h-acts > :first-child { margin-left: auto; }
+.int-find-w + .int-h-acts > :first-child { margin-left: 0; }
 .int-none { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 14px; border: 1px dashed var(--line-2); border-radius: 9px; }
 .int-none-t { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .int-sub { margin: 0; font-size: 0.86rem; }
@@ -1706,7 +1749,7 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 .int-recent-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .int-pick-k { min-width: 0; font-size: 0.7rem; font-style: italic; color: var(--muted); }
 .int-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); align-items: start; gap: 8px; }
-.int-tile { position: relative; display: block; min-width: 0; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); cursor: pointer; transition: border-color .15s ease, background-color .15s ease; }
+.int-tile { position: relative; display: block; min-height: 58px; min-width: 0; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); cursor: pointer; transition: border-color .15s ease, background-color .15s ease; }
 .int-tile:hover { border-color: var(--line-2); background: var(--raised); }
 .int-tile:focus-within { border-color: var(--line-2); }
 .int-tile.off { opacity: 0.62; }
@@ -1723,11 +1766,11 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 .int-row1.know { width: 100%; }
 .int-row1.know .int-name { max-width: calc(100% - 20px); }
 .int-st { display: inline-flex; flex: none; }
-.int-line { display: flex; min-width: 0; font-size: 0.72rem; line-height: 1.35; color: var(--muted); white-space: nowrap; overflow: hidden; }
-.int-line .int-cat { flex: 0 100 auto; min-width: 3ch; }
-.int-line .int-health { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.int-line { display: flex; flex-wrap: wrap; min-width: 0; font-size: 0.72rem; line-height: 1.35; color: var(--muted); }
+.int-line .int-cat { flex: 0 1 auto; }
+.int-line .int-health { flex: 0 1 auto; min-width: 0; }
 .int-line .int-cat + .int-health::before, .int-line .int-why::before { content: "\00b7"; margin: 0 5px; }
-.int-line .int-why { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--warn); }
+.int-line .int-why { flex: 0 1 auto; min-width: 0; color: var(--warn); }
 .int-tile.need .int-health { color: var(--warn); }
 .int-tile .int-msg { position: absolute; right: 8px; bottom: 4px; max-width: calc(100% - 16px); padding: 0 4px; font-size: 0.7rem; background: var(--surface); border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .int-open:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
@@ -1736,7 +1779,7 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 .int-mono { font-weight: 700; font-size: 12px; color: var(--fg-2); }
 .int-open { display: grid; gap: 1px; flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
 .int-name { min-width: 0; font-weight: 650; font-size: 0.88rem; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.int-cat { font-size: 0.72rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.int-cat { font-size: 0.72rem; color: var(--muted); }
 .int-switch { position: relative; flex: none; width: 30px; height: 17px; margin: 0 0 0 auto; padding: 0; border: 0; border-radius: 99px; background: var(--line-2); cursor: pointer; }
 .int-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: left .15s ease; }
 .int-switch[aria-checked="true"] { background: var(--good); }
@@ -1790,7 +1833,7 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 .int-setup-link { display: inline-block; margin: 2px 0 4px; font-size: 0.78rem; overflow-wrap: anywhere; }
 .int-pop-none { margin: 12px 8px 4px; }
 .int-wrap { position: fixed; inset: 0; z-index: 58; }
-.int-scrim { position: fixed; inset: 0; background: rgba(10, 13, 18, 0.32); animation: fade-in .18s ease; }
+.int-scrim { position: fixed; inset: 0; background: rgba(10, 13, 18, 0.55); animation: fade-in .18s ease; }
 .int-panel { position: fixed; top: 0; right: 0; bottom: 0; width: 560px; max-width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 20px 24px; overflow-y: auto; background: var(--surface); border-left: 1px solid var(--line-2); box-shadow: -16px 0 40px rgba(10, 13, 18, 0.22); animation: panel-in .24s var(--ease); }
 .int-panel:focus { outline: none; }
 .int-ph { display: flex; align-items: center; gap: 9px; min-width: 0; }
@@ -1801,8 +1844,26 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 .int-ilist-t { margin: 0; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .int-ilist-h .int-add { margin-left: auto; }
 .int-add { display: inline-flex; align-items: center; gap: 2px; }
+.int-name-rule { margin: 4px 0 0; }
 .int-add-i { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: 3px; border-radius: 50%; font-weight: 700; line-height: 1; color: var(--surface); background: var(--fg-2); }
-.int-add[aria-pressed="true"] { background: var(--sunken); }
+#int-panel .int-in, #int-panel .int-name-in { box-sizing: border-box; max-width: 100%; }
+.aiu-guard-wide { border-top: 1px solid var(--line); }
+.aiu-guard-wide .adm-row:first-child { border-top: 0; }
+.int-name-rule { white-space: normal; overflow-wrap: anywhere; }
+#integrations.int-picking .int-find-w { visibility: hidden; }
+.int-turn { display: flex; align-items: center; gap: 8px; font-size: 0.86rem; color: var(--fg); cursor: pointer; }
+.int-turn input { width: 16px; height: 16px; margin: 0; accent-color: var(--btn-bg); }
+.int-form, .int-grp, .int-field { grid-template-columns: minmax(0, 1fr); }
+.int-field .adm-msg { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.int-field .int-name-in::placeholder { color: var(--muted); opacity: 1; }
+.int-field .int-name-in[aria-invalid="true"] { border-color: var(--crit); }
+.int-panel-note:not(:empty) { margin: 0; padding: 9px 12px; font-weight: 600; color: var(--fg); background: var(--good-bg); border: 1px solid var(--line-2); border-left: 3px solid var(--good); border-radius: 6px; }
+.int-panel-note.off:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; background: var(--warn-bg); border-left-color: var(--warn); }
+.int-panel-note.off:not(:empty)::before { content: none; }
+.int-off-acts { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+.int-panel-note.bad:not(:empty) { background: var(--crit-bg); border-left-color: var(--crit); }
+.int-panel-note:not(:empty)::before { content: "\2713\00a0"; }
+.int-panel-note.bad:not(:empty)::before { content: none; }
 .int-itabs { display: grid; gap: 6px; min-width: 0; }
 .int-icard { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); transition: border-color .15s ease, background-color .15s ease; }
 .int-icard:hover { border-color: var(--line-2); }
@@ -1950,8 +2011,6 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 .int-foot { position: sticky; bottom: -20px; z-index: 2; display: grid; gap: 8px; margin: 0 -24px; padding: 14px 24px; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -8px 16px -12px rgba(10, 13, 18, 0.28); }
 .int-foot-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .int-foot-acts { margin-left: auto; }
-.int-foot-acts:has(.int-save-on) .int-save { color: var(--fg); background: var(--surface); border-color: var(--line-2); }
-.int-foot-acts:has(.int-save-on) .int-save:hover { background: var(--raised); border-color: var(--btn-line); }
 @media (max-width: 480px) { .int-foot-acts { justify-content: flex-end; } }
 @media (prefers-reduced-motion: reduce) { .int-seg-b, .int-adv-h::before, .int-field .int-in { transition: none; } }
 .adm-plugin-terms { margin: 4px 0 0; }
@@ -2024,9 +2083,9 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 .set-title { margin: 0; font-size: var(--set-fs-xl); font-weight: 650; line-height: 1.25; letter-spacing: -0.01em; color: var(--fg); }
 .set-head .panel-note { max-width: 78ch; font-size: var(--set-fs-md); line-height: 1.55; }
 .adm-body { max-width: 1080px; gap: var(--sp-5); }
-.adm-body > .panel, #panel-integrations, #panel-prefs { gap: var(--sp-4); }
+.adm-body > .panel, .set-integ, .set-you { gap: var(--sp-4); }
 .adm-body .admin { gap: var(--sp-4); }
-.adm-body .adm-grp, .adm-body .ai-key, .adm-body .acc-sec, .adm-body .sso-grp, .adm-body .sso-intro, .adm-body .adm-hist-body, #pqc .pqc-list, #pqc .pqc-form, #pqc .pqc-picker, #panel-prefs .pf-sec { border-color: var(--line); border-radius: var(--set-r); box-shadow: var(--set-card-sh); }
+.adm-body .adm-grp, .adm-body .ai-key, .adm-body .acc-sec, .adm-body .sso-grp, .adm-body .sso-intro, .adm-body .adm-hist-body, #pqc .pqc-list, #pqc .pqc-form, #pqc .pqc-picker, .set-you .pf-sec { border-color: var(--line); border-radius: var(--set-r); box-shadow: var(--set-card-sh); }
 .adm-body .adm-grp { overflow: clip; }
 .adm-body .adm-grp > summary { gap: var(--sp-2); min-height: 52px; box-sizing: border-box; padding: var(--sp-3) var(--sp-5) var(--sp-3) var(--sp-4); }
 .adm-body .adm-grp > summary:hover { background: var(--hover); }
@@ -2063,15 +2122,14 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 .adm-body .acc-table tr:first-child td { border-top: 0; }
 .adm-body .acc-sec { gap: var(--sp-3); padding: var(--sp-5); }
 .adm-body .acc-sec h3, .adm-body .acc-users-h h3 { font-size: var(--set-fs-lg); font-weight: 650; }
-.adm-body .acc-nav { gap: var(--sp-1); padding: var(--sp-1); border-radius: var(--set-r); box-shadow: var(--set-card-sh); }
-.adm-body .acc-nav-b { min-height: 34px; padding: 6px 14px; border-radius: var(--set-r-sm); font-size: var(--set-fs-md); }
-.adm-body .acc-nav-b[aria-selected="true"] { background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line); }
 .adm-body .tag.k-act { color: var(--link); background: color-mix(in srgb, var(--link) 9%, transparent); border-color: color-mix(in srgb, var(--link) 26%, transparent); }
 .adm-body .tag.k-warn { background: var(--warn-bg); border-color: transparent; }
 .adm-body .tag.plain { background: var(--sunken); border-color: transparent; }
 .tag.src-default { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-.adm-body .btn.adm-reset, .adm-body .btn.sso-reset { padding: 0 6px; min-height: 20px; border-color: transparent; background: none; color: var(--muted); font-size: var(--set-fs-xs); font-weight: 600; }
-.adm-body .btn.adm-reset:hover, .adm-body .btn.sso-reset:hover { color: var(--fg); background: var(--hover); border-color: transparent; }
+.adm-body .btn.sso-reset { padding: 0 6px; min-height: 20px; border-color: transparent; background: none; color: var(--muted); font-size: var(--set-fs-xs); font-weight: 600; }
+.adm-body .btn.adm-reset { padding: 0 10px; min-height: 28px; border-color: var(--line-2); background: var(--surface); color: var(--fg-2); font-size: var(--set-fs-sm); font-weight: 600; }
+.adm-body .btn.sso-reset:hover { color: var(--fg); background: var(--hover); border-color: transparent; }
+.adm-body .btn.adm-reset:hover { color: var(--fg); background: var(--hover); border-color: var(--btn-line); }
 .adm-body .adm-acts { min-height: 0; }
 .adm-body .adm-row:has(> .adm-m) .adm-acts:not(:has(.adm-save:not(:disabled))):has(> .adm-msg:empty) { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .adm-body .adm-c { gap: var(--sp-2); }
@@ -2089,11 +2147,11 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 .adm-body .adm-head { gap: var(--sp-2) var(--sp-4); }
 .adm-body .adm-head input[type="search"] { flex: 1 1 260px; max-width: 380px; padding-left: 32px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%238b929f' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='6' cy='6' r='4.5'/%3E%3Cpath d='M9.5 9.5L13 13'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: 11px center; }
 .adm-body .adm-head .muted { font-size: var(--set-fs-sm); }
-.adm-body .btn, #int-panel .btn, #pqc .btn, #panel-prefs .btn, .int-top .btn { border-radius: var(--set-r-sm); }
-.adm-body .btn, #int-panel .btn, #pqc .btn, #panel-prefs .btn, .int-top .btn { min-height: 36px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 14px; font-size: var(--set-fs-sm); }
+.adm-body .btn, #int-panel .btn, #pqc .btn, .set-you .btn, .int-top .btn { border-radius: var(--set-r-sm); }
+.adm-body .btn, #int-panel .btn, #pqc .btn, .set-you .btn, .int-top .btn { min-height: 36px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 14px; font-size: var(--set-fs-sm); }
 .adm-body .btn.sec:disabled, #int-panel .btn.sec:disabled, #pqc .btn.sec:disabled { opacity: 0.55; }
 .adm-body .btn:not(.sec):disabled, #int-panel .btn:not(.sec):disabled, #pqc .btn:not(.sec):disabled { color: var(--muted); background: var(--sunken); border-color: var(--line); opacity: 1; }
-.adm-body .btn:focus-visible, #int-panel .btn:focus-visible, #pqc .btn:focus-visible, #panel-prefs .btn:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ring); }
+.adm-body .btn:focus-visible, #int-panel .btn:focus-visible, #pqc .btn:focus-visible, .set-you .btn:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ring); }
 .adm-body .adm-c .adm-sw, .adm-body .feat-sw, .adm-body .sso-sw, #int-panel .int-tog { width: 36px; height: 20px; }
 .adm-body .adm-c .adm-sw::after, .adm-body .feat-sw::after, .adm-body .sso-sw::after, #int-panel .int-tog::after { top: 2px; left: 2px; width: 16px; height: 16px; }
 .adm-body .adm-c .adm-sw:checked::after, .adm-body .feat-sw[aria-checked="true"]::after, .adm-body .sso-sw[aria-checked="true"]::after, #int-panel .int-tog[aria-checked="true"]::after { left: 18px; }
@@ -2190,33 +2248,33 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 #pqc .btn.pqc-delete { margin-left: auto; color: var(--crit); background: none; border-color: transparent; }
 #pqc .btn.pqc-delete:hover { background: var(--crit-bg); }
 #pqc .tag, #int-panel .tag { min-height: 20px; box-sizing: border-box; padding: 0 8px; border-radius: 99px; font-size: 0.6875rem; font-weight: 600; line-height: 18px; }
-#panel-prefs > .sub-h.first { margin: 0; font-size: var(--set-fs-xl); font-weight: 650; line-height: 1.25; letter-spacing: -0.01em; }
-#panel-prefs > .panel-note { margin-top: calc(var(--sp-3) * -1); font-size: var(--set-fs-md); }
-#panel-prefs .pf-sec { gap: 0; justify-items: stretch; max-width: 760px; margin-top: 0; padding: 0; overflow: clip; }
-#panel-prefs .pf-sec > h3 { padding: var(--sp-4) var(--sp-5); font-size: var(--set-fs-lg); font-weight: 650; border-bottom: 1px solid var(--line); }
-#panel-prefs .ap-sec { grid-template-columns: 160px minmax(0, 1fr); align-items: center; justify-items: start; gap: var(--sp-1) var(--sp-5); margin: 0 var(--sp-5); padding: var(--sp-4) 0; border-top: 1px solid var(--line); }
-#panel-prefs .pf-sec > h3 + .ap-sec { border-top: 0; }
-#panel-prefs .ap-sec > .seg-l { font-size: var(--set-fs-md); font-weight: 600; color: var(--fg); }
-#panel-prefs .ap-sec > .ap-note { grid-column: 2; font-size: var(--set-fs-sm); line-height: 1.5; }
-#panel-prefs .ap-sec > .btn:first-child { grid-column: 1 / -1; justify-self: start; }
-#panel-prefs .ap-sec > .btn:first-child + .ap-note { grid-column: 1 / -1; }
-#panel-prefs .seg { padding: 3px; border-color: var(--line-2); border-radius: 8px; }
-#panel-prefs .seg button { min-height: 30px; padding: 4px 14px; border-radius: 6px; font-size: var(--set-fs-sm); }
-#panel-prefs .seg button[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--line-2), 0 1px 2px rgba(10, 13, 18, 0.1); }
-#panel-prefs .pf-who, #panel-prefs .pf-acts { margin: 0 var(--sp-5); }
-#panel-prefs .pf-who { padding: var(--sp-4) 0 var(--sp-2); font-size: var(--set-fs-md); }
-#panel-prefs .pf-acts { padding: 0 0 var(--sp-5); }
-#panel-prefs .pf-sw { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 32px; font-size: var(--set-fs-md); cursor: pointer; }
-#panel-prefs .pf-sw input { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 36px; height: 20px; margin: 0; border-radius: 99px; background: var(--line-2); cursor: pointer; }
-#panel-prefs .pf-sw input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: left .15s ease; }
-#panel-prefs .pf-sw input:checked { background: var(--good); }
-#panel-prefs .pf-sw input:checked::after { left: 18px; }
-#panel-prefs .pf-sw input:disabled { opacity: 0.5; cursor: not-allowed; }
-#panel-prefs .pf-sw input:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ring); }
-#panel-prefs .pf-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-1) var(--sp-4); width: 100%; }
-#panel-prefs .pf-kinds label { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 28px; font-size: var(--set-fs-sm); cursor: pointer; }
-#panel-prefs #pf-mail .pf-acts { padding: 0 0 var(--sp-3); }
-@media (max-width: 640px) { #panel-prefs .ap-sec { grid-template-columns: minmax(0, 1fr); margin: 0 var(--sp-4); } #panel-prefs .ap-sec > .ap-note { grid-column: 1; } #panel-prefs .pf-sec > h3 { padding: var(--sp-4); } #panel-prefs .pf-who, #panel-prefs .pf-acts { margin: 0 var(--sp-4); } }
+.set-you > .sub-h.first { margin: 0; font-size: var(--set-fs-xl); font-weight: 650; line-height: 1.25; letter-spacing: -0.01em; }
+.set-you > .panel-note { margin-top: calc(var(--sp-3) * -1); font-size: var(--set-fs-md); }
+.set-you .pf-sec { gap: 0; justify-items: stretch; max-width: 760px; margin-top: 0; padding: 0; overflow: clip; }
+.set-you .pf-sec > h3 { padding: var(--sp-4) var(--sp-5); font-size: var(--set-fs-lg); font-weight: 650; border-bottom: 1px solid var(--line); }
+.set-you .ap-sec { grid-template-columns: 160px minmax(0, 1fr); align-items: center; justify-items: start; gap: var(--sp-1) var(--sp-5); margin: 0 var(--sp-5); padding: var(--sp-4) 0; border-top: 1px solid var(--line); }
+.set-you .pf-sec > h3 + .ap-sec { border-top: 0; }
+.set-you .ap-sec > .seg-l { font-size: var(--set-fs-md); font-weight: 600; color: var(--fg); }
+.set-you .ap-sec > .ap-note { grid-column: 2; font-size: var(--set-fs-sm); line-height: 1.5; }
+.set-you .ap-sec > .btn:first-child { grid-column: 1 / -1; justify-self: start; }
+.set-you .ap-sec > .btn:first-child + .ap-note { grid-column: 1 / -1; }
+.set-you .seg { padding: 3px; border-color: var(--line-2); border-radius: 8px; }
+.set-you .seg button { min-height: 30px; padding: 4px 14px; border-radius: 6px; font-size: var(--set-fs-sm); }
+.set-you .seg button[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--line-2), 0 1px 2px rgba(10, 13, 18, 0.1); }
+.set-you .pf-who, .set-you .pf-acts { margin: 0 var(--sp-5); }
+.set-you .pf-who { padding: var(--sp-4) 0 var(--sp-2); font-size: var(--set-fs-md); }
+.set-you .pf-acts { padding: 0 0 var(--sp-5); }
+.set-you .pf-sw { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 32px; font-size: var(--set-fs-md); cursor: pointer; }
+.set-you .pf-sw input { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 36px; height: 20px; margin: 0; border-radius: 99px; background: var(--line-2); cursor: pointer; }
+.set-you .pf-sw input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: left .15s ease; }
+.set-you .pf-sw input:checked { background: var(--good); }
+.set-you .pf-sw input:checked::after { left: 18px; }
+.set-you .pf-sw input:disabled { opacity: 0.5; cursor: not-allowed; }
+.set-you .pf-sw input:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ring); }
+.set-you .pf-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-1) var(--sp-4); width: 100%; }
+.set-you .pf-kinds label { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 28px; font-size: var(--set-fs-sm); cursor: pointer; }
+.set-you #pf-mail .pf-acts { padding: 0 0 var(--sp-3); }
+@media (max-width: 640px) { .set-you .ap-sec { grid-template-columns: minmax(0, 1fr); margin: 0 var(--sp-4); } .set-you .ap-sec > .ap-note { grid-column: 1; } .set-you .pf-sec > h3 { padding: var(--sp-4); } .set-you .pf-who, .set-you .pf-acts { margin: 0 var(--sp-4); } }
 .adm-body .adm-hist .btn, .adm-body .acc-table .btn { min-height: 30px; padding: 3px 10px; }
 .adm-body .feat-grid { gap: var(--sp-3); }
 .adm-body .feat { gap: var(--sp-3); padding: var(--sp-4); border-color: var(--line); border-radius: var(--set-r); box-shadow: var(--set-card-sh); }
@@ -2248,7 +2306,7 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
   .adm-body .adm-pair { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
-  .adm-body .adm-c .adm-in:not(.adm-sw), .adm-body .adm-head input[type="search"], .adm-body .btn, .adm-body .acc-find, .adm-body .acc-role-f, #pqc .btn, #pqc .pqc-f input:not([type="checkbox"]), #pqc .pqc-f select, #int-panel .btn, #int-panel .int-field .int-in, #panel-prefs .btn, #panel-prefs .seg button { min-height: 44px; }
+  .adm-body .adm-c .adm-in:not(.adm-sw), .adm-body .adm-head input[type="search"], .adm-body .btn, .adm-body .acc-find, .adm-body .acc-role-f, #pqc .btn, #pqc .pqc-f input:not([type="checkbox"]), #pqc .pqc-f select, #int-panel .btn, #int-panel .int-field .int-in, .set-you .btn, .set-you .seg button { min-height: 44px; }
   .adm-body .btn.adm-reset, .adm-body .adm-more, .adm-body .btn.ai-remove, .adm-body .adm-hist .btn, .adm-body .acc-table .btn, #pqc .pqc-row .btn, #pqc .pqc-ghead .btn { min-height: 44px; }
   .adm-seg-b, #int-panel .int-seg-b, .int-pop-x, #int-panel .btn.int-close { min-height: 44px; }
   .int-pop-x, #int-panel .btn.int-close { min-width: 44px; }
@@ -2269,6 +2327,7 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 .chat-spin { width: 16px; height: 16px; border: 2px solid var(--line-2); border-top-color: var(--link); border-radius: 50%; animation: chat-spin .8s linear infinite; }
 @keyframes chat-spin { to { transform: rotate(360deg); } }
 .chat-open, .chat-login { margin: 8px 0 0; font-size: 0.82rem; color: var(--fg-2); }
+.ai-why { margin: 0; padding: 8px 12px; font-size: 0.86rem; font-weight: 600; color: var(--warn); background: var(--warn-bg); border: 1px solid var(--line-2); border-left: 3px solid var(--warn); border-radius: 6px; }
 .inv-sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
 .inv-sec h3 { margin: 0; font-size: 0.95rem; display: flex; align-items: center; gap: 8px; }
 .inv-rooms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 10px; }
@@ -2293,6 +2352,7 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 .inv-banner.k-crit { box-shadow: inset 3px 0 0 var(--crit); }
 .inv-banner.k-warn { box-shadow: inset 3px 0 0 var(--warn); }
 .inv-recent { min-width: 640px; }
+.ttable td.when.num { font-family: var(--font-ui); font-size: 0.85rem; }
 .inv-recent .inv-rw { max-width: 420px; overflow-wrap: anywhere; }
 .req summary { align-items: flex-start; }
 .req-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
@@ -2351,7 +2411,7 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 .tool-more ul { margin: 0 0 6px; padding-left: 18px; display: grid; gap: 6px; }
 .tool-more code { font-family: var(--font-data); font-size: 0.82rem; overflow-wrap: anywhere; }
 .cstrip { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 12px; }
-@container content (max-width: 480px) { .cstrip { grid-template-columns: 1fr; } }
+@container content (max-width: 480px) { .cstrip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .cstrip .ctile { padding: 10px 12px; } .cstrip .ctile .cv { font-size: 1.2rem; overflow-wrap: anywhere; } .cstrip .ctoday { grid-column: 1 / -1; } }
 .ctile { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
 .ctile .cl { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
 .ctile .cv { font-size: 1.45rem; font-weight: 600; color: var(--fg); line-height: 1.2; }
@@ -2390,8 +2450,9 @@ span.acc-chip { display: inline-block; padding: 1px 9px; font-size: 0.78rem; fon
 .cobj:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 #costs-runs .cobj-all, #costs-runs .ccsv { vertical-align: 1px; }
 #costs-runs .cobj-all { margin-left: 8px; }
-.csrc th, .csrc td, .cruns th, .cruns td { padding-inline: 8px; }
+.csrc th, .csrc td, .cruns th, .cruns td, #svcs th, #svcs td, .inv-recent th, .inv-recent td { padding-inline: 10px; }
 .csrc td:first-child, .csrc td.num, .csrc td.cmodels:not([colspan]), .cruns td.csource { white-space: nowrap; }
+.csrc td.cmodels:not([colspan]) { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; }
 .slos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; max-width: 1080px; transition: opacity .15s ease; }
 .slos.loading { opacity: 0.55; }
 .slos-locked { padding: 18px 0; }
@@ -2483,7 +2544,7 @@ a.btn.chat-link svg { width: 17px; height: 17px; flex: none; }
 .acts .asg-msg { flex-basis: 100%; text-align: right; font-size: 0.8rem; color: var(--muted); }
 .acts .stat { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; }
 .acts .cm-wrap { position: relative; display: inline-flex; }
-.acts .card-more-box { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 14rem; max-width: min(22rem, 90vw); box-sizing: border-box; padding: 6px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; box-shadow: 0 12px 32px rgba(10, 13, 18, 0.18); animation: pop-in .16s var(--ease); }
+.acts .card-more-box { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 16rem; max-width: min(22rem, 90vw); box-sizing: border-box; padding: 6px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; box-shadow: 0 12px 32px rgba(10, 13, 18, 0.18); animation: pop-in .16s var(--ease); }
 .acts .card-more-box[hidden] { display: none; }
 .acts .card-more-box > .btn { width: auto; height: 32px; justify-content: flex-start; gap: 10px; padding: 0 10px; font-size: 0.86rem; font-weight: 500; color: var(--fg); background: transparent; border-color: transparent; text-align: left; white-space: nowrap; }
 .acts .card-more-box > .btn:hover:not(:disabled), .acts .card-more-box > .btn:focus-visible { background: var(--sunken); }
@@ -2518,7 +2579,13 @@ a.btn.chat-link svg { width: 17px; height: 17px; flex: none; }
 .acts.acts-panel .btn.labeled { width: auto; padding: 0 12px; }
 .acts.acts-panel .card-main .btn.icon:has(> .lbl) { width: auto; height: 30px; padding: 0 12px; }
 .acts.acts-panel > .asg-form { position: static; margin: 0 0 8px; }
-.acts-panel .login-hint { margin: 0 0 8px; font-size: 0.86rem; color: var(--muted); }
+.acts-panel .login-hint { margin: 0 0 8px; }
+.ro-line { margin: 0; padding: 7px 12px; font-size: 0.86rem; line-height: 1.4; color: var(--fg-2); background: var(--sunken); border: 1px solid var(--line-2); border-left: 3px solid var(--mute); border-radius: 6px; max-width: 95ch; }
+.ro-line[hidden] { display: none; }
+.ro-gone { display: none !important; }
+.ro-line a { font-weight: 600; }
+.inv-pop .ro-line { margin: 4px 0 6px; padding: 6px 10px; font-size: 0.82rem; }
+#pod-ctl .ro-line { flex: 1 1 100%; }
 .cd-details > .card-state { margin: 4px 0 8px; color: var(--fg-2); }
 .cd-details > .follow-close { margin: 0 0 8px; }
 .cd-details > .card-what, .cd-details > .card-todo { margin: 8px 0; }
@@ -2532,6 +2599,41 @@ a.btn.chat-link svg { width: 17px; height: 17px; flex: none; }
 .tech-fold > summary { display: flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; padding: 6px 0; }
 .tech-fold > summary::-webkit-details-marker { display: none; }
 .tech-fold > summary h5 { margin: 0; }
+.card-drawer .inc-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; cursor: default; }
+.card-drawer .inc-title::before { display: none; }
+.card-drawer .inc-title .c-num, .card-drawer .inc-title .c-sev, .card-drawer .inc-title .c-status, .card-drawer .inc-title .c-asg { display: flex; flex: none; order: 1; overflow: visible; }
+.card-drawer .inc-title .c-name { order: 2; flex: 1 1 100%; overflow: visible; }
+.card-drawer .inc-title .c-name .fold { display: block; overflow: visible; -webkit-line-clamp: unset; line-clamp: unset; font-size: 1.08rem; }
+.cd-details > .card-what p, .cd-details > .card-todo p { font-size: 0.9rem; max-width: 120ch; }
+.cd-details > .sus { margin: 8px 0; }
+.cd-details > .sus ol { margin: 4px 0 0; padding-left: 20px; display: grid; gap: 4px; font-size: 0.9rem; }
+.cd-details > .sus ol li::marker { color: var(--muted); font-family: var(--font-data); font-size: 0.85em; }
+.acts .card-more-box > .btn { height: auto; min-height: 32px; flex-wrap: wrap; align-content: center; row-gap: 0; padding-block: 5px; }
+.acts .card-more-box > .btn[data-subtitle]::after { content: attr(data-subtitle); flex: 1 1 100%; padding-left: 26px; font-size: 0.74rem; font-weight: 400; line-height: 1.3; color: var(--muted); white-space: normal; text-align: left; }
+.asg-people { display: grid; gap: 2px; max-height: 12rem; overflow-y: auto; margin: 0 -6px; }
+.acts .asg-people .asg-person { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 10px; height: 34px; padding: 0 8px; font-size: 0.86rem; font-weight: 500; color: var(--fg); background: transparent; border-color: transparent; text-align: left; }
+.acts .asg-people .asg-person:hover:not(:disabled) { background: var(--sunken); border-color: transparent; }
+.acts .asg-people .asg-person[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--link); }
+.asg-av { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 0.62rem; font-weight: 700; color: var(--fg); background: var(--sunken); border: 1px solid var(--line-2); }
+.asg-pn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asg-pm { min-width: 0; max-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.74rem; font-weight: 400; color: var(--muted); }
+.asg-from { margin: 4px 8px 0; font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.asg-none, .asg-note { margin: 4px 8px; font-size: 0.82rem; }
+.asg-note { margin: 0; color: var(--warn, var(--muted)); }
+.res-kinds .btn.res-kind { background: var(--surface); color: var(--fg-2); border-color: var(--line-2); }
+.res-kinds .btn.res-kind[aria-pressed="true"], .res-kinds .btn.res-kind[aria-pressed="true"]:hover { background: var(--accent-soft); color: var(--fg); border-color: var(--link); box-shadow: inset 0 0 0 1px var(--link); }
+.res-kinds .res-kind[aria-pressed="true"]::before { content: "\2713"; margin-right: 6px; font-weight: 700; color: var(--link); }
+.json-view { overflow: auto; max-height: 70vh; padding: 2px 2px 8px; }
+.json-view[hidden] { display: none; }
+.rv-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 8px 16px; margin: 0 0 8px; }
+.rv-facts > div { min-width: 0; }
+.rv-facts dt { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.rv-facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.rv-h { margin: 14px 0 4px; font-size: 0.78rem; font-weight: 600; color: var(--muted); }
+.rv-p { margin: 0; font-size: 0.9rem; line-height: 1.5; overflow-wrap: anywhere; }
+.rv-list { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 0.9rem; }
+.rv-tools { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.rv-tools li { padding: 2px 8px; border: 1px solid var(--line-2); border-radius: 4px; font-size: 0.8rem; }
 .acts-grouped .act-foot .last-act { flex: 1 1 auto; font-size: 0.82rem; color: var(--muted); }
 .acts-grouped .act-foot .last-act .la-h { color: var(--fg-2); }
 .acts-grouped .act-foot .last-act::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2'/%3E%3C/svg%3E") center / contain no-repeat; }
@@ -2627,6 +2729,9 @@ button.st.flag-link::after { content: " \203A"; }
 .sq-acts .btn svg { width: 13px; height: 13px; }
 
 .box { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; }
+.box.sc-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+.box.sc-l { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); }
+.box.sc-l.sc-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
 table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 th { text-align: left; font-family: var(--font-ui); font-size: 0.78rem; font-weight: 600; color: var(--muted); padding: 9px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; background: var(--raised); }
 td { padding: 7px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -2643,7 +2748,7 @@ tr.empty td { text-align: center; color: var(--muted); padding: 30px 16px; }
 .info-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; min-width: 0; }
 .info-text { margin: 6px 0 0; }
 .info-meta, .info-moved { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
-.info-empty { padding: 12px; }
+.info-empty { padding: 8px 0; }
 #svcs { min-width: 1180px; } #logs { min-width: 920px; } #routes { min-width: 760px; } #hist { min-width: 640px; }
 .qtext { max-width: 520px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 .sig-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; max-width: 100%; }
@@ -2671,6 +2776,8 @@ a.lnk + a.lnk { margin-left: 10px; }
 .check .t { font-weight: 600; overflow-wrap: anywhere; }
 .check .p { font-family: var(--font-data); font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }
 h3.sec-t { margin: 4px 0 0; font-size: 0.95rem; font-weight: 600; }
+.zbx-body { display: grid; gap: 8px; }
+.zbx-body h3.sec-t { margin-top: 10px; }
 
 .docs-head { display: grid; gap: 8px; max-width: 760px; }
 .docs-head .panel-note { margin: 0; }
@@ -2738,7 +2845,7 @@ h3.sec-t { margin: 4px 0 0; font-size: 0.95rem; font-weight: 600; }
   .ibtn { width: 44px; height: 44px; }
   .top .hamb { margin-left: -10px; }
   .side { --row-h: 44px; --grp-h: 44px; --search-h: 44px; --inst-h: 44px; padding-top: max(10px, env(safe-area-inset-top)); padding-bottom: max(10px, env(safe-area-inset-bottom)); padding-left: max(10px, env(safe-area-inset-left)); }
-  .btn, .seg button, .qf-c, .xlink, .int-chip, .acc-nav-b, .live-hide, .fold, #adm-nav .tab { min-height: 44px; }
+  .btn, .seg button, .qf-c, .xlink, .int-chip, .live-hide, .fold, #set-nav .tab { min-height: 44px; }
   .seg button, .xlink, .live-hide, .fold { display: inline-flex; align-items: center; }
   .res-kinds .res-kind { min-height: 44px; }
   .acts .btn.labeled { width: 44px; }
@@ -2757,11 +2864,17 @@ h3.sec-t { margin: 4px 0 0; font-size: 0.95rem; font-weight: 600; }
   .board .bcol-body { padding-top: 8px; }
   .card-drawer > .cd-panel { width: 100%; border-left: 0; box-shadow: none; padding: 0 max(12px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
   .cd-bar { padding-top: max(8px, env(safe-area-inset-top)); }
-  .chat-frame { height: calc(100dvh - 150px); min-height: 360px; }
+  .chat-frame { height: calc(100dvh - 120px); min-height: 360px; border: 0; border-radius: 0; margin-inline: -16px; width: calc(100% + 32px); }
+  .chat-loading { border: 0; border-radius: 0; margin-inline: -16px; }
+  .banner .bn-src .bn-names { display: none; }
+  .banner .bn-src > summary { justify-content: space-between; }
+  .banner .bn-src > summary > b { flex: 1 1 auto; }
+  #panel-chat > .toolbar { display: none; }
   .modal-wrap { padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); }
   .modal.json, .modal.shot { max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
   .page { --pad-t: 8px; gap: 8px; }
   .main { gap: 8px; }
+  .layout { --stack: 8px; }
   #reco.brief { padding: 0 12px; }
   #reco .brief-top { flex-wrap: nowrap; min-width: 0; }
   #reco .brief-when { min-width: 0; overflow: hidden; }
@@ -2771,8 +2884,10 @@ h3.sec-t { margin: 4px 0 0; font-size: 0.95rem; font-weight: 600; }
   #panel-anoms:not(.closed-on) #card-search { flex: 1 1 0; min-width: 0; }
   #panel-anoms:not(.closed-on) #filter-note > #copy-f { width: 44px; justify-content: center; gap: 0; font-size: 0; }
   #panel-anoms:not(.closed-on) #card-view { margin-left: 0; }
-  #panel-anoms:not(.closed-on) #card-search-n { flex: 1 1 100%; }
+  #panel-anoms:not(.closed-on) #card-search-n { position: static; flex: 1 1 100%; width: auto; height: auto; padding: 0; justify-content: flex-start; pointer-events: auto; }
   #panel-anoms:not(.closed-on) #card-search-n:empty { display: none; }
+  #panel-anoms:not(.closed-on) #filter-note:not(.on) > .fn-cur { display: none; }
+  #panel-anoms:not(.closed-on) #card-search:not(:placeholder-shown) { padding-right: 10px; }
   #panel-anoms:not(.closed-on) #board-filters { flex: 1 1 100%; min-width: 0; position: relative; }
   #panel-anoms:not(.closed-on) > #anoms { flex: 1 1 100%; min-width: 0; }
   #board-filters { position: relative; }
@@ -2783,6 +2898,12 @@ h3.sec-t { margin: 4px 0 0; font-size: 0.95rem; font-weight: 600; }
   .fb-i { flex-wrap: wrap; }
   .fb-d { position: static; flex: 1 1 100%; width: auto; height: auto; margin: 0; padding: 0 0 4px 22px; overflow: visible; clip: auto; white-space: normal; font-size: 0.74rem; line-height: 1.35; color: var(--muted); }
   #card-view > button[data-view] { display: inline-grid; place-items: center; width: 44px; min-height: 44px; padding: 0; font-size: 0; }
+  .acts-panel .card-main { display: contents; }
+  .acts .card-more-box > .btn, .acts .card-more-box > .btn.labeled { justify-content: flex-start; }
+  .acts-panel .card-main > .btn, .acts-panel > .cm-wrap { flex: 1 1 calc(50% - 6px); margin: 0; }
+  .acts-panel > .cm-wrap > .card-more { width: 100%; }
+  .acts.acts-panel .card-main > .btn, .acts.acts-panel .card-main > .btn.icon:has(> .lbl), .acts.acts-panel > .cm-wrap > .card-more { height: 44px; min-height: 44px; box-sizing: border-box; justify-content: center; }
+  .acts.acts-grouped.acts-panel { row-gap: 6px; padding-bottom: 8px; }
   #card-view > button[data-view]::before { content: ""; width: 18px; height: 18px; background: currentColor; -webkit-mask: var(--vi) center / contain no-repeat; mask: var(--vi) center / contain no-repeat; }
   #card-view > button[data-view="board"] { --vi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Crect x='3' y='3' width='7' height='18' rx='1.5'/%3E%3Crect x='14' y='3' width='7' height='11' rx='1.5'/%3E%3C/svg%3E"); }
   #card-view > button[data-view="list"] { --vi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01'/%3E%3C/svg%3E"); }
@@ -2808,6 +2929,38 @@ h3.sec-t { margin: 4px 0 0; font-size: 0.95rem; font-weight: 600; }
   .aiu-row.aiu-bad > th { box-shadow: none; }
   .aiu-row.aiu-bad { border-color: var(--crit); }
   .aic-model .aic-m-id, .aiv-model .aiv-m-name, .aiv-model .aiv-m-vid { flex-basis: 100%; max-width: none; }
+  .fb-sheet-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; box-sizing: border-box; padding: 0 14px; font: inherit; font-size: 0.86rem; font-weight: 600; color: var(--fg-2); background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; cursor: pointer; }
+  .fb-sheet-btn[aria-expanded="true"] { color: var(--fg); border-color: var(--accent); }
+  .fb-sheet { display: none; }
+  .bf.fs-open > .fb-sheet { display: flex; flex-direction: column; position: fixed; left: 0; right: 0; bottom: 0; z-index: 61; max-height: 86dvh; box-sizing: border-box; background: var(--surface); border-top: 1px solid var(--line-2); border-radius: 14px 14px 0 0; box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.35); padding-bottom: env(safe-area-inset-bottom); }
+  .bf.fs-open > .fb-scrim { display: block; position: fixed; inset: 0; z-index: 60; background: rgba(8, 10, 14, 0.5); }
+  .fb-sheet-h { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line); font-size: 1rem; }
+  .fb-sheet-b { display: grid; gap: 12px; overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px 16px; }
+  .fb-sheet-b .fb { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .fb-sheet-b .fb-w { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .fb-sheet-b .fb-b { max-width: none; }
+  .fb-sheet-b .fb-pop { position: static; grid-column: 1 / -1; width: auto; max-width: none; min-width: 0; margin-top: 4px; box-shadow: none; animation: none; }
+  .fb-sheet-b .fb-menu { max-height: 40dvh; }
+  .board-tabs { margin-inline: -16px; padding-inline: 16px; scroll-padding-inline: 16px; }
+  .top .run-pill { box-sizing: border-box; flex: none; width: 44px; min-width: 44px; height: 44px; max-width: none; padding: 0; gap: 3px; justify-content: center; border-color: transparent; border-radius: 8px; background: transparent; }
+  .top .run-pill.run-wait, .top .run-pill.run-muted { background: transparent; border-color: transparent; }
+  .top #inv-btn { box-sizing: border-box; flex: none; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); }
+  .top #inv-btn:hover { background: var(--hover); color: var(--fg); }
+  .top #inv-btn .ib-i { width: 18px; height: 18px; }
+  .top-bell .b-num { top: 5px; right: 5px; }
+  .sg-pill { min-height: 44px; box-sizing: border-box; }
+  .int-h-acts { display: flex; flex: 1 1 100%; gap: 8px; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; }
+  .int-h-acts > * { flex: none; margin-left: 0; }
+  .top .crumb { flex: 1 1 0; width: auto; min-width: 0; }
+  .int-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; }
+  .int-chips .int-chip { flex: none; }
+}
+@container content (max-width: 900px) {
+  .main { display: contents; }
+  .layout { row-gap: var(--stack, 16px); }
+  .end-attr { order: 100; }
+  .live { order: 99; }
+  .live.is-empty { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .side, body.drawer-open .side, .g-chev .i,
@@ -2826,6 +2979,7 @@ html[data-density="compact"] .inc-more { gap: 6px; padding-top: 6px; }
 html[data-density="compact"] .inc-body > * { padding: 10px 14px 12px; }
 html[data-density="compact"] .tab { padding: 5px 10px; }
 html[data-density="compact"] .main { gap: 10px; }
+html[data-density="compact"] .layout { --stack: 10px; }
 html[data-density="compact"] .q-rows li, html[data-density="compact"] .q-list li { padding: 6px 10px; }
 html[data-density="compact"] .drep > summary { padding: 8px 14px; }
 html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6px; }
@@ -2838,6 +2992,7 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
 /*__SKOPAX_DATA__*/
 </script>
 
+<a class="skip" id="skip-link" href="#main-content">Skip to content</a>
 <div class="app" id="app">
   <aside class="side" id="side" aria-label="Sidebar">
     <div class="s-top">
@@ -2849,7 +3004,7 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
     <div class="side-top" id="side-top"></div>
     <nav class="s-nav" id="snav" aria-label="Sections"></nav>
     <div class="s-bot">
-      <nav class="s-pinned" id="pinned" aria-label="Preferences and account"></nav>
+      <nav class="s-pinned" id="pinned" aria-label="Settings and account"></nav>
       <div class="user" id="account" hidden></div>
       <div class="side-attr" id="side-attr">[[attribution_html]]</div>
     </div>
@@ -2858,20 +3013,20 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
     <header class="top">
       <button type="button" class="ibtn hamb" id="side-open" aria-label="Open menu" aria-controls="side" aria-expanded="false"></button>
       <div class="crumb" id="crumb"><b id="crumb-page"></b></div>
-      <span class="off-tag" id="off-tag" hidden>PAUSED</span>
+      <button type="button" class="off-tag" id="off-tag" data-inv-open hidden>PAUSED</button>
       <div class="top-find" id="top-find"><input type="text" id="top-q" role="combobox" aria-expanded="false" aria-controls="pal-list" aria-haspopup="listbox" aria-autocomplete="list" aria-label="Search" autocomplete="off" spellcheck="false" placeholder="Search cards, services, pages and settings"><kbd id="top-kbd"></kbd></div>
       <div class="sem-find" id="sem-find" hidden><input type="search" id="sem-q" role="combobox" aria-expanded="false" aria-controls="sem-list" aria-haspopup="listbox" aria-autocomplete="list" aria-keyshortcuts="/" aria-label="Search by meaning" autocomplete="off" spellcheck="false" maxlength="200" placeholder="Search by meaning: cards, runs, changes, pages"><kbd>/</kbd><div class="sem-pop" id="sem-pop" hidden><p class="sem-note" id="sem-note" hidden></p><div class="sem-list" id="sem-list" role="listbox" aria-label="Search by meaning"></div></div><p class="sem-sr" id="sem-count" role="status" aria-live="polite"></p></div>
       <div class="top-r">
         <button type="button" class="ibtn" id="top-find-btn" aria-label="Search" aria-haspopup="dialog" aria-controls="pal"></button>
         <a class="run-pill" id="run-pill" hidden></a>
-        <div class="inv-menu" id="inv-menu"><button type="button" class="btn sec small" id="inv-btn" aria-haspopup="true" aria-expanded="false" title="Investigator: ask it a question, stop or resume it" hidden>Investigator</button><div class="inv-pop" id="inv-pop" hidden><p class="inv-state" id="inv-state"></p><button type="button" class="btn small op-btn" id="inv-chat">Chat with [[brand]]</button><button type="button" class="btn sec small op-btn" id="inv-ask">Ask the investigator&hellip;</button><button type="button" class="btn sec small op-btn admin-only" id="inv-stop">Stop investigator</button><a class="inv-link" href="#t=acts" id="inv-more">Runs, usage and actions on History</a></div></div>
+        <div class="inv-menu" id="inv-menu"><button type="button" class="btn sec small" id="inv-btn" aria-haspopup="true" aria-expanded="false" title="Investigator: ask it a question, stop or resume it" hidden>Investigator</button><div class="inv-pop" id="inv-pop" hidden><p class="inv-state" id="inv-state"></p><p class="ro-line" data-ro-note="inv" id="inv-ro" hidden></p><button type="button" class="btn small op-btn" id="inv-chat">Open chat</button><button type="button" class="btn sec small op-btn ai-btn" id="inv-ask">Ask AI&hellip;</button><button type="button" class="btn sec small op-btn admin-only" id="inv-stop">Stop investigator</button><a class="inv-link" href="#t=acts" id="inv-more">Runs, usage and actions on History</a></div></div>
         <button type="button" class="ibtn top-bell" id="top-bell" aria-label="Notifications"></button>
         <button type="button" class="ibtn" id="theme-btn"></button>
       </div>
     </header>
     <div class="pane" id="pane">
     <div class="page">
-    <div class="layout">
+    <div class="layout" id="main-content" tabindex="-1">
 
   <main class="main">
   <div class="banner" id="banner" hidden></div>
@@ -2885,23 +3040,27 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
 
   <section class="panel" id="panel-anoms">
     <div class="card-search"><input type="search" id="card-search" maxlength="120" autocomplete="off" spellcheck="false" aria-label="Search cards" placeholder="Search cards: number, service, text, assignee, ticket"><span class="card-search-n muted" id="card-search-n" aria-live="polite"></span>
-      <div class="bf" id="board-filters"><div class="qf-g" id="bf-main" role="group" aria-label="Filters"></div><div class="fb" id="bf-lists" role="group" aria-label="Filter lists"></div><button type="button" class="xlink fb-all" id="fb-clear-all" hidden>Clear all</button><div class="view-toggle" id="card-view" role="group" aria-label="Card view"><button type="button" data-view="board" aria-pressed="true" title="Cards in status columns; a card opens in a side panel, drag it to change its status">Board</button><button type="button" data-view="list" aria-pressed="false" title="One line per card with columns; a line opens for details">List</button></div></div></div>
+      <div class="bf" id="board-filters"><button type="button" class="fb-sheet-btn" id="fb-sheet-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="fb-sheet">Filters<span class="fb-sheet-n" id="fb-sheet-n" aria-hidden="true" hidden></span></button><div class="fb-sheet" id="fb-sheet" role="group" aria-labelledby="fb-sheet-t"><div class="fb-sheet-h"><b id="fb-sheet-t">Filters</b><button type="button" class="btn sec" id="fb-sheet-close">Close</button></div><div class="fb-sheet-b"><div class="qf-g" id="bf-main" role="group" aria-label="Filters"></div><div class="fb" id="bf-lists" role="group" aria-label="Filter lists"></div><button type="button" class="xlink fb-all" id="fb-clear-all" hidden>Clear all</button></div></div><div class="fb-scrim" id="fb-scrim"></div><div class="view-toggle" id="card-view" role="group" aria-label="Card view"><button type="button" data-view="board" aria-pressed="true" title="Cards in status columns; a card opens in a side panel, drag it to change its status">Board</button><button type="button" data-view="list" aria-pressed="false" title="One line per card with columns; a line opens for details">List</button></div></div></div>
     <div class="filter-note" id="filter-note"></div>
     <div id="anoms"></div>
   </section>
 
   <section class="panel" id="panel-reqs" hidden>
     <div class="toolbar">
-      <p class="panel-note"><span>Questions people asked [[brand]]: in Slack by tagging @[[brand]] in any channel it is in, or here with Ask the investigator. Each one is investigated and answered where it was asked; questions about the same card are grouped under that card, whichever thread they came from.</span> <span class="q" tabindex="0" role="img" aria-label="About requests" title="Anyone in the workspace can ask in Slack, a few questions an hour per person (slack.user-ask-cap) within [[brand]]'s hourly and daily limits; take, resolve and the other card buttons stay with [[brand]] operators. Invite the bot to a channel with /invite @[[brand]]; slack.ask-channels can limit the channels. The investigator reads what the connected integrations show, such as prod logs, metrics, code and tickets, and answers without personal data.">?</span></p>
-      <button type="button" class="btn small op-btn" id="req-ask">Ask the investigator</button>
+      <p class="panel-note"><span>Questions people asked [[brand]]: in Slack by tagging @[[brand]] in any channel it is in, or here with Ask AI. Each one is investigated: a question asked here opens a private chat and is answered there, and a Slack question is answered in its Slack thread; questions about the same card are grouped under that card, whichever thread they came from.</span> <span class="q" tabindex="0" role="img" aria-label="About requests" title="Anyone in the workspace can ask in Slack, a few questions an hour per person (slack.user-ask-cap) within [[brand]]'s hourly and daily limits; take, resolve and the other card buttons stay with [[brand]] operators. Invite the bot to a channel with /invite @[[brand]]; slack.ask-channels can limit the channels. The investigator reads what the connected integrations show, such as prod logs, metrics, code and tickets, and answers without personal data.">?</span></p>
+      <button type="button" class="btn page-add op-btn ai-btn" id="req-ask">Ask AI</button>
     </div>
+    <p class="ro-line" data-ro-note="ask" id="req-ro" hidden></p>
+    <p class="ai-why" data-ai-why="req" id="req-why" role="status" hidden></p>
     <div class="reviews" id="reqs"><p class="muted">Loading requests&hellip;</p></div>
   </section>
 
   <section class="panel" id="panel-chat" hidden>
     <div class="toolbar">
-      <p class="panel-note"><span>Chat with [[brand]] about prod, a card or what an investigation found. Your chats are private until you share one.</span> <span class="q" tabindex="0" role="img" aria-label="About the chat" title="Each message is answered by the investigator with its read tools, with the earlier messages of the chat as context. It changes nothing by itself: when you ask for a card change or an investigation, the answer carries a button an operator clicks. Chats are private: they are left out of Requests, Investigator, the activity log and later runs. The share icon makes one chat readable to anyone logged in who has its link. A daily message cap per person applies (Admin &rsaquo; Investigator). The answer arrives in one piece when the run is done; the status line above it shows the progress.">?</span></p>
+      <p class="panel-note"><span>Chat with [[brand]] about prod, a card or what an investigation found. Your chats are private until you share one.</span> <span class="q" tabindex="0" role="img" aria-label="About the chat" title="Each message is answered by the investigator with its read tools, with the earlier messages of the chat as context. It changes nothing by itself: when you ask for a card change or an investigation, the answer carries a button an operator clicks. Chats are private: they are left out of Requests, Investigator, the activity log and later runs. The share icon makes one chat readable to anyone logged in who has its link. A daily message cap per person applies (Settings &rsaquo; AI &amp; Investigator &rsaquo; Spend &amp; reports). The answer arrives in one piece when the run is done; the status line above it shows the progress.">?</span></p>
     </div>
+    <p class="ro-line" data-ro-note="chat" id="chat-ro" hidden></p>
+    <p class="ai-why" data-ai-why="chat" id="chat-why" role="status" hidden></p>
     <div class="chat" id="chat"><p class="muted">Loading the chat&hellip;</p></div>
   </section>
 
@@ -2941,6 +3100,7 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
   </section>
 
   <section class="panel" id="panel-hist" hidden>
+    <div class="toolbar"><p class="panel-note">Every time a card started firing, escalated, came back or stopped firing, newest first.</p></div>
     <div class="box">
       <table id="hist">
         <thead><tr><th>Time</th><th>Event</th><th>Severity</th><th>Anomaly</th></tr></thead>
@@ -2971,7 +3131,7 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
 
   <section class="panel" id="panel-slack" hidden>
     <section class="nt-sec" id="nt-sec" aria-labelledby="nt-h" hidden>
-      <div class="nt-top"><h3 class="sub-h first" id="nt-h">For you</h3><button type="button" class="btn sec small" id="nt-read-all" disabled>Mark all read</button></div>
+      <div class="nt-top"><h3 class="sub-h first" id="nt-h">Notifications</h3><button type="button" class="btn sec small" id="nt-read-all" disabled>Mark all read</button></div>
       <p class="panel-note">Cards assigned to you and what happens on them. Showing this page marks them read.</p>
       <ul class="nt-list" id="nt-list"></ul>
       <button type="button" class="btn sec small nt-more" id="nt-more" hidden>Show more</button>
@@ -2989,6 +3149,7 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
     <p class="panel-note" id="q-hint"></p>
     <ul class="q-list q-rows" id="q-list"><li class="muted">Loading actions&hellip;</li></ul>
     </details>
+    <div id="hist-slack" hidden>
     <h3 class="sub-h" id="sq-h">Not posted to Slack</h3>
     <p class="panel-note"><span>The investigator posts to Slack itself while Slack auto-send is on. These posts did not go out: the run read suspicious text, or Slack refused the post after its retries. Read the text, then post it with Send now or open its card or report with View.</span></p>
     <div class="box">
@@ -3004,11 +3165,12 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
         <tbody></tbody>
       </table>
     </div>
+    </div>
   </section>
 
   <section class="panel" id="panel-costs" hidden>
     <div class="toolbar costs-head">
-      <p class="panel-note"><span>What the investigator and its topic gate spent, from the spend ledger: one row per model call, kept 90 days.</span> <span class="q" tabindex="0" role="img" aria-label="About costs" title="Every priced model call writes one ledger row next to the daily spend counter: investigator runs (cards and Investigate clicks), page asks, Slack asks, deploy-report assessments and the Haiku topic gate (page and Slack). The Today tile reads the daily counter the daily cap uses; everything else adds up ledger rows. Cache hit share is cache reads over all prompt tokens. The run list links each run's full record. Operators only, because it names who asked.">?</span></p>
+      <p class="panel-note"><span>What the investigator and its topic gate spent, from the spend ledger: one row per model call, kept 90 days.</span> <span class="q" tabindex="0" role="img" aria-label="About costs" title="Every priced model call writes one ledger row next to the daily spend counter: investigator runs (cards and Investigate clicks), page asks, Slack asks, deploy-report assessments and the Haiku topic gate (page and Slack). The Today tile reads the daily counter the daily cap uses; everything else adds up ledger rows. Cache hit share is cache reads over all prompt tokens. The run list links each run's full record. Only operators and admins see it, because it names who asked.">?</span></p>
       <div class="seg" id="costs-range" role="group" aria-label="Range"><button type="button" data-days="1">1 d</button><button type="button" data-days="7">7 d</button><button type="button" data-days="30">30 d</button></div>
     </div>
     <div class="costs" id="costs"><p class="muted">Loading costs&hellip;</p></div>
@@ -3030,11 +3192,6 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
     </div>
     <div class="tools" id="tools"><p class="muted">Loading tools&hellip;</p></div>
   </section>
-  <section class="panel" id="panel-integrations" hidden>
-    <div class="adm-notices" id="int-notices" role="region" aria-label="Admin notices" hidden></div>
-    <div class="admin" id="integrations"><p class="muted">Loading integrations&hellip;</p></div>
-    <div class="admin pqc-box" id="pqc"></div>
-  </section>
   <section class="panel" id="panel-mcp" hidden>
     <div class="mcp-info" id="mcp-info"><p class="muted">Loading&hellip;</p></div>
   </section>
@@ -3046,61 +3203,42 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
     <div class="reviews" id="review"><p class="muted">Loading the review&hellip;</p></div>
   </section>
 
-  <div class="adm-shell" id="adm-shell" hidden>
-    <nav class="adm-nav" id="adm-nav" aria-label="Admin sections"></nav>
+  <div class="adm-shell set-shell" id="adm-shell" hidden>
+    <nav class="adm-nav set-nav" id="set-nav" aria-label="Settings pages"></nav>
     <div class="adm-body">
     <div class="adm-notices" id="adm-notices" role="region" aria-label="Admin notices" hidden></div>
 
     <section class="panel" id="panel-settings" hidden>
+      <div class="set-pick-w"><label class="sr" for="set-pick">Settings page</label><select id="set-pick" class="set-pick"></select></div>
       <div class="toolbar set-head">
-        <h2 class="set-title">General</h2>
-        <p class="panel-note">[[brand]]'s tunable settings. A value saved here wins over the service configuration and reaches every pod within 15 seconds; the ones marked after restart are read at start.</p>
+        <h2 class="set-title" id="set-title"></h2>
+        <p class="panel-note" id="set-note" hidden></p>
       </div>
-      <div class="admin" id="admin"><p class="muted">Loading settings&hellip;</p></div>
-    </section>
-
-    <section class="panel" id="panel-access" hidden>
-      <div class="toolbar set-head">
-        <h2 class="set-title">Access &amp; sign-in</h2>
-        <p class="panel-note">Who can sign in and how: people and their roles, single sign-on, API tokens and MCP sign-in. Roles are viewer, operator and admin.</p>
-      </div>
-      <div class="admin" id="access"><p class="muted">Loading&hellip;</p></div>
-    </section>
-
-    <section class="panel" id="panel-workspaces" hidden>
-      <div class="toolbar set-head">
-        <h2 class="set-title">Workspaces</h2>
-        <p class="panel-note">Other workspaces of [[brand]], such as staging, that the switcher at the top of the sidebar opens; they share nothing with this one.</p>
-      </div>
-      <div class="admin" id="workspaces"><p class="muted">Loading&hellip;</p></div>
-    </section>
-
-    <section class="panel" id="panel-features" hidden>
-      <div class="toolbar set-head">
-        <h2 class="set-title">Features</h2>
-        <p class="panel-note">Core features that are not integrations. A switch reaches every pod within 15 seconds: work already running finishes, and queued work waits until the feature is on again. A feature that still needs something says what is missing.</p>
-      </div>
-      <div class="admin" id="features"><p class="muted">Loading features&hellip;</p></div>
-      <div class="admin" id="feat-other"></div>
-    </section>
-
-    <section class="panel" id="panel-ai" hidden>
-      <div class="toolbar set-head">
-        <h2 class="set-title">Investigator</h2>
-        <p class="panel-note"><span>The AI provider keys, Vertex AI connections and compatible connections that the investigator, the chat and the self-review use, which model each use runs, and the investigator settings. Each use can run on a different provider; Default provider supplies the model of any use left on its default. A key set here is saved sealed, takes the place of ANTHROPIC_API_KEY or OPENAI_API_KEY and is never shown again.</span> <span>Test connection tries the key typed here, or the key in use when the field is empty.</span></p>
-      </div>
-      <div class="admin" id="ai"><p class="muted">Loading the key&hellip;</p></div>
-      <div class="admin" id="ai-rows"></div>
-    </section>
-
-    <section class="panel" id="panel-changes" hidden>
-      <div class="toolbar set-head">
-        <h2 class="set-title">Changes</h2>
-        <p class="panel-note">Every change made on these admin pages, newest first, with who made it. Revert puts back the value from before a change; a secret only shows whether it was set.</p>
-      </div>
-      <div class="admin" id="changes"><p class="muted">Loading changes&hellip;</p></div>
+      <div class="set-body" id="set-body"></div>
     </section>
     </div>
+  </div>
+
+  <div id="set-parts" hidden>
+    <section class="pf-sec" id="pf-ap" data-part="you-appearance" aria-labelledby="pf-ap-h">
+      <h3 id="pf-ap-h">Appearance</h3>
+      <div class="ap-sec"><span class="seg-l">Text size</span><div class="seg" role="group" aria-label="Text size" data-ap="size"><button type="button" data-v="sm">S</button><button type="button" data-v="md">M</button><button type="button" data-v="lg">L</button></div></div>
+      <div class="ap-sec"><span class="seg-l">Mode</span><div class="seg" role="group" aria-label="Mode" data-ap="mode"><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button><button type="button" data-v="system">System</button></div></div>
+      <div class="ap-sec"><span class="seg-l">Density</span><div class="seg" role="group" aria-label="Density" data-ap="density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+      <div class="ap-sec"><span class="seg-l">Language</span><div class="seg" role="group" aria-label="Language" data-ap="lang"><button type="button" data-v="auto" title="Follows your browser">Auto</button><button type="button" data-v="en">English</button></div><p class="muted ap-note">Auto follows your browser when a language pack covers it. Every language pack on this page is listed here, and plug-ins can add more. A pack translates menus, lists, card labels and buttons; English is always one click away here.</p></div>
+      <div class="ap-sec"><button type="button" class="btn sec" id="ap-reset">Reset to defaults</button><p class="muted ap-note">Saved in this browser only.</p></div>
+    </section>
+    <section class="pf-sec" data-part="you-account" id="pf-acct" aria-labelledby="pf-acct-h" hidden>
+      <h3 id="pf-acct-h">Account</h3>
+      <p class="pf-who" id="pf-who" data-no-tx></p>
+      <div class="pf-acts"><button type="button" class="btn sec small" id="pf-pw" hidden>Change password</button><button type="button" class="btn sec small" id="pf-out">Sign out</button><span class="acct-note" role="status"></span></div>
+    </section>
+    <section class="pf-sec" data-part="you-email" id="pf-mail" aria-labelledby="pf-mail-h" hidden>
+      <h3 id="pf-mail-h">Email</h3>
+      <div class="ap-sec"><span class="seg-l">Notifications</span><label class="pf-sw"><input type="checkbox" role="switch" id="pf-mail-on"><span>Email me my notifications</span></label><p class="muted ap-note"><span>Sent to your account address</span> <span id="pf-mail-to" data-no-tx></span></p><p class="muted ap-note" id="pf-mail-none" hidden>Your admin has not set up a mail server</p></div>
+      <div class="ap-sec" id="pf-mail-kinds" hidden><span class="seg-l">Send me</span><div class="pf-kinds" role="group" aria-label="Notification kinds"></div></div>
+      <div class="pf-acts"><span class="acct-note" id="pf-mail-note" role="status"></span></div>
+    </section>
   </div>
 
   <section class="panel" id="panel-docs" hidden>
@@ -3125,7 +3263,7 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
           <li><b>Recurring</b><span>cards that keep coming back with no Jira ticket on them.</span></li>
           <li id="docs-arch"><b>Archived</b><span>cards that are not firing, or muted, with no change for a while; they are hidden everywhere else.</span></li>
           <li><b>Closed</b><span>cards that already left the page, kept for a year.</span></li>
-          <li><span>With a new card, read it first: what fired, its numbers and the investigator's note. Then choose Start progress, Assign, Investigate or Resolve.</span></li>
+          <li><span>With a new card, read it first: what fired, its numbers and the investigator's note. Then choose Take it, Assign, Investigate or Resolve.</span></li>
         </ul>
       </details>
       <details class="docs-sec">
@@ -3133,7 +3271,7 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
         <ul>
           <li><span>A card fires while the problem is there. When it goes quiet it reads Stopped firing and stays under Open until someone resolves it, or it closes by itself.</span></li>
           <li><span>A card resolved as Fixed that fires again came back: it is posted at once as at least High and goes back to the person who resolved it. A card resolved as No action needed reopens on the board only, unless it got worse.</span></li>
-          <li id="docs-auto"><span>A stopped card that nobody acted on closes by itself after a set time per severity (Admin &gt; Settings).</span><span class="docs-days"></span></li>
+          <li id="docs-auto"><span>A stopped card that nobody acted on closes by itself after a set time per severity (Settings &gt; Cards &amp; Tickets &gt; General).</span><span class="docs-days"></span></li>
           <li><span>A card assigned to someone waits three times as long before it closes by itself, so its person has time to act.</span></li>
           <li><b>Mute</b><span>and</span><b>Known noise</b><span>silence a card for a while or for good; see Card actions.</span></li>
           <li><b>Group</b><span>merges a card under another open card, the one that explains it. The other card becomes its parent.</span></li>
@@ -3145,7 +3283,7 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
       <details class="docs-sec">
         <summary class="chev"><h3>Card actions</h3></summary>
         <ul>
-          <li><b>Start progress</b><span>the card goes In progress with you as owner. With Jira connected you can add a ticket.</span></li>
+          <li><b>Take it</b><span>the card goes In progress with you as owner. In More, Take with a ticket or note adds a Jira ticket or a note.</span></li>
           <li><b>Assign</b><span>pick the person who owns the card; its status does not change. With Slack and the Assignee message switch on, they get a Slack message with the link.</span></li>
           <li><b>Investigate</b><span>the investigator takes the card within about two minutes. If it ran before, you are asked first.</span></li>
           <li><b>Resolve</b><span>closes the card with one of three choices:</span></li>
@@ -3166,11 +3304,11 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
         <ul>
           <li><span>The investigator reads your metrics, logs and recent deploys through the connected integrations. It writes why a card fired and what to do next.</span></li>
           <li><span>Its mode is off, shadow or live. In shadow mode it only records what it would write. In live mode it writes.</span></li>
-          <li id="docs-mode"><span>Admin &gt; Investigator sets the mode.</span></li>
-          <li><b>Ask the investigator</b><span>operators find it in the Investigator menu at the top or on Requests. It opens a private chat with the question, and the answer lands in that chat.</span></li>
-          <li><span>The Chat page answers questions about prod from the connected integrations and names what it read. It needs Chat on in Admin &gt; Features.</span></li>
-          <li id="docs-slack"><span>With Slack connected and the Slack listener on (Admin &gt; Features), you can ask in Slack too.</span></li>
-          <li id="docs-cap"><span>A daily dollar limit, shared with the self-review, stops the investigator until the next day once it is reached (Admin &gt; Investigator).</span></li>
+          <li id="docs-mode"><span>Settings &gt; AI &amp; Investigator &gt; Overview &amp; mode sets the mode.</span></li>
+          <li><b>Ask AI</b><span>operators find it in the Investigator menu at the top or on Requests. It opens a private chat with the question, and the answer lands in that chat.</span></li>
+          <li><span>The Chat page answers questions about prod from the connected integrations and names what it read. It needs Chat on in Settings &gt; Slack &amp; Chat &gt; Chat.</span></li>
+          <li id="docs-slack"><span>With Slack connected and the Slack listener on (Settings &gt; Slack &amp; Chat &gt; Slack), you can ask in Slack too.</span></li>
+          <li id="docs-cap"><span>A daily dollar limit, shared with the self-review, stops the investigator until the next day once it is reached (Settings &gt; AI &amp; Investigator &gt; Spend &amp; reports).</span></li>
           <li><span>The Investigator page shows what runs now and what waits. History, under Activity in the sidebar, lists the investigator runs, and Costs shows what they cost.</span></li>
           <li><span>The Activity rail shows what the server and the investigator are doing, as it happens.</span></li>
         </ul>
@@ -3179,7 +3317,7 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
         <summary class="chev"><h3>Notifications and messages</h3></summary>
         <ul>
           <li><span>The bell in the top bar opens Notifications: what happened on the cards you hold and on your chat answers. Opening the page marks them read.</span></li>
-          <li><span>Preferences &gt; Email: Email me my notifications is on for every kind once an admin sets up a Mail server. Switch it off, or untick the kinds you do not want. Mail goes only to the address of your own account.</span></li>
+          <li><span>Settings &gt; You &gt; Email: Email me my notifications is on for every kind once an admin sets up a Mail server. Switch it off, or untick the kinds you do not want. Mail goes only to the address of your own account.</span></li>
           <li id="docs-postsev"><span>While Slack auto-send is on, new and worse cards from a set severity up are posted to the Slack channel on their own.</span></li>
           <li><span>When the investigator finds a card or a deploy report worth telling, it posts to Slack itself.</span></li>
           <li id="docs-held"><span>A Slack post that did not go out is listed under Not posted to Slack on History, under Activity in the sidebar, with Send now and View.</span></li>
@@ -3196,7 +3334,7 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
           <li><code>/c/12</code><span>opens the Board with card 12 open in the side panel.</span></li>
           <li><kbd data-no-tx>Ctrl K</kbd><span>opens the search for pages and cards, and for admins settings (Cmd K on a Mac). Up and Down move, Enter opens, Esc closes.</span></li>
           <li><kbd data-no-tx>Esc</kbd><span>on the Board, clears its filters.</span></li>
-          <li><kbd data-no-tx>/</kbd><span>on Connect &gt; Integrations, jumps to its search.</span></li>
+          <li><kbd data-no-tx>/</kbd><span>on Settings &gt; Integrations, jumps to its search.</span></li>
           <li><kbd data-no-tx>Enter</kbd><span>in the question box of a card, sends the question.</span></li>
           <li><kbd data-no-tx>&larr; &rarr;</kbd><span>move between the parts of an open card. Home and End jump to the first and the last.</span></li>
           <li><span>A coloured row in the sidebar has something to look at. Hover it to see why.</span></li>
@@ -3205,15 +3343,15 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
       <details class="docs-sec">
         <summary class="chev"><h3>For admins</h3></summary>
         <ul>
-          <li><b>Connect &gt; Integrations</b><span>add an integration, test it and switch it on. Each one can have several instances.</span><a href="https://github.com/skopax/skopax/blob/main/docs/plugins.md#plug-ins" target="_blank" rel="noopener">Read more</a></li>
-          <li><b>Admin &gt; Settings</b><span>the tunable settings, in cards per section, with a filter.</span><a href="https://github.com/skopax/skopax/blob/main/docs/setup.md#admin" target="_blank" rel="noopener">Read more</a></li>
-          <li><b>Admin &gt; Features</b><span>one switch per feature, such as Chat or Slack auto-send.</span><a href="https://github.com/skopax/skopax/blob/main/docs/setup.md#feature-switches" target="_blank" rel="noopener">Read more</a></li>
-          <li><b>Admin &gt; Investigator</b><span>the AI provider and its key, the models, the mode and the spend limits.</span><a href="https://github.com/skopax/skopax/blob/main/docs/setup.md#the-ai-provider-and-its-key" target="_blank" rel="noopener">Read more</a></li>
+          <li><b>Settings &gt; Integrations</b><span>add an integration, test it and switch it on. Each one can have several instances.</span><a href="https://github.com/skopax/skopax/blob/main/docs/plugins.md#plug-ins" target="_blank" rel="noopener">Read more</a></li>
+          <li><b>Settings &gt; Slack &amp; Chat</b><span>Slack, small talk and chat settings, with the Chat and Slack auto-send switches.</span><a href="https://github.com/skopax/skopax/blob/main/docs/setup.md#settings" target="_blank" rel="noopener">Read more</a></li>
+          <li><b>Settings &gt; Cards &amp; Tickets</b><span>archive and resolve windows, Jira tasks, card tags and monitor rules.</span><a href="https://github.com/skopax/skopax/blob/main/docs/setup.md#feature-switches" target="_blank" rel="noopener">Read more</a></li>
+          <li><b>Settings &gt; AI &amp; Investigator</b><span>the AI provider and its key, the models, the guard, the mode and the spend limits.</span><a href="https://github.com/skopax/skopax/blob/main/docs/setup.md#the-ai-provider-and-its-key" target="_blank" rel="noopener">Read more</a></li>
           <li><b>Langfuse tracing</b><span>sends the AI calls of [[brand]] itself to a Langfuse project as traces. The steps are in Trace [[brand]] with Langfuse, below.</span><a href="https://github.com/skopax/skopax/blob/main/docs/plugins.md#langfuse-tracing" target="_blank" rel="noopener">Read more</a></li>
-          <li><b>Admin &gt; Access &amp; sign-in</b><span>people, roles, API tokens and MCP sign-in. Reset password, Set a password and Edit name are here too.</span><a href="https://github.com/skopax/skopax/blob/main/docs/sign-in.md#adding-people" target="_blank" rel="noopener">Read more</a></li>
-          <li><b>Admin &gt; Workspaces</b><span>the other workspaces the switcher at the top of the sidebar opens, such as a staging copy.</span><a href="https://github.com/skopax/skopax/blob/main/docs/setup.md#other-workspaces" target="_blank" rel="noopener">Read more</a></li>
-          <li><b>Set up email</b><span>add a Mail server on Connect &gt; Integrations and try it with Send test mail. Then add Email routes, and people switch on their own mail.</span><a href="https://github.com/skopax/skopax/blob/main/docs/setup.md#set-up-email" target="_blank" rel="noopener">Read more</a></li>
-          <li><b>SSO</b><span>sign in with single sign-on: Admin &gt; Access &amp; sign-in &gt; Single sign-on.</span><a href="https://github.com/skopax/skopax/blob/main/docs/sign-in.md#sign-in-with-sso" target="_blank" rel="noopener">Read more</a></li>
+          <li><b>Settings &gt; Access</b><span>people, roles, API tokens and MCP sign-in. Reset password, Set a password and Edit name are here too.</span><a href="https://github.com/skopax/skopax/blob/main/docs/sign-in.md#adding-people" target="_blank" rel="noopener">Read more</a></li>
+          <li><b>Settings &gt; Workspace</b><span>this workspace, the other workspaces the switcher at the top of the sidebar opens, such as a staging copy, and the Changes list.</span><a href="https://github.com/skopax/skopax/blob/main/docs/setup.md#other-workspaces" target="_blank" rel="noopener">Read more</a></li>
+          <li><b>Set up email</b><span>add a Mail server on Settings &gt; Integrations and try it with Send test mail. Then add Email routes, and people switch on their own mail.</span><a href="https://github.com/skopax/skopax/blob/main/docs/setup.md#set-up-email" target="_blank" rel="noopener">Read more</a></li>
+          <li><b>SSO</b><span>sign in with single sign-on: Settings &gt; Access &gt; Single sign-on.</span><a href="https://github.com/skopax/skopax/blob/main/docs/sign-in.md#sign-in-with-sso" target="_blank" rel="noopener">Read more</a></li>
         </ul>
       </details>
       <details class="docs-sec">
@@ -3223,9 +3361,9 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
           <li><span>In Langfuse, the API keys decide the project: [[brand]] sends to the project its keys belong to, and has no project field.</span></li>
           <li><b>Create a project</b><span>in Langfuse, create a separate Langfuse project for [[brand]]'s traces, such as skopax. Do not use the project of an app [[brand]] watches: the instance you pick stops being watched, and the traces would mix into the app's numbers.</span></li>
           <li><b>Create keys</b><span>in that project, open Settings &gt; API Keys and create a key pair. Keep Full access: a Viewer (read-only) key cannot send traces.</span></li>
-          <li><b>Add the instance</b><span>on Connect &gt; Integrations, add a Langfuse instance with a name, the URL of Langfuse Cloud or your own server, and the two keys. Leave Environment, Namespace, Service and Turn name as they are; they are only for watching. Test connection names the project of the keys. Then Save &amp; turn on.</span></li>
-          <li><b>Pick it</b><span>in Admin &gt; Investigator &gt; Langfuse tracing, pick the instance. Trace content metadata sends no text; full also sends prompts and answers, which can hold customer data. Traces sampled at 100 sends every trace.</span></li>
-          <li><b>Switch it on</b><span>in Admin &gt; Features, switch on Langfuse tracing. While something is missing, the switch says what.</span></li>
+          <li><b>Add the instance</b><span>on Settings &gt; Integrations, add a Langfuse instance with a name, the URL of Langfuse Cloud or your own server, and the two keys. Leave Environment, Namespace, Service and Turn name as they are; they are only for watching. Test connection names the project of the keys. Then Save &amp; turn on.</span></li>
+          <li><b>Pick it</b><span>in Settings &gt; AI &amp; Investigator &gt; Tracing &amp; search, pick the instance. Trace content metadata sends no text; full also sends prompts and answers, which can hold customer data. Traces sampled at 100 sends every trace.</span></li>
+          <li><b>Switch it on</b><span>in Settings &gt; AI &amp; Investigator &gt; Tracing &amp; search, switch on Langfuse tracing. While something is missing, the switch says what.</span></li>
           <li><b>Check it</b><span>the instance now says it receives Skopax's own traces, so it is not watched. Run Investigate on a card, find its trace under Traces in the Langfuse project, and open it from Open trace on the Investigator page.</span><a href="https://github.com/skopax/skopax/blob/main/docs/plugins.md#langfuse-tracing" target="_blank" rel="noopener">Read more</a></li>
           <li><b>Nothing shows up</b><span>check that the keys come from the right project and may write, that Traces sampled is 100, and that the run made a model call. Traces go out within seconds after a run ends.</span><a href="https://github.com/skopax/skopax/blob/main/docs/plugins.md#langfuse-tracing" target="_blank" rel="noopener">Read more</a></li>
         </ul>
@@ -3235,7 +3373,7 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
         <ul>
           <li><b>Card</b><span>one problem in production, with its alerts, errors and history.</span></li>
           <li><b>Instance</b><span>one connection of an integration, such as one Prometheus per cluster.</span></li>
-          <li><b>Integration</b><span>a plug-in connected on Connect &gt; Integrations, such as Prometheus or Slack.</span></li>
+          <li><b>Integration</b><span>a plug-in connected on Settings &gt; Integrations, such as Prometheus or Slack.</span></li>
           <li><b>Route</b><span>an integration that sends chosen cards to a Teams channel or a mail list.</span></li>
           <li><b>Workspace</b><span>a whole other deployment, such as a staging copy. It is not an instance.</span></li>
           <li><b>Known noise</b><span>a card muted for good, with a reason, because it is expected.</span></li>
@@ -3247,29 +3385,6 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
     <p class="panel-note docs-foot"><a href="/docs">API reference</a><a href="https://github.com/skopax/skopax/tree/main/docs" target="_blank" rel="noopener">Full docs on GitHub</a></p>
   </section>
 
-  <section class="panel" id="panel-prefs" hidden>
-    <h2 class="sub-h first">Preferences</h2>
-    <p class="panel-note">Your own preferences. Instance setup is under Admin.</p>
-    <section class="pf-sec" aria-labelledby="pf-ap-h">
-      <h3 id="pf-ap-h">Appearance</h3>
-      <div class="ap-sec"><span class="seg-l">Text size</span><div class="seg" role="group" aria-label="Text size" data-ap="size"><button type="button" data-v="sm">S</button><button type="button" data-v="md">M</button><button type="button" data-v="lg">L</button></div></div>
-      <div class="ap-sec"><span class="seg-l">Mode</span><div class="seg" role="group" aria-label="Mode" data-ap="mode"><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button><button type="button" data-v="system">System</button></div></div>
-      <div class="ap-sec"><span class="seg-l">Density</span><div class="seg" role="group" aria-label="Density" data-ap="density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
-      <div class="ap-sec"><span class="seg-l">Language</span><div class="seg" role="group" aria-label="Language" data-ap="lang"><button type="button" data-v="auto" title="Follows your browser">Auto</button><button type="button" data-v="en">English</button></div><p class="muted ap-note">Auto follows your browser when a language pack covers it. Every language pack on this page is listed here, and plug-ins can add more. A pack translates menus, lists, card labels and buttons; English is always one click away here.</p></div>
-      <div class="ap-sec"><button type="button" class="btn sec" id="ap-reset">Reset to defaults</button><p class="muted ap-note">Saved in this browser only.</p></div>
-    </section>
-    <section class="pf-sec" id="pf-acct" aria-labelledby="pf-acct-h" hidden>
-      <h3 id="pf-acct-h">Account</h3>
-      <p class="pf-who" id="pf-who" data-no-tx></p>
-      <div class="pf-acts"><button type="button" class="btn sec small" id="pf-pw" hidden>Change password</button><button type="button" class="btn sec small" id="pf-out">Sign out</button><span class="acct-note" role="status"></span></div>
-    </section>
-    <section class="pf-sec" id="pf-mail" aria-labelledby="pf-mail-h" hidden>
-      <h3 id="pf-mail-h">Email</h3>
-      <div class="ap-sec"><span class="seg-l">Notifications</span><label class="pf-sw"><input type="checkbox" role="switch" id="pf-mail-on"><span>Email me my notifications</span></label><p class="muted ap-note"><span>Sent to your account address</span> <span id="pf-mail-to" data-no-tx></span></p><p class="muted ap-note" id="pf-mail-none" hidden>Your admin has not set up a mail server</p></div>
-      <div class="ap-sec" id="pf-mail-kinds" hidden><span class="seg-l">Send me</span><div class="pf-kinds" role="group" aria-label="Notification kinds"></div></div>
-      <div class="pf-acts"><span class="acct-note" id="pf-mail-note" role="status"></span></div>
-    </section>
-  </section>
   <div class="end-attr" id="end-attr">[[attribution_tail_html]]</div>
   </main>
   <aside class="live" id="live" aria-label="Activity">
@@ -3311,9 +3426,10 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
   <div class="modal json" id="json-panel" role="dialog" aria-modal="true" aria-labelledby="json-title">
     <h2 id="json-title"></h2>
     <p class="json-src" id="json-src"></p>
+    <div class="json-view" id="json-view" hidden></div>
     <pre class="json-body" id="json-body" tabindex="0"></pre>
     <p class="ask-err" id="json-err" hidden></p>
-    <div class="modal-acts"><a class="btn sec" id="json-raw" href="#" target="_blank" rel="noopener" title="The same record as raw JSON in a new tab">Open raw &#8599;</a><button type="button" class="btn" id="json-close">Close</button></div>
+    <div class="modal-acts"><button type="button" class="btn sec" id="json-toggle" hidden>Show raw JSON</button><a class="btn sec" id="json-raw" href="#" target="_blank" rel="noopener" title="The same record as raw JSON in a new tab">Open raw &#8599;</a><button type="button" class="btn" id="json-close">Close</button></div>
   </div>
 </div>
 
@@ -3328,12 +3444,12 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
 
 <div class="modal-wrap" id="ask-wrap" hidden>
   <div class="modal ask" id="ask-panel" role="dialog" aria-modal="true" aria-labelledby="ask-title">
-    <h2 id="ask-title">Ask the investigator</h2>
+    <h2 id="ask-title">Ask AI</h2>
     <p>Opens a private chat with your question and the cards you attach. The investigator answers there from the connected integrations, such as prod logs, metrics, code and tickets, and you can keep asking in the same chat.</p>
     <textarea id="ask-text" maxlength="1000" rows="4" placeholder="Why did checkout-service 5xx rise after 14:00? Compare with last week." aria-label="Question"></textarea>
     <div class="ask-cards" id="ask-cards" aria-label="Cards to attach"></div>
     <p class="ask-err" id="ask-err" hidden></p>
-    <div class="modal-acts"><button type="button" class="btn sec" id="ask-no">Cancel</button><button type="button" class="btn" id="ask-yes">Ask in chat</button></div>
+    <div class="modal-acts"><button type="button" class="btn sec" id="ask-no">Cancel</button><button type="button" class="btn" id="ask-yes">Ask</button></div>
   </div>
 </div>
 
@@ -3367,6 +3483,8 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
 <script src="/static/runshow.js"></script>
 <script src="/static/overview.js"></script>
 <script src="/static/sidebar.js"></script>
+<script src="/static/settingpages.js"></script>
+<script src="/static/settings.js"></script>
 <script src="/static/palette.js"></script>
 <script src="/static/cards.js"></script>
 <script src="/static/closed.js"></script>

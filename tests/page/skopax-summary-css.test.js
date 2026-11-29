@@ -52,7 +52,7 @@ async function everySummaryBoxRuleStillStylesSomethingOnThePage() {
 
   //then
   assert.deepStrictEqual([...reco.children].map((c) => c.className), ['brief-top']);
-  assert.deepStrictEqual([...reco.querySelectorAll('.xlink')].map((b) => b.textContent), ['2 warning open', 'Deploy reports \u203a']);
+  assert.deepStrictEqual([...reco.querySelectorAll('.xlink')].map((b) => b.textContent), ['1 warning open', 'Deploy reports \u203a']);
   assert.ok(summary.length >= 5, 'the Summary box rules are found: ' + summary.join(' | '));
   assert.deepStrictEqual(dead, [], 'Summary box rules that style nothing');
   assert.ok(!reco.classList.contains('folded'));

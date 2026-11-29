@@ -32,11 +32,13 @@ HISTORY_KEEP = 300
 SEV_RANK = severity.RANK
 OFFER_MARKS = ('takeOffered', 'resolveOffered', 'knownOffered', 'muteOffered', 'ticketOffered')
 LIFTED = 'sevUp'
+RISES = 'sevRises'
+RISES_KEEP = 5
 AGE_UNITS = ('dur', 'min', 'h')
 KEPT_WARNING = 'Warning: listed in Alerts kept at Warning.'
 FIXED = 'fixed'
 NO_ACTION = 'handled'
-CARRY = ('note', 'suspects', 'recommend', 'assessedAt', 'triage', 'ticket', 'owner', 'absorb', 'code', 'slackDraft', 'slackPost', 'autoSend', 'slackFallback', 'triagedBy', 'investigator', 'teamsPosts', 'tags', 'tagsOff', 'business', 'tagsAt', 'fixPosts', 'num', 'assigned', 'sevSet', 'resolution', 'cause', 'noteBy', 'recommendBy', 'noteFlagged', 'recommendFlagged', 'autoAssigned', 'handAssigned', 'ownerName', LIFTED, 'sevBefore', 'previousResolution', 'cameBack', 'followUp', 'threadSummary', 'threadSummaryDay', 'threadSeenTs', 'threadSeenAt')
+CARRY = ('note', 'suspects', 'recommend', 'assessedAt', 'triage', 'ticket', 'owner', 'absorb', 'code', 'slackDraft', 'slackPost', 'autoSend', 'slackFallback', 'triagedBy', 'investigator', 'teamsPosts', 'tags', 'tagsOff', 'business', 'tagsAt', 'fixPosts', 'num', 'assigned', 'sevSet', 'resolution', 'cause', 'noteBy', 'recommendBy', 'noteFlagged', 'recommendFlagged', 'autoAssigned', 'handAssigned', 'ownerName', LIFTED, 'sevBefore', 'previousResolution', 'cameBack', 'followUp', 'threadSummary', 'threadSummaryDay', 'threadSeenTs', 'threadSeenAt', RISES, 'jiraAuto', 'jiraAutoQueue')
 POST_LISTS = ('teamsPosts', 'fixPosts')
 WHEN_SET = POST_LISTS + ('followUp', 'threadSummary', 'threadSummaryDay', 'threadSeenTs', 'threadSeenAt')
 SHOTS = 'screenshots'
@@ -228,6 +230,7 @@ def merge(state: dict, found: list[dict], ran: dict[str, bool | frozenset], now:
         f.pop('cause', None)
         mark = f.pop(ALREADY_ACTIVE, None)
         quiet_start = False
+        was = None
         if a is None:
             a = dict(f, firstSeen=t, lastSeen=t, peak=f['now'], status='open', pushedAt=None, pushedSev=None, pushedPeak=None, note=None)
             if isinstance(mark, dict):
@@ -266,6 +269,7 @@ def merge(state: dict, found: list[dict], ran: dict[str, bool | frozenset], now:
                 a['followUp'] = {x: v for x, v in a['followUp'].items() if x not in FOLLOW_CLOSE}
             ev = 'reopened'
         else:
+            was = a.get('sev')
             keep = {x: a.get(x) for x in ('firstSeen', 'pushedAt', 'pushedSev', 'pushedPeak', 'peak', 'parent', BACK_AFTER_RESOLVE, SHOTS, ALREADY_ACTIVE) + OFFER_MARKS + CARRY
                     if x not in WHEN_SET + OFFER_MARKS + (BACK_AFTER_RESOLVE, SHOTS, ALREADY_ACTIVE) or a.get(x) is not None}
             a.clear()
@@ -319,6 +323,8 @@ def merge(state: dict, found: list[dict], ran: dict[str, bool | frozenset], now:
             a['pushedAt'], a['pushedSev'], a['pushedPeak'] = t, a['sev'], a['now']
         elif quiet_start and SEV_RANK[a['sev']] >= 1:
             a['pushedSev'], a['pushedPeak'] = a['sev'], a['now']
+        if was in SEV_RANK and SEV_RANK[a['sev']] > SEV_RANK[was]:
+            a[RISES] = (list(a.get(RISES) or []) + [{'at': t, 'from': was, 'to': a['sev']}])[-RISES_KEEP:]
         if ev:
             events.append(dict(t=t, key=k, ev=ev, sev=a['sev'], text=a['short'], muted=bool(a['muted'])) | ({'cameBack': str(back.get('ref') or '')} if regressed else {}))
         if should:
@@ -523,7 +529,7 @@ def wait_start(a: dict, cleared: float) -> float:
 
 
 def acted_on(a: dict) -> bool:
-    return bool(a.get('triage') in ADDRESSED_TRIAGE + ('investigating',) or a.get('ticket') or a.get('owner') or a.get('muted'))
+    return bool(a.get('triage') in ADDRESSED_TRIAGE + ('investigating',) or information.human_ticket(a) or a.get('owner') or a.get('muted'))
 
 
 def auto_resolve_kinds(state: dict, now: float, windows: tuple, business: tzinfo | None = None) -> list[dict]:
@@ -568,7 +574,7 @@ def auto_resolve(state: dict, now: float, hours: int, windows: tuple = (), by_se
             continue
         window *= OWNED_WINDOWS if has_owner(a) else 1
         cleared = parse_iso(a['clearedAt'])
-        event = causes.event(a, by_key) and not a.get('ticket')
+        event = causes.event(a, by_key) and not information.human_ticket(a)
         waited = window + (causes.EVENT_EXTRA_HOURS if event else 0)
         if elapsed(wait_start(a, cleared), now, business) <= waited * 3600:
             continue

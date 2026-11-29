@@ -527,7 +527,7 @@ def seed_word_matches(store) -> str:
 
 
 @pytest.mark.parametrize('setup, reason', [
-    (lambda b: setattr(b, 'on', False), 'turned off in Admin'),
+    (lambda b: setattr(b, 'on', False), 'turned off in Settings'),
     (lambda b: setattr(b, 's', conf(embed_url='')), 'no embedding service address'),
     (lambda b: setattr(b.fake, 'down', 'down'), 'not answering'),
     (lambda b: setattr(b.fake, 'down', 'auth'), 'did not accept the key'),

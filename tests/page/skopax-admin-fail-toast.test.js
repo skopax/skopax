@@ -58,7 +58,7 @@ async function boot(hash, extra = []) {
           if (p === '/api/admin/features') return ok({edition: 'community', items: []});
           if (p === '/api/admin/plugins') return ok({plugins: []});
           if (method === 'GET') return ok({items: list, rev: 3, refreshSeconds: 15});
-          if (W.__failPut) return {ok: false, status: 500, json: async () => ({detail: 'store unavailable'})};
+          if (W.__failPut) return {ok: false, status: W.__failPut === true ? 500 : W.__failPut, json: async () => ({detail: W.__failPut === 422 ? 'Daily limit ($) must be between 0 and 500' : W.__failPut === 403 ? 'This needs the admin role' : 'store unavailable'})};
           const item = list.find((i) => i.key === body.key);
           const next = Object.assign({}, item, {value: body.value, source: 'admin', by: ADMIN_USER, at: iso(0)}, item.kind === 'rules' ? {rules: Object.assign({}, item.defaults, JSON.parse(body.value))} : {});
           list = list.map((i) => i.key === body.key ? next : i);
@@ -85,10 +85,10 @@ function textEntry(key, group, label, kind, limit) {
 
 async function savingWithAClasslessFieldEditedInAnotherRowDoesNotStick() {
   //given
-  const {w, doc, errors, calls} = await boot('#t=ai', [textEntry('investigate.model', 'Investigator', 'Model', 'text', 100)]);
+  const {w, doc, errors, calls} = await boot('#t=settings/ai-spend', [textEntry('investigate.rooms', 'Investigator', 'Rooms', 'text', 100)]);
   const row = (key) => doc.querySelector('.adm-row[data-key="' + key + '"]');
   const bare = doc.createElement('input');
-  row('investigate.model').appendChild(bare);
+  row('investigate.rooms').appendChild(bare);
   typeIn(w, bare, 'kept');
   typeIn(w, row('investigate.daily-usd').querySelector('.adm-in'), '30');
 
@@ -107,7 +107,7 @@ async function savingWithAClasslessFieldEditedInAnotherRowDoesNotStick() {
 
 async function aFailedSaveAlwaysShowsAFailureToast() {
   //given
-  const {w, doc, errors} = await boot('#t=ai');
+  const {w, doc, errors} = await boot('#t=settings/ai-spend');
   const row = (key) => doc.querySelector('.adm-row[data-key="' + key + '"]');
   w.__failPut = true;
   typeIn(w, row('investigate.daily-usd').querySelector('.adm-in'), '40');
@@ -125,7 +125,39 @@ async function aFailedSaveAlwaysShowsAFailureToast() {
   console.log('PASS a failed save always shows a failure toast with the server reason');
 }
 
+async function aValidationRefusalShowsInlineOnlyAndAForbiddenSaveToasts() {
+  //given
+  const bad = await boot('#t=settings/ai-spend');
+  const row = (t) => t.doc.querySelector('.adm-row[data-key="investigate.daily-usd"]');
+  bad.w.__failPut = 422;
+  typeIn(bad.w, row(bad).querySelector('.adm-in'), '900');
+
+  //when
+  row(bad).querySelector('.adm-save').click();
+  await wait(80);
+
+  //then
+  assert.strictEqual(bad.doc.querySelectorAll('.toast.fail').length, 0, 'a 422 the row shows inline is not toasted too');
+  assert.strictEqual(row(bad).querySelector('.adm-msg').textContent, 'Daily limit ($) must be between 0 and 500');
+
+  //given
+  const forbidden = await boot('#t=settings/ai-spend');
+  forbidden.w.__failPut = 403;
+  typeIn(forbidden.w, row(forbidden).querySelector('.adm-in'), '40');
+
+  //when
+  row(forbidden).querySelector('.adm-save').click();
+  await wait(80);
+
+  //then
+  assert.deepStrictEqual([...forbidden.doc.querySelectorAll('.toast.fail .toast-t')].map((t) => t.textContent), ['Not done: This needs the admin role (403).'], 'a 403 always toasts');
+  assert.deepStrictEqual(bad.errors.concat(forbidden.errors), []);
+  bad.w.close(); forbidden.w.close();
+  console.log('PASS a 422 save shows inline only, a 403 save toasts, and a 500 toasts');
+}
+
 (async () => {
   await savingWithAClasslessFieldEditedInAnotherRowDoesNotStick();
   await aFailedSaveAlwaysShowsAFailureToast();
+  await aValidationRefusalShowsInlineOnlyAndAForbiddenSaveToasts();
 })().catch((e) => { console.error('FAIL', e.message); console.error(e); process.exit(1); });

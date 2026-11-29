@@ -3,7 +3,7 @@ const assert = require('assert');
 const {JSDOM, VirtualConsole} = require('jsdom');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const iso = (min) => new Date(Date.now() - min * 60000).toISOString();
-const MENU = ['slack', 'hist', 'acts', 'costs', 'integrations', 'tools', 'mcp', 'slos', 'review'];
+const MENU = ['slack', 'hist', 'acts', 'costs', 'tools', 'mcp', 'slos', 'review'];
 
 async function boot(hash, me) {
   const errors = [];
@@ -157,11 +157,11 @@ async function connectClaudeExplainsTheMcpServerAndHowToAddIt() {
 async function theSettingsGearIsAnInlineIcon() {
   //given
   const {dom, doc, errors} = await boot();
-  const gear = doc.getElementById('tab-prefs');
+  const gear = doc.getElementById('tab-settings');
 
   //then
   assert.ok(gear.querySelector('svg.i[aria-hidden="true"]'), 'the settings gear is an inline svg from icons.js');
-  assert.strictEqual(gear.querySelector('.lbl').textContent, 'Preferences', 'its name is the row label');
+  assert.strictEqual(gear.querySelector('.lbl').textContent, 'Settings', 'its name is the row label');
   assert.ok(!doc.documentElement.outerHTML.includes('--gear'), 'the old mask variable is gone');
   assert.strictEqual(doc.getElementById('count-chat').textContent, '', 'and Chat has no count dash: it has nothing to count');
   assert.deepStrictEqual(errors, []);

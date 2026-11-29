@@ -588,7 +588,7 @@ def test_a_refusal_brings_back_its_detail_from_core_values_only():
     assert ready == f'{msg("chat.not_ready")} {escaped(needs)}' and bare == msg('chat.not_ready'), 'the needs list comes back, and none leaves no trailing space'
     assert german == r'Der Ermittler ist nicht bereit\. ' + escaped(needs), 'the core needs are filled in escaped, inside the escaped pack text'
     assert failed == 'Not applied: only open or stopped cards can be grouped.' and failed_de == r'Nicht angewandt\: only open or stopped cards can be grouped\.'
-    assert other == [off_text('postdeploy').replace('Post-deploy', r'Post\-deploy', 1), r'Slack DMs for critical cards ist aus\.', 'no\\-such\\-feature is turned off in Admin \u203a Features.']
+    assert other == [off_text('postdeploy').replace('Post-deploy', r'Post\-deploy', 1), r'Slack DMs for critical cards ist aus\.', 'no\\-such\\-feature is turned off in Settings.']
     assert not [text for text in [ready, bare, german, failed, failed_de, *other] if 'secret' in text]
 
 
@@ -609,7 +609,7 @@ def test_core_values_filled_into_chat_markdown_are_escaped_once():
     assert english == r'Not applied: the card \*is\* closed.'
     assert done == r'Done: \[x\]\(\/c\/1\) \`y\` \# z.', 'a core value keeps to one line too'
     assert capped == r'Warten\: am Limit\.\.' and calls == r'2 Aufrufe\, zuletzt kube\_logs\.\.\.', 'a chat text filled into another chat text is escaped once'
-    assert off == 'no\\*such is turned off in Admin \u203a Features.'
+    assert off == 'no\\*such is turned off in Settings.'
     assert unanswered == r'No answer: over the \*tool\* cap.'
 
 

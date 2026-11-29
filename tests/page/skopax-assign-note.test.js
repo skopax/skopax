@@ -59,6 +59,7 @@ async function theAssignNoteStaysAfterARepaintAndTheNotifyRowKeepsTheSlackLine()
   card().querySelector('.asg-btn').click();
   const inp = card().querySelector('.asg-form input');
   inp.value = 'Zoe Lane';
+  inp.dispatchEvent(new w.Event('input', {bubbles: true}));
   card().querySelector('.asg-save').click();
   await wait(30);
   const said = card().querySelector('.asg-msg').textContent;

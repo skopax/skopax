@@ -203,7 +203,7 @@ function initReports() {
     var g = relOf[r.id], title = repTitle(r);
     d.innerHTML = '<summary class="chev"><span class="t">' + esc(dayhm(r.createdAt)) + '</span><span class="s">' + esc(title) + '</span>' +
       '<span class="muted">' + esc(rows.length + ' deploys' + (iss.length ? ' · ' + iss.length + ' issues' : '') + ' · ' + who(r)) +
-      (r.usd != null ? ' · <span class="usd" title="' + esc(r.costNote || 'what this check cost') + '">$' + esc(Number(r.usd).toFixed(2)) + '</span>' : '') + '</span></summary>';
+      (r.usd != null && spendOn() ? ' · <span class="usd" title="' + esc(r.costNote || 'what this check cost') + '">$' + esc(Number(r.usd).toFixed(2)) + '</span>' : '') + '</span></summary>';
     var sum = d.querySelector('summary'), tag = slackTag(r);
     if (g) sum.appendChild(jump('Release: ' + g.name, function () { showRelease(g.id); }));
     else if (relsKnown) sum.appendChild(el('span', 'muted', 'no release in this list'));

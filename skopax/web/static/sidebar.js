@@ -13,28 +13,22 @@ var SIDE_ROWS = {
   acts: ['History', 'history'],
   costs: ['Costs', 'coin'],
   tools: ['Tools', 'wrench'],
-  integrations: ['Integrations', 'plug'],
   mcp: ['Connect MCP', 'plug'],
   slos: ['SLOs', 'shield'],
   review: ['Review', 'check'],
   docs: ['Docs', 'book'],
-  prefs: ['Preferences', 'gear']
+  settings: ['Settings', 'gear']
 };
 var SIDE_GROUPS = [
   {id: 'main', label: '', rows: ['anoms', 'reqs', 'chat', 'inv']},
   {id: 'observe', label: 'Observe', rows: ['svcs', 'info', 'lat', 'rels', 'reps']},
   {id: 'activity', label: 'Activity', rows: ['slack', 'hist', 'acts', 'costs']},
-  {id: 'connect', label: 'Connect', rows: ['integrations', 'tools', 'mcp']},
+  {id: 'connect', label: 'Connect', rows: ['tools', 'mcp']},
   {id: 'more', label: 'More', fold: true, rows: ['slos', 'review', 'docs']}
 ];
-var SIDE_PINNED = ['prefs'];
+var SIDE_PLUGIN_GROUP = 'plugins', SIDE_PLUGIN_FOLD_AT = 4, SIDE_FOLLOW = {more: ['slos'], plugins: null};
+var SIDE_PINNED = ['settings'];
 var SIDE_NEW = [];
-var SIDE_BLANK = ['slack', 'chat', 'mcp', 'docs', 'prefs'];
-var ADMIN_TABS = ['settings', 'access', 'workspaces', 'features', 'ai', 'changes'];
-var ADMIN_LABELS = {settings: 'Settings', access: 'Access & sign-in', workspaces: 'Workspaces', features: 'Features', ai: 'Investigator', changes: 'Changes'};
-var ADMIN_ICONS = {settings: 'gear', access: 'lock', workspaces: 'server', features: 'toggle', ai: 'spark', changes: 'history'};
-var ADMIN_COUNTED = ['settings', 'access', 'features'];
-var ADMIN_KEY = 'skopax-admin-tab', ADMIN_HOME = 'settings';
 var SIDE_HOT = ['k-crit', 'k-high', 'k-warn', 'k-info', 'k-act', 'k-ok'];
 var SIDE_THEMES = ['system', 'light', 'dark'];
 var SIDE_FOLD_KEY = 'skopax-sidebar-folds', SIDE_KEY = 'skopax-sidebar', SIDE_PHONE = '(max-width: 768px)', SIDE_SHORT = '(max-height: 500px) and (pointer: coarse)', SIDE_FULL_W = 252, SIDE_RAIL_W = 64;
@@ -45,7 +39,6 @@ var TABS = [];
 function sideTabs() {
   TABS.length = 0;
   Object.keys(SIDE_ROWS).forEach(function (id) { TABS.push({id: id, label: SIDE_ROWS[id][0]}); });
-  ADMIN_TABS.forEach(function (id) { TABS.push({id: id, label: ADMIN_LABELS[id] || id, admin: true}); });
   (SIDE_PAGES || []).forEach(function (p) { TABS.push({id: p.tab, label: p.label, plugin: p.plugin}); });
 }
 function sideGo(e) {
@@ -70,7 +63,7 @@ function sideLink(id, label, icon, end) {
   a.addEventListener('keydown', sideGo);
   return a;
 }
-function sideCount(id, blank) { return '<span class="count" id="count-' + id + '">' + (blank || SIDE_BLANK.indexOf(id) >= 0 ? '' : '\u2013') + '</span>'; }
+function sideCount(id) { return '<span class="count" id="count-' + id + '"></span>'; }
 function sideRow(id) {
   var r = SIDE_ROWS[id];
   return sideLink(id, r[0], navIcon(r[1]), sideCount(id) + (SIDE_NEW.indexOf(id) >= 0 ? '<span class="b-new">New</span>' : ''));
@@ -101,41 +94,49 @@ function sideTop() {
   slot.appendChild(search);
   return slot;
 }
+function sideGroupMake(g) {
+  var box = el('div', 's-grp'), rows = box;
+  box.dataset.grp = g.id;
+  if (g.label) {
+    var h = el('h2', 'g-h'), hb = el('button', 'g-btn', '<span class="g-t"></span><span class="g-sum"></span><span class="g-chev">' + navIcon('chevD') + '</span>');
+    h.id = 'gh-' + g.id;
+    hb.type = 'button';
+    hb.dataset.grp = g.id;
+    hb.querySelector('.g-t').textContent = g.label;
+    if (g.id === 'more') { box.id = 'side-more-list'; hb.id = 'side-more'; }
+    hb.setAttribute('aria-controls', box.id || 'grp-' + g.id);
+    if (!box.id) box.id = 'grp-' + g.id;
+    var flip = function () {
+      if (sideRailOn && !sidePhone()) return;
+      var was = box.classList.contains('folded');
+      sideFold(g.id, !was, true);
+      if (was && typeof box.scrollIntoView === 'function') box.scrollIntoView({block: 'nearest', behavior: sideCalm() ? 'auto' : 'smooth'});
+    };
+    hb.addEventListener('click', flip);
+    hb.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+    hb.addEventListener('keyup', function (e) { if (e.key === ' ') e.preventDefault(); });
+    h.appendChild(hb);
+    if (typeof MutationObserver === 'function') {
+      var watch = new MutationObserver(sideFoldsSoon);
+      SIDE_OBS.push({o: watch, box: box});
+      watch.observe(box, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'aria-current']});
+    }
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-labelledby', h.id);
+    box.appendChild(h);
+  } else {
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', 'Board and investigator');
+  }
+  (g.rows || []).forEach(function (id) { rows.appendChild(sideRow(id)); });
+  return box;
+}
 function sideGroups() {
   var nav = document.getElementById('snav');
   nav.innerHTML = '';
+  sideObsPrune();
   SIDE_GROUPS.forEach(function (g) {
-    var box = el('div', 's-grp'), rows = box;
-    box.dataset.grp = g.id;
-    if (g.label) {
-      var h = el('h2', 'g-h'), hb = el('button', 'g-btn', '<span class="g-t"></span><span class="g-sum"></span><span class="g-chev">' + navIcon('chevD') + '</span>');
-      h.id = 'gh-' + g.id;
-      hb.type = 'button';
-      hb.dataset.grp = g.id;
-      hb.querySelector('.g-t').textContent = g.label;
-      if (g.fold) { box.id = 'side-more-list'; hb.id = 'side-more'; }
-      hb.setAttribute('aria-controls', box.id || 'grp-' + g.id);
-      if (!box.id) box.id = 'grp-' + g.id;
-      var flip = function () {
-        if (sideRailOn && !sidePhone()) return;
-        var was = box.classList.contains('folded');
-        sideFold(g.id, !was, true);
-        if (was && typeof box.scrollIntoView === 'function') box.scrollIntoView({block: 'nearest', behavior: sideCalm() ? 'auto' : 'smooth'});
-      };
-      hb.addEventListener('click', flip);
-      hb.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
-      hb.addEventListener('keyup', function (e) { if (e.key === ' ') e.preventDefault(); });
-      h.appendChild(hb);
-      if (typeof MutationObserver === 'function') new MutationObserver(function () { sideMarkFolds(); }).observe(box, {subtree: true, attributes: true, attributeFilter: ['class', 'aria-current']});
-      box.setAttribute('role', 'group');
-      box.setAttribute('aria-labelledby', h.id);
-      box.appendChild(h);
-    } else {
-      box.setAttribute('role', 'group');
-      box.setAttribute('aria-label', 'Board and investigator');
-    }
-    g.rows.forEach(function (id) { var r = sideRow(id); if (id === 'integrations') r.hidden = true; rows.appendChild(r); });
-    nav.appendChild(box);
+    nav.appendChild(sideGroupMake(g));
     if (g.label) sideFold(g.id, sideFoldState(g.id, g) === 'folded', false);
   });
   var pinned = document.getElementById('pinned');
@@ -161,8 +162,18 @@ function sideFold(id, folded, keep) {
   box.classList.toggle('folded', folded);
   var btn = box.querySelector('.g-btn');
   if (btn) btn.setAttribute('aria-expanded', folded ? 'false' : 'true');
-  if (keep) sideFoldSave(id, !folded);
+  if (keep) { sideFoldSave(id, !folded); delete box.dataset.auto; }
   sideMarkFolds();
+}
+function sideFollows(g, id) { return Object.prototype.hasOwnProperty.call(SIDE_FOLLOW, g) && (SIDE_FOLLOW[g] === null || SIDE_FOLLOW[g].indexOf(id) >= 0); }
+function sideFollow(id) {
+  var row = document.getElementById('tab-' + id);
+  document.querySelectorAll('#snav > .s-grp').forEach(function (box) {
+    var g = box.dataset.grp, inside = !!row && row.parentNode === box && sideFollows(g, id), folded = box.classList.contains('folded');
+    if (!Object.prototype.hasOwnProperty.call(SIDE_FOLLOW, g)) return;
+    if (inside && folded) { sideFold(g, false, false); box.dataset.auto = '1'; }
+    else if (!inside && box.dataset.auto) { delete box.dataset.auto; sideFold(g, true, false); }
+  });
 }
 function sideUnread() {
   var b = document.getElementById('nt-badge');
@@ -172,25 +183,41 @@ function sideRowHot(t) {
   if (t.id === 'tab-slack') return !!sideUnread();
   return t.classList.contains('hot') && (t.classList.contains('k-crit') || t.classList.contains('k-high') || t.classList.contains('k-warn'));
 }
+function sideRowAlert(t) {
+  var n = (t.querySelector('.count') || {}).textContent;
+  return !!n && n !== '0' && n !== '\u2013';
+}
+var sideFoldsDue = false, SIDE_OBS = [];
+function sideObsPrune() {
+  SIDE_OBS = SIDE_OBS.filter(function (e) {
+    if (e.box.isConnected) return true;
+    e.o.disconnect();
+    return false;
+  });
+}
+function sideFoldsSoon() {
+  if (sideFoldsDue) return;
+  sideFoldsDue = true;
+  Promise.resolve().then(function () { sideFoldsDue = false; sideMarkFolds(); });
+}
 function sideMarkFolds() {
   document.querySelectorAll('#snav > .s-grp').forEach(function (box) {
     var btn = box.querySelector('.g-btn');
     if (!btn) return;
     var rows = [].filter.call(box.children, function (c) { return c.matches('a.tab') && !c.hidden; }), rail = sideRailOn && !sidePhone();
     var hot = rows.filter(sideRowHot);
+    var counted = box.dataset.grp === SIDE_PLUGIN_GROUP ? rows.filter(function (t) { return hot.indexOf(t) < 0 && (t.getAttribute('aria-current') === 'page' || sideRowAlert(t)); }) : [];
     var folded = box.classList.contains('folded'), sum = btn.querySelector('.g-sum'), k = hot.some(function (t) { return t.classList.contains('k-crit'); }) ? 'k-crit' : hot.some(function (t) { return t.classList.contains('k-high'); }) ? 'k-high' : hot.length ? 'k-warn' : '';
-    var text = folded ? String(hot.length || rows.length) : '';
+    var alerts = hot.length + counted.length, text = folded ? String(alerts || rows.length) : '';
     if (sum.textContent !== text) sum.textContent = text;
-    var cls = 'g-sum' + (folded && k ? ' hot ' + k : '');
+    var cls = 'g-sum' + (folded && alerts ? ' hot ' + (k || 'k-info') : '');
     if (sum.className !== cls) sum.className = cls;
-    var named = hot.map(function (t) { var n = t.id === 'tab-slack' ? sideUnread() : (t.querySelector('.count') || {}).textContent; return t.dataset.label + (n ? ' ' + n : ''); }).join(', ');
+    var named = hot.concat(counted).map(function (t) { var n = t.id === 'tab-slack' ? sideUnread() : (t.querySelector('.count') || {}).textContent; return t.dataset.label + (n ? ' ' + n : ''); }).join(', ');
     if (rail) { btn.setAttribute('tabindex', '-1'); btn.setAttribute('aria-hidden', 'true'); } else { btn.removeAttribute('tabindex'); btn.removeAttribute('aria-hidden'); }
-    if (folded) btn.title = btn.querySelector('.g-t').textContent + ' folded' + (named ? ': ' + named : '');
+    if (folded) btn.title = tx('{0} folded').replace('{0}', function () { return btn.querySelector('.g-t').textContent; }) + (named ? ': ' + named : '');
     else btn.removeAttribute('title');
   });
-}
-function sideGroupBox(id) {
-  return [].filter.call(document.querySelectorAll('#snav > .s-grp'), function (b) { return b.dataset.grp === id; })[0] || sideGroupBox('observe');
+  SIDE_OBS.forEach(function (e) { e.o.takeRecords(); });
 }
 function sideFade() {
   var nav = document.getElementById('snav');
@@ -199,29 +226,26 @@ function sideFade() {
 function sideCalm() { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
 function sideAdmin() {
   var on = typeof ADMIN_OK !== 'undefined' && !!ADMIN_OK;
-  var row = document.getElementById('side-admin');
-  if (!row) {
-    row = sideLink('', 'Admin', navIcon('shield'), '<span class="a-dot" role="img" hidden></span>');
-    row.id = 'side-admin';
-    document.getElementById('pinned').appendChild(row);
-    var nav = document.getElementById('adm-nav');
-    ADMIN_TABS.forEach(function (id) { nav.appendChild(sideLink(id, ADMIN_LABELS[id] || id, navIcon(ADMIN_ICONS[id]), ADMIN_COUNTED.indexOf(id) >= 0 ? sideCount(id) : '')); });
+  var row = document.getElementById('tab-settings');
+  if (!row) return;
+  var dot = row.querySelector('.a-dot');
+  if (!dot) {
+    dot = el('span', 'a-dot');
+    dot.setAttribute('role', 'img');
+    dot.hidden = true;
+    row.querySelector('.end').appendChild(dot);
   }
-  var last = load(ADMIN_KEY), go = ADMIN_TABS.indexOf(last) >= 0 ? last : ADMIN_HOME;
-  row.href = '#t=' + go;
-  row.dataset.go = go;
   var notes = on && typeof ADMIN_NOTES !== 'undefined' && Array.isArray(ADMIN_NOTES) ? ADMIN_NOTES : [];
-  var warn = notes.filter(function (n) { return n.level === 'warn'; }).length, dot = row.querySelector('.a-dot');
+  var warn = notes.filter(function (n) { return n.level === 'warn'; }).length;
   var found = notes.filter(function (n) { return n && n.id === 'update'; })[0];
   var said = warn + (warn === 1 ? ' warning' : ' warnings');
   sideUpdate(found);
   var plain = found && !warn && !document.querySelector('.attr-up') ? (found.text ? String(found.text) : 'Update available') : '';
   dot.hidden = !(warn || plain);
   dot.classList.toggle('plain', !!plain);
-  if (warn || plain) { dot.setAttribute('aria-label', plain || said); row.title = 'Admin \u00b7 ' + (plain || said); }
+  if (warn || plain) { dot.setAttribute('aria-label', plain || said); row.title = 'Settings \u00b7 ' + (plain || said); }
   else { dot.removeAttribute('aria-label'); row.removeAttribute('title'); }
-  row.hidden = !on || SIDE_MENU;
-  sideAdminItem(on, go, warn, said, plain);
+  sideAdminItem(on, warn, said, plain);
 }
 function sideUpdate(found) {
   var secure = !!found && found.level === 'warn', said = found && found.text ? String(found.text) : secure ? 'Security update available' : 'Update available';
@@ -234,15 +258,14 @@ function sideUpdate(found) {
     else { dot.removeAttribute('aria-label'); dot.removeAttribute('title'); link.title = link.dataset.tip; }
   });
 }
-function sideAdminItem(on, go, warn, said, plain) {
+function sideAdminItem(on, warn, said, plain) {
   var item = document.getElementById('um-admin'), btn = document.getElementById('user-btn');
   if (item) {
     item.hidden = !on;
-    item.dataset.go = go;
     var n = item.querySelector('.um-n');
     n.hidden = !warn;
     n.textContent = warn ? String(warn) : '';
-    if (warn) item.title = 'Admin \u00b7 ' + said; else if (plain) item.title = 'Admin \u00b7 ' + plain; else item.removeAttribute('title');
+    if (warn) item.title = 'Settings \u00b7 ' + said; else if (plain) item.title = 'Settings \u00b7 ' + plain; else item.removeAttribute('title');
   }
   if (btn) {
     var dot = btn.querySelector('.u-dot'), show = on && (warn || plain);
@@ -255,7 +278,7 @@ function sideAdminItem(on, go, warn, said, plain) {
 function sideUserMark(id) {
   var btn = document.getElementById('user-btn');
   if (!btn) return;
-  if (id === 'prefs' || ADMIN_TABS.indexOf(id) >= 0) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
+  if (id === SET_TAB) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
 }
 function sideAttr() {
   var raw;
@@ -303,8 +326,6 @@ function sideFoot(acct) {
   box.innerHTML = '';
   box.hidden = !acct;
   SIDE_MENU = !!acct && !acct.login;
-  var prefs = document.getElementById('tab-prefs');
-  if (prefs) prefs.hidden = SIDE_MENU;
   if (!acct) { sideAdmin(); return; }
   if (acct.login) {
     var login = el('a', 'tab login-row', navIcon('key') + '<span class="lbl">Log in</span><span class="end">read only</span>');
@@ -349,8 +370,8 @@ function sideFoot(acct) {
     var list = items();
     if (list.length) list[last ? list.length - 1 : 0].focus();
   };
-  var pages = [{id: 'um-settings', label: 'Preferences', icon: 'gear', run: function () { pickTab('prefs'); }},
-    {id: 'um-admin', label: 'Admin', icon: 'shield', hidden: true, run: function (b) { pickTab(b.dataset.go || ADMIN_HOME); }}];
+  var pages = [{id: 'um-settings', label: 'Settings \u203a You', icon: 'gear', run: function () { setOpen(SET_HOME_USER); }},
+    {id: 'um-admin', label: 'Settings \u203a AI & Investigator', icon: 'shield', hidden: true, run: function () { setOpen(SET_HOME_ADMIN); }}];
   pages.concat(acct.items || []).forEach(function (it) {
     var b = el('button', 'mi', navIcon(it.icon) + '<span></span>');
     b.type = 'button';
@@ -427,28 +448,52 @@ function sideCloseDrawer(ret) {
   if (ret) document.getElementById('side-open').focus();
 }
 function sideLabel(id) {
+  if (id === SET_TAB) return setCrumb(SET_PAGE || setHome());
   var t = TABS.filter(function (x) { return x.id === id; })[0];
-  return t ? (t.admin ? 'Admin \u203a ' : '') + t.label : '';
+  return t ? t.label : '';
 }
 function sideMark(id) {
-  document.querySelectorAll('#side a.tab, #adm-nav a.tab').forEach(function (a) {
-    var on = a.dataset.tab ? a.dataset.tab === id : a.id === 'side-admin' && ADMIN_TABS.indexOf(id) >= 0;
-    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  document.querySelectorAll('#side a.tab').forEach(function (a) {
+    if (a.dataset.tab === id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   var shell = document.getElementById('adm-shell');
-  if (shell) shell.hidden = ADMIN_TABS.indexOf(id) < 0;
+  if (shell) shell.hidden = id !== SET_TAB;
   sideUserMark(id);
+  sideFollow(id);
   var label = sideLabel(id);
-  document.getElementById('crumb-page').textContent = label;
+  var crumb = document.getElementById('crumb-page');
+  crumb.textContent = label;
+  if (label) crumb.title = label; else crumb.removeAttribute('title');
   document.title = label ? label + ' \u00b7 ' + brandName() : brandName();
   sideCloseDrawer(document.getElementById('side').contains(document.activeElement));
 }
 function sideFree(tab) { return !['tab-', 'panel-', 'count-'].some(function (pre) { return document.getElementById(pre + tab); }); }
+function sidePluginDrop() {
+  var box = [].filter.call(document.querySelectorAll('#snav > .s-grp'), function (b) { return b.dataset.grp === SIDE_PLUGIN_GROUP; })[0];
+  if (box) box.remove();
+}
+function sidePluginBox(count) {
+  var box = [].filter.call(document.querySelectorAll('#snav > .s-grp'), function (b) { return b.dataset.grp === SIDE_PLUGIN_GROUP; })[0];
+  if (box) {
+    var chosen = sideFoldMap()[SIDE_PLUGIN_GROUP];
+    if (box.dataset.small && count > SIDE_PLUGIN_FOLD_AT) {
+      delete box.dataset.small;
+      if (chosen !== 'open' && chosen !== 'folded' && !box.dataset.auto && !box.querySelector('a.tab[aria-current="page"]')) sideFold(SIDE_PLUGIN_GROUP, true, false);
+    }
+    return box;
+  }
+  var g = {id: SIDE_PLUGIN_GROUP, label: 'Plug-ins', fold: count > SIDE_PLUGIN_FOLD_AT, rows: []}, more = document.getElementById('side-more-list'), nav = document.getElementById('snav');
+  box = sideGroupMake(g);
+  if (count <= SIDE_PLUGIN_FOLD_AT) box.dataset.small = '1';
+  nav.insertBefore(box, more && more.parentNode === nav ? more : null);
+  sideFold(g.id, sideFoldState(g.id, g) === 'folded', false);
+  return box;
+}
 function sidePlugins(pages) {
   var had = {};
   (SIDE_PAGES || []).forEach(function (p) { had[p.tab] = 1; });
   var seen = {}, list = (Array.isArray(pages) ? pages : []).filter(function (p) {
-    var ok = p && typeof p.tab === 'string' && SIDE_PAGE_TAB.test(p.tab) && !SIDE_ROWS[p.tab] && ADMIN_TABS.indexOf(p.tab) < 0 && typeof p.label === 'string' && !!p.label && !seen[p.tab] && (had[p.tab] || sideFree(p.tab));
+    var ok = p && typeof p.tab === 'string' && SIDE_PAGE_TAB.test(p.tab) && !SIDE_ROWS[p.tab] && p.tab !== SET_TAB && !Object.prototype.hasOwnProperty.call(SET_OLD, p.tab) && typeof p.label === 'string' && !!p.label && !seen[p.tab] && (had[p.tab] || sideFree(p.tab));
     if (ok) seen[p.tab] = 1;
     return ok;
   });
@@ -458,6 +503,7 @@ function sidePlugins(pages) {
   });
   SIDE_PAGES = list;
   sideTabs();
+  if (!list.length) sidePluginDrop();
   list.forEach(function (p) {
     if (had[p.tab]) return;
     var icon = typeof p.icon === 'string' && SIDE_PAGE_ICON.test(p.icon) ? '<img class="i" alt="" width="16" height="16">' : navIcon('board');
@@ -465,9 +511,7 @@ function sidePlugins(pages) {
     row.dataset.plugin = '1';
     var img = row.querySelector('img');
     if (img) img.setAttribute('src', p.icon);
-    var box = sideGroupBox(p.group), after = p.group === 'connect' ? document.getElementById('tab-integrations') : null;
-    if (after && after.parentNode === box) box.insertBefore(row, after.nextSibling);
-    else box.appendChild(row);
+    sidePluginBox(list.length).appendChild(row);
     var section = el('section', 'panel');
     section.id = 'panel-' + p.tab;
     section.hidden = true;
@@ -475,6 +519,7 @@ function sidePlugins(pages) {
     document.dispatchEvent(new CustomEvent('skopax:page', {detail: {tab: p.tab, section: section}}));
   });
   if (curTab && !TABS.some(function (t) { return t.id === curTab; })) showTab('anoms');
+  if (curTab) sideFollow(curTab);
   sideMarkFolds();
   sideFade();
   if (SIDE_WANTED) {
@@ -494,7 +539,7 @@ function sideTheme(step) {
   }
   var root = document.documentElement, btn = document.getElementById('theme-btn');
   if (mode === 'system') delete root.dataset.theme; else root.dataset.theme = mode;
-  document.querySelectorAll('#panel-prefs [data-ap="mode"] button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === mode)); });
+  document.querySelectorAll('#pf-ap [data-ap="mode"] button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === mode)); });
   btn.innerHTML = navIcon(mode === 'light' ? 'sun' : mode === 'dark' ? 'moon' : 'monitor');
   btn.setAttribute('aria-label', 'Theme: ' + mode + '. Click to change.');
   btn.title = 'Theme: ' + mode;
@@ -505,6 +550,11 @@ function sideRender() {
   sideGroups();
   sideAdmin();
   sideFoot();
+  document.getElementById('skip-link').addEventListener('click', function (e) {
+    e.preventDefault();
+    var main = document.getElementById('main-content');
+    if (main) main.focus();
+  });
   document.getElementById('side-open').innerHTML = navIcon('menu');
   document.getElementById('side-open').addEventListener('click', sideOpenDrawer);
   document.getElementById('side-scrim').addEventListener('click', function () { sideCloseDrawer(true); });

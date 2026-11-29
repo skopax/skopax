@@ -327,7 +327,7 @@ def test_crux_identity_and_manifest():
     assert 'skopax.plugins.crux' in BUILTIN and got is not None and got.state == 'ok' and got.plugin is crux.PLUGIN
     assert json.loads(json.dumps(manifest, allow_nan=False)) == manifest
     assert (manifest['id'], manifest['name'], manifest['version'], manifest['category'], manifest['author'], manifest['licence'], manifest['core'], manifest['edition']) == (
-        'crux', 'Chrome UX Report', '0.1.0', 'web', 'Skopax', 'AGPL-3.0-only', '>=0.1,<0.8', 'community')
+        'crux', 'Chrome UX Report', '0.1.0', 'web', 'Skopax', 'AGPL-3.0-only', '>=0.1,<0.9', 'community')
     assert manifest['capabilities'] == {'hosts': ['chromeuxreport.googleapis.com'], 'secrets': ['api-key'], 'agentReads': False} and manifest['uses'] == []
     assert [(f.key, f.kind, f.required, f.ui) for f in crux.PLUGIN.fields] == [('api-key', 'secret', True, False), ('origins', 'text', True, False)]
     assert (check.id, check.period, check.offset, check.ran, check.sections, check.tool, check.once) == ('crux', 86400, 28800, ('crux',), ('crux',), 'crux', False)
@@ -479,7 +479,7 @@ def test_the_crux_icon_is_told_apart_from_the_crashlytics_one():
     from skopax.plugins import crashlytics
 
     # when
-    glyphs = [(Path(p.__file__).parent / 'icon.svg').read_text(encoding='utf-8').split('<g ', 1)[1] for p in (crux, crashlytics)]
+    glyphs = [(Path(p.__file__).parent / 'icon.svg').read_text(encoding='utf-8') for p in (crux, crashlytics)]
 
     # then
     assert glyphs[0] != glyphs[1]

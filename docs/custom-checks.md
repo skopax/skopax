@@ -1,6 +1,6 @@
 # Custom checks
 
-A custom check turns a PromQL or ES|QL query into cards without a plug-in. An admin defines it in Connect > Integrations, under the integration tiles, and it reads through a Prometheus instance, through a Prometheus datasource of a Grafana instance, or through an Elasticsearch instance that is already set up there. A check is plain data (JSON), so a ready-made set of checks can be shared as data too.
+A custom check turns a PromQL or ES|QL query into cards without a plug-in. An admin defines it in Settings > Integrations, under the integration tiles, and it reads through a Prometheus instance, through a Prometheus datasource of a Grafana instance, or through an Elasticsearch instance that is already set up there. A check is plain data (JSON), so a ready-made set of checks can be shared as data too.
 
 Only admins add, change, preview or delete checks. Operators and viewers see the list read-only on the same page, with credentials in queries masked, through `GET /api/integrations/custom-checks`. The cards they make are ordinary cards: they are pushed, assigned, muted and resolved like any other.
 
@@ -64,7 +64,7 @@ The core pass `custom-checks` runs every 5 minutes, while at least one check or 
 
 The card key is `custom-checks|<id>|<hash of the by values>`, and its ran key is `custom-checks:<id>`. The card value is the group's value, and with baselines the card also shows the 1 day and 1 week values. A link opens the query in Prometheus (when its UI URL is `https`), in Grafana Explore, or in Kibana Discover (when the Elasticsearch instance has an `https` Kibana URL).
 
-An empty result is a quiet pass: no card and no failure. Groups with no baseline value (a new series, or one older than the retention) are counted: the Admin row and Preview say `N groups had no baseline value`.
+An empty result is a quiet pass: no card and no failure. Groups with no baseline value (a new series, or one older than the retention) are counted: the row in Settings and Preview say `N groups had no baseline value`.
 
 ## Bounds
 
@@ -77,7 +77,7 @@ The same bounds hold for Preview.
 
 ## When a check fails
 
-A bad query, an unreachable source, a refused read, a missing instance or datasource, or an answer that is not a query result fails that check only. Its row in Admin shows `failing` with the reason, such as `Prometheus main answered HTTP 400: 1:9: parse error: unexpected <EOF>`, `Grafana datasources: HTTP 403 (the token needs datasources:read)`, `Elasticsearch central answered HTTP 403: the API key lacks the read privilege on logs-*`, `the query returns no column named value: ...`, `the queries took longer than 20 s`, `no Grafana datasource named cloud-metrics` or `no elasticsearch instance named central` (also when the instance was deleted or its plug-in is off), and the pass status adds `1 of 3 custom checks failing: Redis memory` after `ok`. A failing check raises no card and closes none: its open cards stay as they were until it runs again, and like any card they close after a day unseen.
+A bad query, an unreachable source, a refused read, a missing instance or datasource, or an answer that is not a query result fails that check only. Its row in Settings shows `failing` with the reason, such as `Prometheus main answered HTTP 400: 1:9: parse error: unexpected <EOF>`, `Grafana datasources: HTTP 403 (the token needs datasources:read)`, `Elasticsearch central answered HTTP 403: the API key lacks the read privilege on logs-*`, `the query returns no column named value: ...`, `the queries took longer than 20 s`, `no Grafana datasource named cloud-metrics` or `no elasticsearch instance named central` (also when the instance was deleted or its plug-in is off), and the pass status adds `1 of 3 custom checks failing: Redis memory` after `ok`. A failing check raises no card and closes none: its open cards stay as they were until it runs again, and like any card they close after a day unseen.
 
 ## Cards that close
 

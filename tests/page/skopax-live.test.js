@@ -136,7 +136,7 @@ async function typingAndConfirmDeferTheUpdate() {
   const nowLine = () => card(doc, 'err|orders-service|ERROR').querySelector('.line').textContent;
   expand(box);
   box.querySelector('.acts .card-more').click();
-  [...box.querySelectorAll('.acts button')].find((b) => b.textContent === 'Start progress').click();
+  [...box.querySelectorAll('.acts button')].find((b) => /^Take with a/.test(b.textContent)).click();
   const ticket = box.querySelector('input[id^="ticket-"]');
   ticket.focus();
 
@@ -279,7 +279,8 @@ async function summaryLabelInBothBranches() {
   await wait(50);
 
   //then
-  assert.strictEqual(reco().querySelector('.sev').textContent, 'All clear', 'the badge follows the level');
+  assert.strictEqual(reco().querySelector('.sev').textContent, 'Warning', 'the badge is worked out from the same open cards as the count beside it, whatever level the server summary says');
+  assert.deepStrictEqual(links(), ['1 warning open']);
   assert.strictEqual(doc.getElementById('panel-anoms').hidden, false, 'the open count opens the Anomalies tab');
   assert.ok(!navigated(errors), 'no reload: ' + errors.join(' | '));
   dom.window.close();
@@ -357,7 +358,7 @@ async function cardsCollapseToOneRow() {
   assert.deepStrictEqual(order, [...order].sort((x, y) => x - y), 'panel order: state, tags, What to do, Technical details');
   assert.ok(order.every((n) => n >= 0), order.join(','));
   assert.ok(panel(ORDERS).querySelector('.tech-fold > .line') && panel(ORDERS).querySelector('.tech-fold > .inc-body'), 'numbers and analysis sit in Technical details');
-  assert.match(panel(ORDERS).querySelector('.inc-body').textContent, /first suspect/, 'the analysis shows directly');
+  assert.match(panel(ORDERS).querySelector('.cd-details > .sus').textContent, /first suspect/, 'the suspects show directly, not under Technical details');
   assert.ok(!isOpen(CART), 'other cards stay collapsed');
 
   //when
@@ -443,7 +444,7 @@ async function anomalyFiltersInTheToolbar() {
   assert.deepStrictEqual(pressed(), ['open'], 'the active filter is marked, Open by default');
   assert.ok(!doc.getElementById('tab-sub-anoms') && !doc.getElementById('tabs') && !doc.getElementById('filter-menu'), 'no side menu filters any more');
   assert.strictEqual(note().textContent, 'Showing Open3', 'one small line names the filter and its count');
-  assert.ok(!doc.getElementById('clear-all'), 'no way back needed on Open');
+  assert.strictEqual(doc.getElementById('fb-clear-all').hidden, true, 'no way back needed on Open');
   assert.match(note().title, /^2 warning \u00b7 1 in progress \u00b7 1 done \u00b7 1 stopped firing/, 'the line tooltip counts every bucket: ' + note().title);
 
   //when
@@ -457,14 +458,14 @@ async function anomalyFiltersInTheToolbar() {
   assert.deepStrictEqual(pressed(), ['progress'], 'and marks it as the active one');
   assert.ok(note().classList.contains('on') && note().classList.contains('k-info'), 'the line takes the filter colour');
   assert.strictEqual(note().querySelector('.fn-cur').textContent, 'Showing In progress1', 'and names it with its count');
-  assert.strictEqual(doc.getElementById('clear-all').textContent, 'Clear filters \u2715', 'the way back leads to Open');
+  assert.strictEqual(doc.getElementById('fb-clear-all').textContent, 'Clear all', 'the way back leads to Open');
 
   //when
-  doc.getElementById('clear-all').click();
+  doc.getElementById('fb-clear-all').click();
 
   //then
   assert.deepStrictEqual(pressed(), ['open'], 'Clear filters goes back to Open');
-  assert.ok(!note().classList.contains('on') && !doc.getElementById('clear-all'));
+  assert.ok(!note().classList.contains('on') && doc.getElementById('fb-clear-all').hidden);
 
   //when
   sevOf('warn').click();

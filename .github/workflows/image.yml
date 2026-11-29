@@ -331,7 +331,16 @@ jobs:
       - id: push
         name: Push the chart to GHCR
         run: |
-          out="$(helm push "$RUNNER_TEMP/chart/skopax-$VERSION.tgz" "oci://ghcr.io/$OWNER/charts" 2>&1)"
+          out=""
+          for attempt in 1 2 3; do
+            if out="$(helm push "$RUNNER_TEMP/chart/skopax-$VERSION.tgz" "oci://ghcr.io/$OWNER/charts" 2>&1)"; then
+              break
+            fi
+            printf '%s\n' "$out"
+            echo "helm push failed (attempt $attempt of 3)"
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 20
+          done
           printf '%s\n' "$out"
           digest="$(printf '%s\n' "$out" | sed -n 's/^Digest: //p' | head -n1)"
           if ! printf '%s' "$digest" | grep -Eqx 'sha256:[0-9a-f]{64}'; then echo "no chart digest in the push output"; exit 1; fi

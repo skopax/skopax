@@ -112,7 +112,7 @@ async function boot(opts) {
 }
 
 async function openAccess(t) {
-  t.doc.getElementById('tab-access').click();
+  t.doc.defaultView.setOpen('access-people');
   await wait(120);
 }
 const setValue = (el, v) => { el.value = v; el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', {bubbles: true})); };
@@ -126,7 +126,7 @@ const rowOf = (doc, email) => [...doc.querySelectorAll('#access .acc-user')].fil
   const box = t.doc.getElementById('access');
 
   //then
-  assert.ok(!t.doc.getElementById('panel-access').hidden, 'the Access panel opens');
+  assert.ok(!t.doc.getElementById('sp-access').hidden, 'the Access panel opens');
   assert.deepStrictEqual([...box.querySelectorAll('.acc-user')].map((r) => r.dataset.email), ['alice@example.com', 'bob@example.com', 'carol@example.com']);
   const bob = rowOf(t.doc, 'bob@example.com');
   assert.strictEqual(bob.querySelector('select.acc-role').value, 'viewer');
@@ -315,10 +315,10 @@ const rowOf = (doc, email) => [...doc.querySelectorAll('#access .acc-user')].fil
   const nonAdmin = await boot({admin: false});
 
   //then
-  assert.ok(nonAdmin.doc.getElementById('tab-access').hidden, 'no Access tab for a non-admin');
+  assert.ok(!nonAdmin.doc.getElementById('set-tab-access-people'), 'no Access page in the menu for a non-admin');
   nonAdmin.w.location.hash = '#t=access';
   await wait(150);
-  assert.ok(!nonAdmin.doc.getElementById('tab-access').hasAttribute('aria-current') && nonAdmin.doc.getElementById('side-admin').hidden, 'a link does not open Access, and there is no Admin row');
+  assert.ok(nonAdmin.doc.getElementById('sp-access').hidden, 'a link does not open Access');
   assert.ok(!nonAdmin.calls.some((c) => /\/api\/admin\/(users|tokens)/.test(c[1])), 'no users or tokens calls');
   assert.deepStrictEqual(nonAdmin.errors, []);
   nonAdmin.close();
@@ -337,22 +337,18 @@ const rowOf = (doc, email) => [...doc.querySelectorAll('#access .acc-user')].fil
   const sibling = Object.assign({}, item, {key: 'access.session-hours', label: 'Session length (h)', kind: 'int', value: '12', base: '12', default: '12', low: 1, high: 720});
   const s = await boot();
   s.flags.hook = (method, p, body, h) => method !== 'GET' ? null : p.startsWith('/api/admin/settings') ? h.ok({items: [item, sibling], rev: 1, refreshSeconds: 15}) : p === '/api/admin/features' ? h.ok({edition: 'community', items: [feature]}) : null;
-  s.doc.getElementById('tab-settings').click();
-  await wait(150);
-  const group = s.doc.querySelector('#admin details[data-group="' + item.group + '"]');
-  group.open = true;
-  const inGeneral = [...group.querySelectorAll('.adm-row')].map((r) => r.dataset.key);
-  s.doc.getElementById('tab-features').click();
-  await wait(150);
-  const shown = s.doc.querySelector('#features .feat[data-id="public-read"]');
+  s.doc.defaultView.setOpen('access-public');
+  await wait(200);
+  const rows = [...s.doc.querySelectorAll('#sp-access-public .adm-row')].map((r) => r.dataset.key);
+  const shown = s.doc.querySelector('#sp-access-public .feat[data-id="public-read"]');
 
   //then
   assert.strictEqual(item.group, 'Access', 'the server declares public read in the Access group');
-  assert.deepStrictEqual(inGeneral, ['access.session-hours'], 'General keeps the Access group but not the public-read switch');
-  assert.ok(shown && shown.querySelector('.feat-l').textContent === card[1] && shown.querySelector('[role="switch"]').getAttribute('aria-checked') === 'false', 'public read is a switch on the Features tab');
+  assert.deepStrictEqual(rows, [], 'the page has the switch card and no plain row for it');
+  assert.ok(shown && shown.querySelector('.feat-l').textContent === card[1] && shown.querySelector('[role="switch"]').getAttribute('aria-checked') === 'false', 'public read is a switch on its Settings page');
   assert.deepStrictEqual(s.errors, []);
   s.close();
-  console.log('PASS the public-read switch tunables.py declares in the Access group is a card on Admin \u00b7 Features, not a row in General');
+  console.log('PASS the public-read switch tunables.py declares in the Access group is a card on Settings, Read without login, not a plain row');
 
   //given
   const h = await boot();

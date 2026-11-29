@@ -1,7 +1,6 @@
 (function () {
   var COLOUR = /^#[0-9a-f]{6}$/i, FALLBACK = '#e3a744', CURRENT = '#3cc8f0', WEB = /^https?:\/\//i, ICON = /^\/api\/workspace-icon\?v=[A-Za-z0-9]{1,64}$/;
   var GROUPS = ['Tickets', 'Cards', 'Services', 'Pages', 'Settings', 'Actions'], MAX = 8, TICKET_PICKS = 6, FIRST_CARDS = 4, FIRST_PAGES = 6;
-  var FIND_TABS = ['settings'];
   var MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
   var KEY = MAC ? '\u2318K' : 'Ctrl K';
   var pal = document.getElementById('pal'), q = document.getElementById('pal-q'), list = document.getElementById('pal-list');
@@ -47,31 +46,10 @@
   }
   function ownedKnown() { return !!owned || (typeof FEATS !== 'undefined' && !!FEATS); }
   function featureOf(key) { return (owned || []).concat(typeof featItems === 'function' ? featItems() : []).filter(function (f) { return f.key === key; })[0] || null; }
-  function adminTabForKey(key, group) {
-    if (group === AI_GROUP || (typeof adminCoveredKeys === 'function' && adminCoveredKeys()[key])) return 'ai';
-    if (group === INSTANCES_GROUP) return 'workspaces';
-    if (group === SIGNIN_GROUP || group === MCP_GROUP) return 'access';
-    if (group === FEATURES_GROUP || featureOf(key)) return 'features';
-    return 'settings';
-  }
-  function adminFind(tab, text, key) {
-    var to = tab && ADMIN_TABS.indexOf(tab) >= 0 ? tab : 'settings';
-    if (FIND_TABS.indexOf(to) < 0) clearAdminFind();
-    else if (typeof ADMIN_FIND !== 'undefined') ADMIN_FIND = String(text).trim().toLowerCase();
-    if (typeof ADMIN_REVEAL !== 'undefined') ADMIN_REVEAL = key && FIND_TABS.indexOf(to) < 0 ? {tab: to, key: key} : null;
-    pickTab(to);
-  }
   function adminPick(i) {
-    var go = function () { adminFind(adminTabForKey(i.key, i.group), i.label, i.key); };
+    var go = function () { setFind(i.key, i.label); };
     if (ownedKnown()) go();
     else askOwned().then(go);
-  }
-  function clearAdminFind() {
-    if (typeof ADMIN_FIND === 'undefined' || !ADMIN_FIND) return;
-    ADMIN_FIND = '';
-    var box = document.getElementById('adm-find');
-    if (box) box.value = '';
-    if (typeof adminFilter === 'function') adminFilter();
   }
   function entry(url, name, letter, colour, host, icon) {
     var it = el(url ? 'a' : 'button', 'mi', '<span class="inst-tile" aria-hidden="true"></span><span class="mi-t" data-no-tx><span class="mi-n"></span><small></small></span>' + navIcon('tick', 'chk'));
@@ -113,7 +91,7 @@
     var manage = el('button', 'mi', navIcon('gear') + '<span class="mi-t">Manage workspaces</span>');
     manage.type = 'button';
     manage.setAttribute('role', 'menuitem');
-    manage.addEventListener('click', function () { shut(true); adminFind('workspaces', ''); });
+    manage.addEventListener('click', function () { shut(true); setOpen('workspace-others'); });
     menu.appendChild(manage);
   }
 
@@ -163,18 +141,15 @@
       if (a.hidden || a.getAttribute('aria-disabled') === 'true' || !(a.dataset.tab || a.dataset.go)) return;
       out.push({kind: 'Pages', label: a.dataset.label || '', meta: a.dataset.plugin ? 'plug-in' : '', node: a.querySelector('.i'), run: function () { a.click(); }});
     });
-    if (typeof SIDE_MENU !== 'undefined' && SIDE_MENU) {
-      out.push({kind: 'Pages', label: 'Preferences', meta: '', node: null, icon: 'gear', run: function () { pickTab('prefs'); }});
-      var adm = document.getElementById('um-admin');
-      if (adm && !adm.hidden) out.push({kind: 'Pages', label: 'Admin', meta: '', node: null, icon: 'shield', run: function () { pickTab(adm.dataset.go || ADMIN_HOME); }});
-    }
-    out.push({kind: 'Settings', label: 'Appearance', hay: 'theme mode text size density language settings', meta: 'Preferences', icon: 'monitor', run: function () { pickTab('prefs'); }});
-    if (me.user) out.push({kind: 'Settings', label: 'Account', hay: 'password sign out settings', meta: 'Preferences', icon: 'key', run: function () { pickTab('prefs'); }});
+    SET_MAP.pages.forEach(function (p) {
+      if (!setCan(p.id)) return;
+      var hay = p.id === 'you-appearance' ? 'theme mode text size density language preferences' : p.id === 'you-account' ? 'password sign out preferences' : '';
+      out.push({kind: 'Settings', label: p.label, hay: hay + ' ' + setGroupOf(p.id).label, meta: 'Settings \u203a ' + setGroupOf(p.id).label, icon: p.group === 'you' ? 'monitor' : 'gear', run: function () { setOpen(p.id); }});
+    });
     if (me.admin) {
-      ADMIN_TABS.forEach(function (id) { out.push({kind: 'Settings', label: ADMIN_LABELS[id] || id, meta: 'Admin', icon: 'shield', run: function () { pickTab(id); }}); });
       ((ownedTried || ownedKnown()) && sets || []).forEach(function (i) {
-        var tab = adminTabForKey(i.key, i.group), card = featureOf(i.key);
-        out.push({kind: 'Settings', label: i.label, hay: i.key + (card ? ' ' + card.label : ''), meta: 'Admin \u00b7 ' + (tab === 'settings' ? i.group : ADMIN_LABELS[tab] || tab), icon: 'gear', find: true, run: function () { adminPick(i); }});
+        var card = featureOf(i.key), page = setPageOf(i.key, i);
+        out.push({kind: 'Settings', label: i.label, hay: i.key + (card ? ' ' + card.label : ''), meta: 'Settings \u203a ' + setLabel(page), icon: 'gear', find: true, run: function () { adminPick(i); }});
       });
     }
     out.push({kind: 'Actions', label: 'Collapse or expand sidebar', hay: 'rail', meta: 'Action', icon: 'collapse', run: function () {
@@ -183,7 +158,7 @@
       document.getElementById('side-rail').focus();
     }});
     if (me.user && me.canChangePassword) out.push({kind: 'Actions', label: 'Change password', meta: 'Account', icon: 'key', run: function () {
-      pickTab('prefs');
+      setOpen('you-account');
       var pw = document.getElementById('pf-pw');
       if (pw && !pw.hidden) pw.click();
     }});
@@ -382,9 +357,8 @@
     if (!x) return;
     if (x.complete) { x.run(); return; }
     palClose(false);
-    if (typeof ADMIN_REVEAL !== 'undefined') ADMIN_REVEAL = null;
+    SET_REVEAL = null;
     x.run();
-    if (!x.find && ADMIN_TABS.indexOf(curTab) >= 0) clearAdminFind();
   }
 
   document.addEventListener('keydown', function (e) {

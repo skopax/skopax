@@ -115,7 +115,7 @@ def basis(card: dict) -> dict:
     note = card.get('note') if isinstance(card.get('note'), dict) else {}
     held = card.get('assigned') if isinstance(card.get('assigned'), dict) else {}
     hand = card.get('sevSet') if isinstance(card.get('sevSet'), dict) else {}
-    return {'triage': triage, 'triagedAt': card.get('triagedAt') if triage else None, 'owner': card.get('owner') or None, 'assigned': held.get('at'), 'ticket': card.get('ticket') or None,
+    return {'triage': triage, 'triagedAt': card.get('triagedAt') if triage else None, 'owner': card.get('owner') or None, 'assigned': held.get('at'), 'ticket': (card.get('ticket') or None) if information.human_ticket(card) else None,
             'sev': hand.get('at'), 'note': note.get('at') if note.get('text') and card.get('noteBy') != 'pod' else None, 'reopened': card.get('reopenedAt'), 'muted': bool(card.get('muted')),
             'parent': card.get('parent') or None}
 

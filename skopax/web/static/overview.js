@@ -1,8 +1,11 @@
 function srcDest(k) {
   var tab = SRC_TAB[k] ? SRC_TAB[k][1] : 'integrations';
-  var t = TABS.filter(function (x) { return x.id === tab; })[0] || TABS.filter(function (x) { return x.id === 'integrations'; })[0];
-  if (t.id === 'integrations' && typeof INT_SIGNED !== 'undefined' && !INT_SIGNED) return null;
-  return ADMIN_TABS.indexOf(t.id) >= 0 && typeof ADMIN_OK !== 'undefined' && !ADMIN_OK ? null : t;
+  var t = TABS.filter(function (x) { return x.id === tab; })[0];
+  if (!t || tab === 'integrations') {
+    if (typeof INT_SIGNED !== 'undefined' && !INT_SIGNED) return null;
+    return {id: 'integrations', label: 'Settings \u203a Integrations', settings: true};
+  }
+  return t;
 }
 function openSource(k) {
   var t = srcDest(k);
@@ -30,7 +33,7 @@ function srcTile(k) {
   var t = TILES_BY_ID[k], st = srcState(k), name = SRC_TAB[k][0];
   var kk = st === 'ok' ? 'k-ok' : st === 'pending' || st === 'warn' ? 'k-warn' : st === 'none' ? 'k-muted' : 'k-crit';
   var dest = srcDest(k);
-  var title = esc(name + (dest ? ' \u00b7 opens ' + (ADMIN_TABS.indexOf(dest.id) >= 0 ? 'Admin \u203a ' : '') + dest.label : ''));
+  var title = esc(name + (dest ? ' \u00b7 opens ' + dest.label : ''));
   var icon = t.icon ? '<img class="src-icon" src="' + esc(t.icon) + '" alt="" width="14" height="14">' : '';
   var queued = t.queued ? '<span class="src-q" title="A check was asked to run now; it starts when a run slot is free">queued</span>' : '';
   return '<button type="button" class="src ' + kk + '" data-src="' + esc(k) + '" title="' + title + '">' + icon + '<span class="src-n">' + esc(name) + '</span>' + queued + (t.instances || []).map(instSpan).join('') + '</button>';
@@ -67,6 +70,11 @@ function lastPassAt() {
   Object.keys(p).forEach(function (k) { var t = Date.parse((p[k] || {}).at || ''); if (t > at) at = t; });
   return at ? hm(new Date(at).toISOString()) : '–';
 }
+var BN_SRC_OPEN = false;
+function openInvMenu(e) {
+  if (typeof window.__skopaxOpenInvMenu === 'function' && window.__skopaxOpenInvMenu()) { if (e) e.preventDefault(); return true; }
+  return false;
+}
 function liveness() {
   var inv = INV_INFO || {};
   var off = !!inv.stopped;
@@ -74,27 +82,47 @@ function liveness() {
   var tag = document.getElementById('off-tag');
   tag.hidden = !off;
   if (!tag.querySelector('.ot-lead')) tag.innerHTML = '<span class="ot-lead">INVESTIGATOR </span><span>STOPPED</span>';
-  tag.title = 'The checks still run; only the investigator is stopped. Resume under Actions › Investigator.';
-  var b = document.getElementById('banner');
-  if (off) {
-    b.className = 'banner k-warn';
-    b.innerHTML = '<b>Investigator stopped</b>' + (inv.stopped.by ? ' · by ' + esc(inv.stopped.by) + ' ' + esc(dayhm(inv.stopped.at)) : '') + ' · the checks still run; <a href="#t=acts">Resume under Actions › Investigator</a>';
-    b.hidden = false;
-  } else if (down.length) {
-    b.className = 'banner k-warn';
-    b.innerHTML = '<b>Not every source answered on the last check.</b> ' + down.map(function (k) { return esc(SRC_TAB[k][0]) + ': ' + esc(srcDetail(k).replace(/\.+$/, '')); }).join(' \u00b7 ') + '. Cards from those sources keep their last state until they answer again.';
-    b.hidden = false;
-  } else {
-    b.hidden = true;
+  tag.title = 'The checks still run; only the investigator is stopped. Resume from the Investigator menu at the top.';
+  if (!tag.dataset.bound) {
+    tag.dataset.bound = '1';
+    tag.addEventListener('click', function () { if (!openInvMenu(null)) location.hash = '#t=acts'; });
   }
+  var b = document.getElementById('banner'), rows = [];
+  if (off) rows.push('<p class="bn-row bn-stop"><b>Investigator stopped</b>' + (inv.stopped.by ? ' \u00b7 ' + esc(tx('by {0}').replace('{0}', function () { return inv.stopped.by; })) + ' ' + esc(dayhm(inv.stopped.at)) : '') + ' \u00b7 the checks still run; <a href="#t=acts" data-inv-open>Resume from the Investigator menu at the top</a></p>');
+  if (down.length) {
+    rows.push('<details class="bn-row bn-src"' + (BN_SRC_OPEN ? ' open' : '') + '><summary class="chev"><b>Not every source answered</b><span class="bn-names">' + down.map(function (k) { return esc(SRC_TAB[k][0]); }).join(', ') + '</span><span class="bn-more">Details</span></summary>' +
+      '<p class="bn-detail">' + down.map(function (k) { return esc(SRC_TAB[k][0]) + ': ' + esc(srcDetail(k).replace(/\.+$/, '')); }).join(' \u00b7 ') + '. Cards from those sources keep their last state until they answer again.</p></details>');
+  }
+  if (!rows.length) { b.hidden = true; b.dataset.sig = ''; return; }
+  b.className = 'banner k-warn' + (rows.length > 1 ? ' stack' : '');
+  var sig = rows.join('');
+  if (b.dataset.sig !== sig) {
+    b.dataset.sig = sig;
+    b.innerHTML = sig;
+    var link = b.querySelector('[data-inv-open]'), more = b.querySelector('.bn-src');
+    if (link) link.addEventListener('click', openInvMenu);
+    if (more) more.addEventListener('toggle', function () { BN_SRC_OPEN = more.open; });
+  }
+  b.hidden = false;
 }
 
 var BRIEF_BY = 'The state after the last server pass, from the open cards. The links open the lists; the cards hold the evidence.';
+var STRIP_LEVELS = ['crit', 'high', 'warn', 'info'];
+function addressedCard(a) { return a.triage === 'progress' || a.triage === 'handled'; }
+function stripCards(list) {
+  var live = list.filter(healthCard);
+  return {
+    open: live.filter(function (a) { return a.status === 'open' && !a.muted && !addressedCard(a); }),
+    waiting: live.filter(function (a) { return a.status === 'cleared' && !a.muted && !addressedCard(a) && cardSev(a.sev); })
+  };
+}
+function stripLevel(c) {
+  return STRIP_LEVELS.filter(function (v) { return c.open.some(function (a) { return a.sev === v; }); })[0] || (c.waiting.length ? 'warn' : 'ok');
+}
 function renderBrief() {
   var r = document.getElementById('reco');
-  var briefOpen = openAll().filter(healthCard);
-  var openTxt = briefOpen.length ? briefOpen.length + ' open' : 'Nothing open';
-  var lv = D.summary && D.summary.level ? D.summary.level : worst;
+  var strip = stripCards(A), briefOpen = strip.open;
+  var lv = stripLevel(strip);
   var lvMap = {ok: ['All clear', 'k-ok'], info: ['Info', 'k-info'], warn: ['Warning', 'k-warn'], high: ['High', 'k-high'], crit: ['Critical', 'k-crit']};
   var L = lvMap[lv] || lvMap.info;
   var dot = {ok: '#1f9d55', info: '#2f6fe0', warn: '#e9b308', high: '#f97316', crit: '#dc2626'}[lv];
@@ -102,11 +130,12 @@ function renderBrief() {
     (dot ? "<circle cx='12.5' cy='3.5' r='3.5' fill='" + dot + "' stroke='#14171c' stroke-width='1.2'/>" : '') + '</svg>';
   document.getElementById('favicon').href = 'data:image/svg+xml,' + encodeURIComponent(icon);
   var sevTxt = CARD_SEVS.map(function (s) { var n = briefOpen.filter(function (a) { return a.sev === s; }).length; return n ? n + ' ' + SEV[s][0].toLowerCase() : ''; }).filter(Boolean).join(' · ');
-  var links = (briefOpen.length ? '<button type="button" class="xlink" data-open-anoms title="Show the open cards">' + esc(sevTxt || openTxt) + ' open</button>' : '<span>Nothing open</span>') +
+  var waitTxt = strip.waiting.length ? strip.waiting.length + ' waiting to be addressed' : '';
+  var links = (briefOpen.length ? '<button type="button" class="xlink" data-open-anoms title="Show the open cards">' + esc(sevTxt || briefOpen.length) + ' open</button>' : waitTxt ? '<button type="button" class="xlink" data-open-anoms title="Show the open cards">' + esc(waitTxt) + '</button>' : '<span>Nothing open</span>') +
     (D.summary && /\brelease\b/i.test(D.summary.headline || '') ? ' · <button type="button" class="xlink" data-reps>Deploy reports ›</button>' : '');
   r.innerHTML = '<div class="brief-top"><span class="sev ' + L[1] + '" title="' + esc(BRIEF_BY) + '">' + esc(L[0]) + '</span><span class="brief-when">' + links + '</span></div>';
   r.querySelectorAll('[data-reps]').forEach(function (b) { b.addEventListener('click', function () { reports.current(); }); });
-  r.querySelectorAll('[data-open-anoms]').forEach(function (b) { b.addEventListener('click', function () { showTab('anoms'); setFilter('open'); }); });
+  r.querySelectorAll('[data-open-anoms]').forEach(function (b) { b.addEventListener('click', function () { showTab('anoms'); OPEN_PINNED = false; setFilter('open'); }); });
 }
 
 function noteName(t) {
@@ -135,13 +164,13 @@ var curTab = null, urlReady = false;
 function tabPath(id) {
   if (id === 'anoms') {
     var f = LINK_FILTERS.indexOf(filter) >= 0 ? filter : 'open';
-    return typeF ? id + '/' + f + '/' + encodeURIComponent(typeF) : f === 'open' ? id : id + '/' + f;
+    return typeF ? id + '/' + f + '/' + encodeURIComponent(typeF) : f === 'open' && !openPinned() ? id : id + '/' + f;
   }
   if (id === 'svcs') return kind === 'all' ? id : id + '/' + kind;
   if (id === 'chat') return chatPath();
   if (id === 'costs') return costsPath();
   if (id === 'slos') return sloPath();
-  if (id === 'access' && typeof ACCESS_TAB !== 'undefined' && ACCESS_TAB !== 'people') return id + '/' + ACCESS_TAB;
+  if (id === SET_TAB) return setPath();
   return id;
 }
 function markTab() {
@@ -152,7 +181,7 @@ function markTab() {
   CARD_URL = null;
   history.replaceState(null, '', location.pathname + location.search + h);
 }
-function defaultTab() { var s = load('skopax-tab'); return ADMIN_TABS.indexOf(s) < 0 && TABS.some(function (t) { return t.id === s; }) ? s : 'anoms'; }
+function defaultTab() { var s = load('skopax-tab'); return s !== SET_TAB && TABS.some(function (t) { return t.id === s; }) ? s : 'anoms'; }
 function openTabPath(raw) {
   if (/^costs(\/|$)/.test(raw)) { costsLink(raw); raw = 'costs'; }
   var p;
@@ -160,6 +189,15 @@ function openTabPath(raw) {
   var parts = p.split('/'), id = parts[0], sub = parts[1] || '';
   var note = document.getElementById('link-note');
   if (note) note.remove();
+  var red = setRedirect(parts);
+  if (red) {
+    SET_PAGE = red.page;
+    SET_AUTO = !red.page;
+    if (red.tail.length || red.page === 'integrations') intApplyTail(red.tail);
+    showTab(SET_TAB);
+    setDeniedNote(p);
+    return;
+  }
   var t = TABS.filter(function (x) { return x.id === id; })[0];
   if (!t) {
     var back = defaultTab();
@@ -176,17 +214,16 @@ function openTabPath(raw) {
     var picks = String(given || '').split('+');
     typeF = given && picks.every(function (p) { return /^(tag:|who:(u:)?|sev:)?[a-z0-9.-]{1,60}$/.test(p) && (!isSevF(p) || cardSev(p.slice(4))); }) ? picks.slice(0, F_MAX).join('+') : '';
     if (known && cardSev(sub)) typeF = sevPicked(sub);
+    OPEN_PINNED = known && sub === 'open';
     showTab(id);
     setFilter(known ? sub : 'open');
     return;
   }
   if (id === 'chat') openChatPath(parts.slice(1));
   if (id === 'slos') sloWant(sub);
-  if (id === 'integrations' && typeof intWant === 'function') intWant(sub === 'mcp' ? parts[2] || '' : '', sub === 'signin-expired');
-  if (id === 'access' && typeof accWant === 'function') accWant(sub);
   showTab(id);
 }
-var relCount = null;
+var relCount;
 function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
 function renderTabs() {
   var bad = S.filter(function (s) { return s.status !== 'ok'; });
@@ -197,13 +234,13 @@ function renderTabs() {
   if (!openAll().length) anomTip.push('nothing open');
   var T = {
     anoms: [String(openNow.length), openTop ? SEV[openTop][1] : SEV[worst][1], !!openNow.length, anomTip.join(' · ')],
-    svcs: [S.length ? svcOk + '/' + S.length : '–', svcK, !!bad.length, !S.length ? 'no services yet' : bad.length ? bad.length + ' of ' + S.length + ' not healthy: ' + badTip : 'all ' + S.length + ' healthy'],
+    svcs: [S.length ? svcOk + '/' + S.length : '', svcK, !!bad.length, !S.length ? 'no services yet' : bad.length ? bad.length + ' of ' + S.length + ' not healthy: ' + badTip : 'all ' + S.length + ' healthy'],
     info: [infoFiring().length, 'k-info', false, infoFiring().length ? plural(infoFiring().length, 'item', 'items') + ' still firing' : 'nothing firing'],
     lat: [(D.routes || []).length, 'k-info', false, ''],
     hist: [H.length, 'k-cleared', false, ''],
     slack: ['', 'k-info', false, ''],
     rels: deps.length ? [deps.length + ' deployed', 'k-act', true, plural(deps.length, 'service', 'services') + ' with a new image in the last 24 h: ' + deps.map(function (d) { return d.svc + clusterTag(d); }).join(', ')] :
-      [relCount == null ? '–' : relCount, 'k-info', false, 'no service got a new image in the last 24 h']
+      [relCount === undefined ? '' : relCount === null ? '–' : relCount, 'k-info', false, 'no service got a new image in the last 24 h']
   };
   Object.keys(T).forEach(function (id) {
     var b = document.getElementById('tab-' + id);
@@ -228,26 +265,25 @@ function pickTab(id) {
   showTab(id);
   if (id !== 'anoms') return;
   typeF = '';
+  OPEN_PINNED = false;
   setFilter('open');
 }
 function showTab(id) {
   if (id === 'costs' && COSTS_OP === false) id = 'anoms';
-  if (ADMIN_TABS.indexOf(id) >= 0 && typeof ADMIN_OK !== 'undefined' && !ADMIN_OK) { ADMIN_WANTED = id; id = 'anoms'; }
-  else if (id === 'integrations' && typeof INT_SIGNED !== 'undefined' && INT_SIGNED === false) { INT_WANTED = true; id = 'anoms'; }
-  else if (typeof ADMIN_WANTED !== 'undefined') ADMIN_WANTED = false;
+  if (id !== SET_TAB && Object.prototype.hasOwnProperty.call(SET_OLD, id)) { SET_PAGE = SET_OLD[id]; SET_AUTO = false; id = SET_TAB; }
+  if (id === SET_TAB && !setEnter()) id = 'anoms';
+  else if (id !== SET_TAB) SET_PARK = null;
   TABS.forEach(function (t) {
     var panel = document.getElementById('panel-' + t.id);
     if (panel) panel.hidden = t.id !== id;
   });
   sideMark(id);
-  if (ADMIN_TABS.indexOf(id) < 0) save('skopax-tab', id);
+  if (id !== SET_TAB) save('skopax-tab', id);
   var moved = curTab !== null && curTab !== id;
-  if (moved && curTab === 'access' && typeof clearAccessSecret === 'function') clearAccessSecret();
-  if (moved && curTab === 'integrations' && typeof intLeave === 'function') intLeave();
-  if (moved && id === 'prefs' && typeof ntMailAgain === 'function') ntMailAgain();
+  if (moved && curTab === SET_TAB) setExit();
   curTab = id;
   if (moved && typeof window.__skopaxPoll === 'function') window.__skopaxPoll();
-  var bare = ADMIN_TABS.indexOf(id) >= 0 || id === 'chat' || id === 'integrations';
+  var bare = id === SET_TAB || id === 'chat';
   document.getElementById('reco').hidden = bare;
   document.getElementById('reco').parentNode.hidden = bare;
   var live = document.getElementById('live');
@@ -264,8 +300,7 @@ function showTab(id) {
   if (id === 'chat') loadChat();
   if (id === 'review') loadReview();
   if (id === 'docs' && typeof docsShow === 'function') docsShow();
-  if (ADMIN_TABS.indexOf(id) >= 0 && typeof adminShow === 'function') adminShow(id);
-  if (id === 'integrations' && typeof intShow === 'function') intShow();
+  if (id === SET_TAB) setShow();
 }
 
 function renderFilters() {
@@ -289,30 +324,25 @@ function renderFilters() {
 function renderFilterNote(c) {
   var note = document.getElementById('filter-note');
   var f = c ? c.id : 'open';
-  note.className = 'filter-note ' + (c ? c.k : SEV[worst][1]) + (f !== 'open' || typeF || searchQ ? ' on' : '');
-  note.title = [[openBySev('crit').length, 'critical'], [openBySev('high').length, 'high'], [openBySev('warn').length, 'warning'], [inprog.length, 'in progress'], [taken.length, 'done'], [muted.length, 'muted'], [cleared.length, 'stopped firing'], [recurringL.length, 'recurring']].filter(function (x) { return x[0]; }).map(function (x) { return x[0] + ' ' + x[1]; }).join(' · ') || 'nothing on the page';
-  note.innerHTML = '<span class="fn-cur">Showing <b>' + esc(c ? c.label : 'Open') + '</b>' + (typeF ? ' · <b>' + esc(noteName(typeF)) + '</b>' : '') +
-    '<span class="count">' + esc(typeF ? shownN : c ? c.n : openAll().length) + '</span></span>' +
-    (f === 'svc' ? '<button class="xlink" type="button" id="back-svcs">← Back to Services</button>' : '') +
-    (typeF ? '<button class="xlink" type="button" id="clear-type">' + (fParts(typeF).every(function (p) { return fKind(p) === 'type'; }) ? 'Every type \u203a' : 'Clear filters \u203a') + '</button>' : '') +
-    (f !== 'svc' && (f !== 'open' || typeF) ? '<button class="xlink copy-f" type="button" id="copy-f" title="Copies a link that opens Board with this filter' + (typeF ? ' and type' : '') + '">' + ICON_LINK + 'Copy link</button>' : '') +
-    (f !== 'open' && (typeF || searchQ) ? '<button class="xlink" type="button" id="clear-f">Back to Open ›</button>' : '') +
-    (f !== 'all' && (f !== 'open' || typeF || searchQ) ? '<button class="xlink fn-all" type="button" id="all-f">All</button>' : '') +
-    (f !== 'open' || typeF || searchQ ? '<button class="xlink fn-clear" type="button" id="clear-all">Clear filters \u2715</button>' : '');
-  var back = document.getElementById('clear-f'), allf = document.getElementById('all-f'), clearAll = document.getElementById('clear-all');
-  if (back) back.addEventListener('click', function () { setFilter('open'); });
-  if (allf) allf.addEventListener('click', function () { setFilter('all'); });
-  if (clearAll) clearAll.addEventListener('click', clearBoardFilters);
-  if (typeF) document.getElementById('clear-type').addEventListener('click', function () { setType(''); });
+  var statusOn = CARD_VIEW === 'board' ? !boardAll() : f !== 'open';
+  note.className = 'filter-note ' + (c ? c.k : SEV[worst][1]) + (statusOn || typeF ? ' on' : '');
+  note.title = [[openBySev('crit').length, 'critical'], [openBySev('high').length, 'high'], [openBySev('warn').length, 'warning'], [inprog.length, 'in progress'], [taken.length, 'done'], [muted.length, 'muted'], [cleared.length, 'stopped firing'], [recurringL.length, 'recurring']].filter(function (x) { return x[0]; }).map(function (x) { return x[0] + ' ' + x[1]; }).join(' \u00b7 ') || 'nothing on the page';
+  var lead = CARD_VIEW === 'board' && boardAll() ? '' : '<b>' + esc(c ? c.label : 'Open') + '</b>';
+  var types = typeF ? '<b>' + esc(noteName(typeF)) + '</b>' : '';
+  note.innerHTML = '<span class="fn-cur">Showing ' + [lead, types].filter(Boolean).join(' \u00b7 ') +
+    '<span class="count">' + esc(shownN) + '</span></span>' +
+    (f === 'svc' ? '<button class="xlink" type="button" id="back-svcs">\u2190 Back to Services</button>' : '') +
+    (f !== 'svc' && (statusOn || typeF) ? '<button class="xlink copy-f" type="button" id="copy-f" title="Copies a link that opens Board with this filter' + (typeF ? ' and type' : '') + '">' + ICON_LINK + 'Copy link</button>' : '');
   var copyF = document.getElementById('copy-f');
   if (copyF) copyF.addEventListener('click', function () { copyUrl(location.origin + location.pathname + '#t=' + tabPath('anoms'), copyF); });
   if (f === 'svc') document.getElementById('back-svcs').addEventListener('click', backToSvcs);
 }
 function clearBoardFilters() {
+  OPEN_PINNED = false;
   clearCardFilters();
   setFilter('open');
 }
-function boardFiltersOn() { return filter !== 'open' || !!typeF || !!searchQ; }
+function boardFiltersOn() { return (CARD_VIEW === 'board' ? !boardAll() : filter !== 'open') || !!typeF || !!searchQ; }
 document.addEventListener('keydown', function (e) {
   if (e.key !== 'Escape' || e.defaultPrevented || curTab !== 'anoms' || !boardFiltersOn()) return;
   var t = e.target, tag = t && t.tagName;
@@ -335,9 +365,9 @@ function setFilter(f) {
 function initAppearance() {
   var KEY = 'skopax-appearance';
   var DEFAULTS = {size: 'md', mode: 'system', density: 'comfortable', lang: 'auto'};
-  var LANG_COOKIE = 'skopax_lang', langNow = null, LANG_SEGS = 5;
+  var LANG_COOKIE = 'skopax_lang', langNow = null, LANG_SEGS = 8;
   var root = document.documentElement;
-  var panel = document.getElementById('panel-prefs');
+  var panel = document.getElementById('pf-ap');
   var ap = Object.assign({}, DEFAULTS);
   try { Object.assign(ap, JSON.parse(load(KEY) || '{}')); } catch (e) {}
   function langPacks() {
@@ -366,9 +396,12 @@ function initAppearance() {
         var b = document.createElement('button');
         b.type = 'button';
         b.dataset.v = en[0];
-        b.textContent = en[1];
+        b.innerHTML = langFlag(en[0]);
+        var name = document.createElement('span');
+        name.textContent = en[1];
+        if (en[0] !== 'auto') name.setAttribute('data-no-tx', '');
+        b.appendChild(name);
         if (en[0] === 'auto') b.title = 'Follows your browser';
-        else b.setAttribute('data-no-tx', '');
         group.appendChild(b);
       });
       return;
@@ -432,7 +465,7 @@ function initCardSearch() {
   box.addEventListener('input', function () {
     var was = searchQ;
     searchQ = box.value.trim();
-    if (searchQ && !was) { searchBack = filter; setFilter('all'); return; }
+    if (searchQ && !was) { searchBack = filter; setFilter(boardAll() ? filter : 'all'); return; }
     if (!searchQ && was) { setFilter(LINK_FILTERS.indexOf(searchBack) >= 0 ? searchBack : 'open'); return; }
     renderAnoms();
     if (window.__skopaxRender) window.__skopaxRender();

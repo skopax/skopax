@@ -26,7 +26,7 @@ async function boot() {
     anomalies: [], services: [], history: [], logTop: [], routes: [], cloudflare: {checks: [], edge: [], certs: []}, pmm: [], deploys: []};
   const list = [item('jira.points-field', 'Story points field', '', 1), item('jira.sprint-field', 'Sprint field', 'customfield_10020', 3), item('jira.developer-field', 'Developer field', '', 2)];
   const dom = new JSDOM(pageHtml(TEMPLATE).replace('/*__SKOPAX_DATA__*/', JSON.stringify(state)), {
-    url: 'https://skopax.example.com/#t=settings', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+    url: 'https://skopax.example.com/#t=settings/cards-jira', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
       w.scrollTo = () => {};
       w.Element.prototype.scrollIntoView = function () {};
@@ -64,7 +64,7 @@ async function boot() {
 async function theFieldPickerListsJiraFieldsByNameAndOffersTheSuggestionWithoutSaving() {
   //given
   const {w, doc, errors, calls, markup} = await boot();
-  const row = (key) => doc.querySelector('#admin .adm-row[data-key="' + key + '"]');
+  const row = (key) => doc.querySelector('#set-body .adm-row[data-key="' + key + '"]');
   const input = row('jira.points-field').querySelector('.adm-in');
 
   //then
@@ -93,7 +93,7 @@ async function theFieldPickerListsJiraFieldsByNameAndOffersTheSuggestionWithoutS
 async function aSavedIdShowsItsNameAndAnUnreadListSaysToTypeTheId() {
   //given
   const {w, doc, errors, calls} = await boot();
-  const row = (key) => doc.querySelector('#admin .adm-row[data-key="' + key + '"]');
+  const row = (key) => doc.querySelector('#set-body .adm-row[data-key="' + key + '"]');
 
   //when
   row('jira.sprint-field').querySelector('.adm-jira-list').click();

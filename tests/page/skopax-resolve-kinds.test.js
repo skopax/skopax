@@ -81,21 +81,21 @@ async function theResolveControlOffersThreeKindsAndSendsTheOnePicked() {
   const first = {chips: chips(form), why: !form.querySelector('input[id^="why-"]').hidden, dup: !form.querySelector('input[id^="dup-"]').hidden, open: !form.hidden};
   form.querySelector('.res-kind[data-kind="fixed"]').click();
   form.querySelector('input[id^="why-"]').value = 'pool raised in OPS-140';
-  [...form.querySelectorAll('button')].find((b) => b.textContent === 'Resolve').click();
+  form.querySelector('.res-go').click();
   await wait(80);
   const fixed = posted.splice(0);
   form.querySelector('.res-kind[data-kind="duplicate"]').click();
   const dupShown = {chips: chips(form), why: !form.querySelector('input[id^="why-"]').hidden, dup: !form.querySelector('input[id^="dup-"]').hidden};
-  [...form.querySelectorAll('button')].find((b) => b.textContent === 'Resolve').click();
+  form.querySelector('.res-go').click();
   await wait(50);
   const empty = {sent: posted.length, invalid: form.querySelector('input[id^="dup-"]').getAttribute('aria-invalid')};
   form.querySelector('input[id^="dup-"]').value = ' 12 ';
-  [...form.querySelectorAll('button')].find((b) => b.textContent === 'Resolve').click();
+  form.querySelector('.res-go').click();
   await wait(80);
   const dup = posted.splice(0);
   iconOf(other, 'Resolve').click();
   other.querySelector('.res-form .res-kind[data-kind="handled"]').click();
-  [...other.querySelectorAll('.res-form button')].find((b) => b.textContent === 'Resolve').click();
+  other.querySelector('.res-form .res-go').click();
   await wait(80);
   const plain = posted.splice(0);
 
@@ -199,11 +199,11 @@ async function aCardOpenedByItsNumberSaysHowItWasResolved() {
   const fixed = doc.querySelector('.card-drawer .res-tag').textContent;
   w.location.hash = '#c=262';
   await wait(80);
-  const plain = doc.querySelector('.card-drawer .res-tag').textContent;
+  const plain = doc.querySelector('.card-drawer .c-status').textContent.trim();
 
   //then
   assert.strictEqual(fixed, 'Fixed (OPS-140 \u2197) \u00b7 via page \u00b7 alice');
-  assert.strictEqual(plain, 'Resolved', 'an old resolve without a kind reads Resolved');
+  assert.strictEqual(plain, 'Resolved', 'an old resolve without a kind reads Resolved in the badge, with no second chip');
   assert.deepStrictEqual(errors, []);
   w.close();
   console.log('PASS a card opened by its number that is no longer on the board says Fixed with where and who in the panel, and an old resolve reads Resolved');
@@ -234,7 +234,7 @@ async function thePickedOutcomeLooksPickedAndTheFormIsSegmentedHintedAndFullWidt
   form.querySelector('.res-kind[data-kind="handled"]').click();
   const bodies = {};
   why.value = 'harmless';
-  [...form.querySelectorAll('button')].find((b) => b.textContent === 'Resolve').click();
+  form.querySelector('.res-go').click();
   await wait(60);
   bodies.handled = posted.splice(0);
 

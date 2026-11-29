@@ -6,6 +6,7 @@ import re
 import string
 import sys
 import threading
+import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -198,6 +199,7 @@ class Loaded:
     drops: tuple[Drop, ...] = ()
     dropped: tuple[tuple[str, int], ...] = ()
     dist: tuple[str, str] | None = None
+    note: str | None = None
 
 
 class _Reject(Authored, Exception):
@@ -208,7 +210,49 @@ def _why(code: str, /, **values) -> _Reject:
     return _Reject(msg('plugins.why.' + code, **values))
 
 
-def _read_icon(directory: Path | None, icon: object) -> str | None:
+SVG_NS = 'http://www.w3.org/2000/svg'
+ICON_ELEMENTS = frozenset({'svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'defs', 'linearGradient', 'radialGradient', 'stop', 'clipPath', 'mask', 'title', 'desc'})
+ICON_TEXT = frozenset({'title', 'desc'})
+ICON_BARRED = re.compile(r'<!\s*(?:doctype|entity)|<\?xml-stylesheet', re.IGNORECASE)
+ICON_ATTR = re.compile(r'[a-zA-Z][a-zA-Z0-9-]*')
+ICON_URL = re.compile(r'url\s*\(\s*[\'"]?\s*([^)]*)')
+ICON_BAD_VALUE = ('javascript:', 'data:', '@import')
+XML_SPACE = '{http://www.w3.org/XML/1998/namespace}space'
+
+
+def _icon_value_ok(value: str) -> bool:
+    flat = ''.join(value.split()).lower()
+    if '\\' in value or any(word in flat for word in ICON_BAD_VALUE):
+        return False
+    return all(m.group(1).startswith('#') for m in ICON_URL.finditer(' '.join(value.split()).lower()))
+
+
+def _icon_node_ok(node: ET.Element) -> bool:
+    tag = node.tag
+    if not isinstance(tag, str) or not tag.startswith('{' + SVG_NS + '}') or tag[len(SVG_NS) + 2:] not in ICON_ELEMENTS:
+        return False
+    for name, value in node.attrib.items():
+        low = name.lower()
+        named = name == XML_SPACE or (ICON_ATTR.fullmatch(name) is not None and not low.startswith('on') and low not in ('style', 'href'))
+        if not named or not _icon_value_ok(value):
+            return False
+    local = tag[len(SVG_NS) + 2:]
+    text_ok = local in ICON_TEXT
+    return (text_ok or not (node.text or '').strip()) and not (node.tail or '').strip() and (not text_ok or _icon_value_ok(node.text or ''))
+
+
+def _icon_inert(text: str) -> bool:
+    body = text.lstrip('\ufeff').lstrip()
+    if ICON_BARRED.search(body):
+        return False
+    try:
+        root = ET.fromstring(body)
+    except (ET.ParseError, ValueError):
+        return False
+    return all(_icon_node_ok(node) for node in root.iter()) and not (root.tail or '').strip()
+
+
+def _icon_source(directory: Path | None, icon: object) -> str | None:
     if not isinstance(icon, str) or not icon or directory is None:
         return None
     try:
@@ -219,8 +263,13 @@ def _read_icon(directory: Path | None, icon: object) -> str | None:
         text = path.read_text(encoding='utf-8')
     except (OSError, UnicodeError, ValueError):
         return None
-    head = text.lstrip()
+    head = text.lstrip('\ufeff').lstrip()
     return text if head.startswith(('<svg', '<?xml')) and '<svg' in head else None
+
+
+def _read_icon(directory: Path | None, icon: object) -> str | None:
+    text = _icon_source(directory, icon)
+    return text if text is not None and _icon_inert(text) else None
 
 
 def _home(plugin: object) -> tuple[str | None, Path | None]:
@@ -681,7 +730,7 @@ def _check(plugin: Plugin, directory: Path | None) -> None:
             raise _why('missing', what=what)
     if not plugin.icon:
         raise _why('missing', what='icon')
-    if _read_icon(directory, plugin.icon) is None:
+    if _icon_source(directory, plugin.icon) is None:
         raise _why('icon', icon=plugin.icon, kb=ICON_MAX_BYTES // 1024)
     keys = set()
     for f in plugin.fields:
@@ -1276,7 +1325,11 @@ def _loaded(plugin: object, label: str, origin: str, module=None, directory: Pat
         return Loaded(str(plugin.id), modname, origin, plugin, 'broken', _broken_text(_pname(plugin, label), exc.text), directory)
     except Exception as exc:
         return Loaded(str(plugin.id), modname, origin, plugin, 'broken', _broken_text(_pname(plugin, label), msg('plugins.why.failed', error=exc_kind(exc))), directory)
-    return Loaded(plugin.id, modname, origin, kept, 'ok', None, directory, drops, dropped)
+    note = None
+    if _read_icon(directory, plugin.icon) is None:
+        note = msg('plugins.icon_refused', icon=plugin.icon)
+        log.warning('plug-in %s: %s', plugin.id, note)
+    return Loaded(plugin.id, modname, origin, kept, 'ok', None, directory, drops, dropped, note=note)
 
 
 def _pname(plugin: Plugin, label: str) -> str:

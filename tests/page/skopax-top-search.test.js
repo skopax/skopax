@@ -397,10 +397,10 @@ async function theBellIsInTheTopBarWithTheUnreadCountAndOpensNotifications() {
   const out = await boot({anon: true, unread: 5});
 
   //then
-  assert.ok(!out.doc.getElementById('top-bell').hidden && out.doc.getElementById('top-bell-badge').hidden, 'a signed-out page still has the bell, without a badge');
+  assert.ok(out.doc.getElementById('top-bell').hidden && out.doc.getElementById('top-bell-badge').hidden, 'a signed-out page has no bell and no badge');
   assert.deepStrictEqual(out.errors, []);
   out.dom.window.close();
-  console.log('PASS the top bar bell shows the unread count like the sidebar badge, opens Notifications and stays when signed out without a badge');
+  console.log('PASS the top bar bell shows the unread count like the sidebar badge, opens Notifications and is hidden when signed out');
 }
 
 async function theFoldedActivitySummaryCountsUnreadNotificationsNotDrafts() {
@@ -459,26 +459,23 @@ async function anOpenTicketRowOpensTheJiraLinkAndAUnsafeBaseGivesNone() {
   console.log('PASS an open-ticket row opens the Jira link, and an unsafe base gives none');
 }
 
-async function theBellGoesToNotificationsWhenSignedInAndToLoginWhenSignedOut() {
+async function theBellGoesToNotificationsWhenSignedInAndIsHiddenWhenSignedOut() {
   //given
   const inn = await boot({unread: 1});
   const out = await boot({anon: true});
-  const went = [];
-  out.w.__skopaxGo = (u) => went.push(u);
   const picked = [];
   inn.w.pickTab = (id) => picked.push(id);
-  out.w.pickTab = (id) => picked.push('out:' + id);
 
   //when
   inn.doc.getElementById('top-bell').click();
-  out.doc.getElementById('top-bell').click();
 
   //then
   assert.deepStrictEqual(picked, ['slack']);
-  assert.ok(/^\/login\?next=/.test(went[0]), went[0]);
+  assert.ok(out.doc.getElementById('top-bell').hidden, 'a signed-out reader has no bell');
+  assert.ok(!inn.doc.getElementById('top-bell').hidden);
   inn.dom.window.close();
   out.dom.window.close();
-  console.log('PASS the bell opens Notifications when signed in and goes to login when signed out');
+  console.log('PASS the bell opens Notifications when signed in and is hidden when signed out');
 }
 
 async function theTopBarNarrowsAndSwitchesToTheIconBelowTheWidthsItFits() {
@@ -507,7 +504,7 @@ async function theTopBarNarrowsAndSwitchesToTheIconBelowTheWidthsItFits() {
   await noTicketMatchShowsNoSuggestions();
   await anOpenTicketRowOpensTheJiraLinkAndAUnsafeBaseGivesNone();
   await manyCompletionsStillLeaveTheJiraRowForTheTopMatch();
-  await theBellGoesToNotificationsWhenSignedInAndToLoginWhenSignedOut();
+  await theBellGoesToNotificationsWhenSignedInAndIsHiddenWhenSignedOut();
   await theTopBarNarrowsAndSwitchesToTheIconBelowTheWidthsItFits();
   await theBellIsInTheTopBarWithTheUnreadCountAndOpensNotifications();
   await theFoldedActivitySummaryCountsUnreadNotificationsNotDrafts();

@@ -134,7 +134,7 @@ async function theCostsTabSitsNextToHistoryAndLoadsWhenOpened() {
   doc.getElementById('tab-costs').click();
   await wait(100);
   //then
-  assert.deepStrictEqual(delivery.slice(delivery.indexOf('acts'), delivery.indexOf('acts') + 3), ['acts', 'costs', 'integrations'], 'Costs sits right after History, the Connect group after Costs');
+  assert.deepStrictEqual(delivery.slice(delivery.indexOf('acts'), delivery.indexOf('acts') + 3), ['acts', 'costs', 'tools'], 'Costs sits right after History, the Connect group after Costs');
   assert.strictEqual(before, 0, 'nothing is fetched before the tab opens');
   assert.strictEqual(early, '$3.40', 'the count already shows the cap counter from the investigator info before the tab opens');
   assert.deepStrictEqual(costGets(gets), ['/api/costs?days=7'], 'seven days by default');
@@ -653,17 +653,18 @@ async function theSplitBarScalesFromThePartsAndAnIdThatNeedsEncodingStillLinks()
 async function theUsageLineFollowsWhoLooksAndWhetherUsageIsThere() {
   //given
   const guest = await boot({guest: true});
+  const signed = await boot({});
   const bare = await boot({noUsage: true});
   const bareGuest = await boot({guest: true, noUsage: true});
   //when
-  const lines = [guest, bare, bareGuest].map((b) => b.doc.querySelector('#pod-ctl .pod-usage'));
+  const lines = [guest, signed, bare, bareGuest].map((b) => b.doc.querySelector('#pod-ctl .pod-usage'));
   //then
-  assert.strictEqual(lines[0].textContent, 'Usage \u00b7 7 d \u00b7 4 runs \u00b7 $2.00 \u00b7 cache 79 %', 'a guest sees the usage text');
-  assert.ok(!lines[0].querySelector('a.costs-link'), 'and no link to a tab they do not have');
-  assert.strictEqual(lines[1].textContent, 'Open Costs \u203a', 'an operator without usage numbers still gets the link');
-  assert.strictEqual(lines[2], null, 'a guest without usage numbers gets no line');
-  [guest, bare, bareGuest].forEach((b) => b.dom.window.close());
-  console.log('PASS the usage line shows the text to everyone, the link to operators only, and nothing when there is neither');
+  assert.strictEqual(lines[0], null, 'a signed-out reader sees no usage spend and no link to a tab they do not have');
+  assert.strictEqual(lines[1].textContent, 'Usage \u00b7 7 d \u00b7 4 runs \u00b7 $2.00 \u00b7 cache 79 % \u00b7 Open Costs \u203a', 'a signed-in reader sees the usage text and the link');
+  assert.strictEqual(lines[2].textContent, 'Open Costs \u203a', 'an operator without usage numbers still gets the link');
+  assert.strictEqual(lines[3], null, 'a guest without usage numbers gets no line');
+  [guest, signed, bare, bareGuest].forEach((b) => b.dom.window.close());
+  console.log('PASS the usage line shows the spend and the link to signed-in readers only, and nothing when there is neither');
 }
 
 async function accessResolvingBeforeTheInvestigationsDoesNotRenderAnEmptyHistory() {
@@ -1509,6 +1510,29 @@ async function everyPackSaysSecondOpinions() {
   console.log('PASS every pack says second opinions');
 }
 
+async function noRunsInTheRangeIsOneLineAndDownloadSaysWhyItIsOff() {
+  //given
+  const {dom, w, doc, errors} = await boot();
+  doc.getElementById('tab-costs').click();
+  await wait(100);
+  const body = costsBody(7);
+  body.runs = [];
+
+  //when
+  w.renderCosts(body);
+  const runs = doc.getElementById('costs-runs');
+  const csv = runs.querySelector('.ccsv');
+
+  //then
+  assert.strictEqual(runs.querySelector('.cruns'), null, 'no empty box with column headers to scroll');
+  assert.strictEqual(runs.querySelector('.cempty').textContent, 'No runs in this range.');
+  assert.ok(csv.disabled, 'Download CSV is off');
+  assert.strictEqual(csv.title, 'No runs to download', 'and says why');
+  assert.deepStrictEqual(errors, []);
+  dom.window.close();
+  console.log('PASS an empty run list is one line, and the disabled CSV button says why');
+}
+
 (async () => {
   await theCostsTabSitsNextToHistoryAndLoadsWhenOpened();
   await aDeclinedCallIsItsOwnObjectionOnTheLineTheChartTheFilterTheLinkAndTheCsv();
@@ -1562,4 +1586,5 @@ async function everyPackSaysSecondOpinions() {
   await aSourceThatIsNeverCachedShowsADashNotZeroPercent();
   await theInvestigatorShowsUnderItsNameForTheStoredValueAndTheLegacyOne();
   await aTranslatedHeadingIsTextAndALabelIsNeverSubstitutedTwice();
+  await noRunsInTheRangeIsOneLineAndDownloadSaysWhyItIsOff();
 })().catch((e) => { console.error(e); process.exit(1); });

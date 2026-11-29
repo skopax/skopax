@@ -70,10 +70,11 @@ async function theBoardIsTheDefaultAndAllTopsTheMenu() {
   //then
   assert.ok(doc.querySelector('#anoms .board') && doc.getElementById('anoms').classList.contains('view-board'), 'with nothing stored the Board shows');
   assert.deepStrictEqual(pressed, ['board:true', 'list:false'], 'Board comes first in the toggle and is pressed');
-  assert.deepStrictEqual(menu, [0, 'all'], 'no state chip leads the row and All tops the Status list');
+  assert.deepStrictEqual(menu, [0, 'investigating'], 'no state chip leads the row and the board Status list holds no column state');
+  assert.deepStrictEqual([...doc.querySelectorAll('#bf-lists .fb-i[data-f]')].map((b) => b.dataset.f).filter((f) => ['all', 'open', 'progress', 'taken', 'muted', 'cleared'].includes(f)), [], 'the columns already show every status');
   assert.deepStrictEqual(errors, []);
   w.close();
-  return 'the Board is the default view (List still one click away and remembered), and All tops the filter menu';
+  return 'the Board is the default view (List still one click away and remembered), and the Status list on the board holds no column state';
 }
 
 async function assigneeAndTagChipsFilterTheBoardTogetherAndALinkKeepsThem() {
@@ -402,12 +403,12 @@ async function theFiltersStillNarrowTheBoardAndACardLinkOpensItsPanel() {
   const linked = doc.querySelector('#anoms .card-drawer article.inc');
 
   //then
-  assert.deepStrictEqual(openOnly, [NEW, WAIT].sort(), 'the Open list shows only open and waiting cards on the Board too');
+  assert.deepStrictEqual(openOnly, [NEW, WAIT].sort(), 'an Open link that names the filter keeps its meaning on the Board');
   assert.deepStrictEqual(searched, [PROG], 'search narrows the Board');
   assert.ok(linked && linked.dataset.key === PROG, 'a card link opens that card in the side panel');
   assert.deepStrictEqual(errors, []);
   w.close();
-  return 'the menu lists and search still decide which cards the Board shows, and a card link opens its side panel';
+  return 'a link that names Open filters the Board, search still decides which cards the Board shows, and a card link opens its side panel';
 }
 
 async function waitingAndInvestigatedCardsStayInOpenAndOnlyALiveRunTagsTheTile() {
@@ -433,7 +434,8 @@ async function waitingAndInvestigatedCardsStayInOpenAndOnlyALiveRunTagsTheTile()
   assert.ok(colEl(doc, 'done').querySelector('.bcol-h svg.bcol-tick') && [...doc.querySelectorAll('.bcol-h svg.bcol-tick')].length === 1, 'only the Done column carries the green tick');
   assert.strictEqual(colEl(doc, 'done').querySelector('.bcol-h h3').textContent, 'Done');
   assert.strictEqual(doc.querySelector('#bf-lists .fb-i[data-f="stale"]'), null, 'no separate Waiting entry in the Status list');
-  assert.strictEqual(doc.querySelector('#bf-lists .fb-i[data-f="open"] .count').textContent, '4', 'Open counts them all, the investigated and the stopped card included');
+  assert.strictEqual(doc.querySelector('#bf-lists .fb-i[data-f="open"]'), null, 'the board Status list has no Open entry, the columns show every status');
+  assert.strictEqual(colEl(doc, 'open').querySelector('.bcol-h .count').textContent, '4', 'the Open column counts them all, the investigated and the stopped card included');
   assert.strictEqual(doc.getElementById('count-anoms').textContent, '4', 'the Anomalies tab shows one Open count');
   assert.deepStrictEqual(errors, []);
   w.close();

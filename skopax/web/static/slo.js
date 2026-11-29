@@ -53,6 +53,7 @@ function sloLocked(code) {
   var box = sloBox();
   SLO_LOCKED = true;
   SLO = null;
+  sloAddClear();
   box.textContent = '';
   box.appendChild(sloEl('p', 'panel-note slos-locked', code === 401 ? 'Log in to see SLOs.' : 'SLOs are not open to this account.'));
   sloCount();
@@ -60,6 +61,7 @@ function sloLocked(code) {
 function sloFailed() {
   var box = sloBox();
   SLO = null;
+  sloAddClear();
   box.textContent = '';
   box.appendChild(sloEl('p', 'muted', 'SLOs are not available right now.'));
   sloCount();
@@ -128,18 +130,22 @@ function sloSummary(rows) {
   });
   return p;
 }
+function sloAddClear() {
+  [].forEach.call(document.querySelectorAll('#panel-slos .slo-add'), function (b) { b.remove(); });
+}
 function sloRender(said) {
   var box = sloBox();
   if (!box || !SLO) return;
   box.textContent = '';
   var rows = sloRows(), top = sloEl('div', 'slo-top');
   top.appendChild(rows.length ? sloSummary(rows) : sloEl('p', 'muted', sloAdmin() && SLO_AS_ADMIN ? 'No SLOs yet: + Add SLO sets one up.' : 'No SLOs yet.'));
+  sloAddClear();
   if (SLO_AS_ADMIN && sloAdmin()) {
-    var add = sloEl('button', 'btn small slo-add' + (SLO_EDIT ? ' sec' : ''), '+ Add SLO');
+    var add = sloEl('button', 'btn page-add slo-add' + (SLO_EDIT ? ' sec' : ''), '+ Add SLO');
     add.type = 'button';
     add.disabled = rows.length >= sloLimit('slos', 50);
     add.addEventListener('click', function () { sloEdit({}); });
-    top.appendChild(add);
+    (document.querySelector('#panel-slos .slos-head') || top).appendChild(add);
   }
   box.appendChild(top);
   var msg = sloEl('p', 'adm-msg ok slo-msg', said || '');

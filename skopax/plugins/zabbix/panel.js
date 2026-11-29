@@ -198,7 +198,7 @@
     q.addEventListener('input', function () { filter.q = q.value.trim(); paint(); });
     add(tools, inst, groupBox, sevBox, q);
     section.textContent = '';
-    add(section, tools, h('div', 'zbx-body'));
+    add(section, note(NOTE), tools, h('div', 'zbx-body'));
     return tools;
   }
   function same(el, list) {
@@ -237,7 +237,6 @@
     if (!body) return;
     var sum = rows('summary')[0], status = source();
     body.textContent = '';
-    body.appendChild(note(NOTE));
     if (status && !/^ok( |$)/.test(status)) body.appendChild(said('The last Zabbix check failed:', status.replace(/^error:\s*/, ''), 'failed'));
     if (sum && refused()) body.appendChild(note('Zabbix refused the token on the last check, so these rows are from an earlier check.', 'refused'));
     if (sum && sum.error) body.appendChild(said('Zabbix did not answer the page reads on the last check:', String(sum.error), 'page-error'));

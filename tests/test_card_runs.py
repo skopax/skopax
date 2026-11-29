@@ -27,7 +27,7 @@ def test_card_runs_give_each_card_on_the_board_its_latest_run_count_and_spend_wi
     runs(store)
 
     # when
-    got = client.get('/api/card-runs').json()
+    got = client.get('/api/card-runs', headers=AUTH).json()
 
     # then
     assert set(got) == {A}
@@ -64,7 +64,7 @@ def test_card_runs_leave_out_runs_older_than_the_window(client: TestClient, stor
     store.add_investigation({'id': 'new', 'trigger': 'cards', 'mode': 'live', 'keys': [A], 'startedAt': days_ago(1), 'outcome': 'done', 'usd': 0.5, 'recap': 'recent'})
 
     # when
-    got = client.get('/api/card-runs').json()
+    got = client.get('/api/card-runs', headers=AUTH).json()
 
     # then
     assert got[A]['n'] == 1 and got[A]['usd'] == 0.5 and got[A]['latest']['id'] == 'new'

@@ -164,9 +164,9 @@ async function aTileNamesTheTabItOpensAndANonAdminTileWithoutATabOpensNothing() 
 
   //then
   assert.strictEqual(tile(t.doc, 'acme').getAttribute('title'), 'Acme <i>metrics</i> \u00b7 opens Services');
-  assert.strictEqual(before, 'Cluster \u00b7 opens Integrations');
+  assert.strictEqual(before, 'Cluster \u00b7 opens Settings \u203a Integrations');
   assert.strictEqual(after, 'Cluster');
-  assert.ok(t.doc.getElementById('panel-integrations').hidden, 'a visitor without a login opens no Integrations page');
+  assert.ok(t.doc.getElementById('sp-integrations').hidden, 'a visitor without a login opens no Integrations page');
   assert.deepStrictEqual(t.errors, []);
   t.w.close();
   console.log('PASS a tile names the tab it opens, and for a non-admin a tile without a tab promises and opens nothing');
@@ -323,6 +323,60 @@ async function aFailingSourceKeepsTheStripClosedUntilClicked() {
   console.log('PASS a failing source colours the strip pill and leaves the strip closed until clicked');
 }
 
+async function theSourceBannerIsOneLineWithItsDetailsFolded() {
+  //given
+  const t = await boot(PLUGINS);
+  const banner = t.doc.getElementById('banner');
+
+  //when
+  const fold = banner.querySelector('details.bn-src');
+
+  //then
+  assert.ok(!banner.hidden && fold, 'a failing source still raises the banner');
+  assert.strictEqual(fold.open, false, 'its details start folded');
+  assert.strictEqual(fold.querySelector('summary b').textContent, 'Not every source answered');
+  assert.strictEqual(fold.querySelector('.bn-names').textContent, 'Acme <i>metrics</i>', 'the summary names the sources, as text');
+  assert.strictEqual(fold.querySelector('.bn-more').textContent, 'Details');
+  assert.ok(/timed out after 30 s/.test(fold.querySelector('.bn-detail').textContent) && /keep their last state/.test(fold.querySelector('.bn-detail').textContent), 'the reasons are inside the fold');
+  assert.ok(!banner.classList.contains('stack'), 'one banner line needs no stack');
+
+  //when
+  fold.open = true;
+  fold.dispatchEvent(new t.w.Event('toggle'));
+  t.w.liveness();
+
+  //then
+  assert.strictEqual(banner.querySelector('details.bn-src').open, true, 'a refresh keeps it open');
+  assert.deepStrictEqual(t.errors, []);
+  t.w.close();
+  console.log('PASS the source banner is one line, names the sources, and keeps its reasons in a fold that stays open on refresh');
+}
+
+async function aStoppedInvestigatorAndADownSourceShowTogether() {
+  //given
+  const t = await boot(PLUGINS);
+
+  //when
+  t.w.INV_INFO = {mode: 'live', spentToday: 1, cap: 25, stopped: {by: 'alice@example.com', at: iso(5)}};
+  t.w.liveness();
+
+  //then
+  const banner = t.doc.getElementById('banner');
+  assert.ok(banner.classList.contains('stack'));
+  assert.deepStrictEqual([...banner.children].map((c) => c.className), ['bn-row bn-stop', 'bn-row bn-src'], 'the stop line first and the source line under it, so neither hides the other');
+  assert.ok(/^Investigator stopped/.test(banner.textContent));
+
+  //when
+  t.w.INV_INFO = {mode: 'live', spentToday: 1, cap: 25, stopped: null};
+  t.w.liveness();
+
+  //then
+  assert.deepStrictEqual([...banner.children].map((c) => c.className), ['bn-row bn-src']);
+  assert.ok(!banner.classList.contains('stack'));
+  t.w.close();
+  console.log('PASS a stopped investigator and a down source share the banner instead of one replacing the other');
+}
+
 (async () => {
   await aFailingSourceKeepsTheStripClosedUntilClicked();
   noProdIsHardcoded();
@@ -330,6 +384,8 @@ async function aFailingSourceKeepsTheStripClosedUntilClicked() {
   await aPluginWithoutChecksShowsItsInstancesNeutrally();
   await valuesAreEscapedAndTheTileOpensItsTab();
   await aFailingInstanceShowsInTheBanner();
+  await theSourceBannerIsOneLineWithItsDetailsFolded();
+  await aStoppedInvestigatorAndADownSourceShowTogether();
   await aPassThatDroppedRepeatedCardsIsOkAndRaisesNoBanner();
   await hostileInstanceNamesAndStatusesStayText();
   await aTileNamesTheTabItOpensAndANonAdminTileWithoutATabOpensNothing();

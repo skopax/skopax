@@ -31,7 +31,7 @@ async function boot(values) {
     entry('investigate.effort', 'Card effort', {choices: ['low', 'high'], value: 'high', base: 'high', default: 'high'}),
   ];
   const dom = new JSDOM(pageHtml(TEMPLATE).replace('/*__SKOPAX_DATA__*/', JSON.stringify(state)), {
-    url: 'https://skopax.example.com/#t=ai', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+    url: 'https://skopax.example.com/#t=settings/ai-models', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
       w.scrollTo = () => {};
       w.Element.prototype.scrollIntoView = function () {};
@@ -150,13 +150,17 @@ async function theSummaryFollowsASavedProviderChange() {
   //given
   const {w, doc, errors} = await boot({'investigate.model-critical': 'claude-fable-5-2'});
   const before = summaryOf(doc);
-  const row = doc.querySelector('#ai-rows .adm-row[data-key="investigate.provider"]');
+  w.setOpen('ai-providers');
+  await wait(200);
+  const row = doc.querySelector('#set-body .adm-row[data-key="investigate.provider"]');
   const select = row.querySelector('select.adm-in');
 
   //when
   select.value = 'openai';
   select.dispatchEvent(new w.Event('change', {bubbles: true}));
   row.querySelector('.adm-save').click();
+  await wait(200);
+  w.setOpen('ai-models');
   await wait(200);
 
   //then

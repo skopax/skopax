@@ -4,6 +4,7 @@ var COST_RANGES = [1, 7, 30];
 var COSTS = null;
 var COSTS_SEQ = 0;
 var COSTS_OP = null;
+function spendOn() { return COSTS_OP === true; }
 var COSTS_LOCKED = false;
 var COSTS_FILTER = null;
 var COSTS_WANT = null;
@@ -36,7 +37,7 @@ var COST_MODELS_SHOWN = 2;
 function costModelsCell(names) {
   var more = names.length - COST_MODELS_SHOWN;
   var text = names.slice(0, COST_MODELS_SHOWN).join(' \u00b7 ') + (more > 0 ? ' +' + more : '');
-  return '<td class="cmodels"' + (more > 0 ? ' title="' + esc(names.join(' \u00b7 ')) + '"' : '') + '>' + esc(text || '\u2013') + '</td>';
+  return '<td class="cmodels"' + (names.length ? ' title="' + esc(names.join(' \u00b7 ')) + '"' : '') + '>' + esc(text || '\u2013') + '</td>';
 }
 function costUsedModels(models) {
   return Object.keys(models || {}).map(function (m, i) { return {m: m, n: Number(models[m]) || 0, i: i}; }).sort(function (a, b) { return b.n - a.n || a.i - b.i; }).map(function (x) { return costModel(x.m) + ' ' + models[x.m]; });
@@ -273,13 +274,13 @@ function costRuns(d) {
       '<td class="csource">' + esc(costLabel(COST_SOURCES, r.source)) + (r.outcome && r.outcome !== 'done' ? ' <span class="tag plain">' + esc(r.outcome) + '</span>' : '') + costObjTag(r) + '</td><td>' + esc(costBy(r.by) || '–') + '</td>' +
       '<td class="cwhat" title="' + esc(r.what) + '">' + costWhat(r) + '</td><td class="cmodel">' + esc(costModel(r.model) + (r.effort ? ' · ' + r.effort : '')) + (r.advisorCalls > 0 ? ' · <span class="cadv"' + (r.advisorModel ? ' title="' + esc(costModel(r.advisorModel)) + '"' : '') + '>advisor</span> ' + esc(r.advisorCalls) : '') + '</td>' +
       '<td class="num">' + esc(r.toolCalls == null ? '–' : r.toolCalls) + '</td><td class="num">' + esc(r.seconds == null ? '–' : secs(r.seconds)) + '</td><td>' + costSplit(r.usd) + '</td><td class="num"><b>' + esc(costUsd(r.usd.total)) + '</b></td></tr>';
-  }).join('') : '<tr class="empty"><td colspan="9">' + esc(f ? tx(f.empty) : 'No runs in this range.') + '</td></tr>';
-  var csv = ' <button type="button" class="btn sec small ccsv"' + (list.length ? '' : ' disabled') + '>' + esc(tx('Download CSV')) + '</button>';
+  }).join('') : '';
+  var csv = ' <button type="button" class="btn sec small ccsv"' + (list.length ? '' : ' disabled title="' + esc(tx('No runs to download')) + '"') + '>' + esc(tx('Download CSV')) + '</button>';
   var head = f ? costHeading(f, objs.length, f.label(COSTS_FILTER.value)) + ' <button type="button" class="btn sec small cobj-all">' + esc(tx('Show all runs')) + '</button>' + csv
     : 'Runs <span class="count">' + esc(d.runs.length) + '</span>' + csv;
   var capped = costRunsCapped(d) ? '<p class="panel-note muted ccapped">' + esc(tx('Only the newest 100 runs are listed. Download CSV has every run in the range.')) + '</p>' : '';
   return '<section id="costs-runs"' + (f ? ' data-filter="' + esc(COSTS_FILTER.kind) + '"' : '') + '><h3 class="sub-h">' + head + '</h3>' + capped + costLegend(COST_PARTS, 'p') +
-    '<div class="box"><table class="cruns"><thead><tr><th>Time</th><th>Source</th><th>Who</th><th>Card or question</th><th>Model · effort</th><th class="num">Tools</th><th class="num">Duration</th><th>Split</th><th class="num">Total</th></tr></thead><tbody>' + body + '</tbody></table></div></section>';
+    (list.length ? '<div class="box"><table class="cruns"><thead><tr><th>Time</th><th>Source</th><th>Who</th><th>Card or question</th><th>Model \u00b7 effort</th><th class="num">Tools</th><th class="num">Duration</th><th>Split</th><th class="num">Total</th></tr></thead><tbody>' + body + '</tbody></table></div>' : '<p class="panel-note muted cempty">' + esc(f ? tx(f.empty) : tx('No runs in this range.')) + '</p>') + '</section>';
 }
 function renderCosts(d) {
   var box = document.getElementById('costs');
@@ -350,17 +351,29 @@ function costsCount() {
   var spent = INV_INFO && INV_INFO.spentToday;
   if (count && COSTS_OP && !COSTS_LOCKED && typeof spent === 'number') count.textContent = costUsd(spent);
 }
-function markCostsTab(loggedIn) {
+function markCostsTab(loggedIn, quiet) {
   var tab = document.getElementById('tab-costs');
   tab.hidden = false;
-  if (loggedIn) { tab.removeAttribute('aria-disabled'); tab.removeAttribute('title'); return; }
+  var count = document.getElementById('count-costs');
+  if (loggedIn) {
+    tab.removeAttribute('aria-disabled');
+    tab.removeAttribute('title');
+    if (count && count.textContent === '–') count.textContent = '';
+    return;
+  }
   tab.setAttribute('aria-disabled', 'true');
   tab.title = 'Log in to see costs';
-  var count = document.getElementById('count-costs');
-  if (count) count.textContent = '–';
+  if (count && !quiet) count.textContent = '–';
 }
 function setCostsAccess(loggedIn) {
+  var was = COSTS_OP;
   COSTS_OP = !!loggedIn;
+  if (was !== COSTS_OP) {
+    if (typeof renderPodRuns === 'function' && typeof INV_SIG !== 'undefined' && INV_SIG) renderPodRuns();
+    else if (typeof renderInvMenu === 'function') renderInvMenu();
+    if (typeof loadInvestigator === 'function') loadInvestigator();
+    if (typeof repaintCards === 'function') repaintCards();
+  }
   if (typeof refreshPodUsage === 'function') refreshPodUsage();
   markCostsTab(COSTS_OP);
   if (!COSTS_OP) {
@@ -435,5 +448,5 @@ function costsPath() {
   var f = COSTS_FILTER || COSTS_WANT;
   return 'costs/' + COSTS_DAYS + 'd' + (f ? '/' + f.kind + '/' + encodeURIComponent(f.value) : '');
 }
-markCostsTab(false);
+markCostsTab(false, true);
 markCostRange();

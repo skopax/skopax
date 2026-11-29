@@ -68,7 +68,7 @@ async function theDrawerGroupsTheActions() {
   const key = box.querySelector('.jira-key');
   assert.deepStrictEqual([key.textContent, key.getAttribute('href'), key.target], ['SHOP-123 \u2197', 'https://jira.example.com/browse/SHOP-123', '_blank']);
   const more = [...box.children].filter((c) => c.matches('.btn')).map((c) => c.getAttribute('aria-label') || c.textContent.trim());
-  assert.deepStrictEqual(more, ['Start progress', 'Mute 24 h', 'Mute 1 w', 'Known noise', 'Reopen', 'Investigate', 'SHOP-123 \u2197', 'Change ticket', 'Change severity', 'Group', 'Copy link', 'Send to Slack']);
+  assert.deepStrictEqual(more, ['Change ticket or note', 'Mute 24 h', 'Mute 1 w', 'Known noise', 'Reopen', 'Investigate', 'SHOP-123 \u2197', 'Change ticket', 'Change severity', 'Group', 'Copy link', 'Send to Slack']);
   assert.ok(box.querySelector(':scope > .slack-btn'), 'Send to Slack and the channels sit under More');
   assert.ok(acts.querySelector('.act-foot .stat') && acts.querySelector('.act-foot .last-act'), 'the last action line and its status sit in the foot');
   assert.ok([...acts.querySelectorAll('svg')].every((s) => s.getAttribute('aria-hidden') === 'true'), 'icons are decoration');

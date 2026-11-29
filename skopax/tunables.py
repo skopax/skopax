@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from pymongo import DESCENDING, ReturnDocument
 
 from skopax import advisor, brand, clock as zone_clock, jirafields, logs, settingcards, tags
-from skopax.config import ALERT_GLOB, ALERT_GLOBS_MAX, AI_PROVIDERS, DEFAULT_ROLES, JIRA_BACKLINK_MODES, INVESTIGATE_MODES, ORG_ABOUT_MAX, SETTING_TEXT_MAX, SLACK_LISTEN_MODES, SLACK_POST_SEV, SLACK_POST_SEVS, SSO_CLAIM_MODES, retired_info, SSO_CLIENT_AUTH, ConfigurationError, Settings, load_settings, release_problem, resolve, TRACE_CONTENTS
+from skopax.config import ALERT_GLOB, ALERT_GLOBS_MAX, AI_PROVIDERS, DEFAULT_ROLES, JIRA_AUTO_SEVS, JIRA_BACKLINK_MODES, INVESTIGATE_MODES, ORG_ABOUT_MAX, SETTING_TEXT_MAX, SLACK_LISTEN_MODES, SLACK_POST_SEV, SLACK_POST_SEVS, SSO_CLAIM_MODES, retired_info, SSO_CLIENT_AUTH, ConfigurationError, Settings, load_settings, release_problem, resolve, TRACE_CONTENTS
 from skopax.config import EMBED_SOURCES, GUARD_MODES, GUARD_ON_HOLD, MODEL_KEYS, SSO_BUTTON_ICONS, SSO_BUTTON_TEXT_MAX, WORKSPACE_ICONS, read_token_headers, token_headers_reason
 from skopax.contract import Plugin
 from skopax.errkind import Authored, kind as error_kind
@@ -155,6 +155,8 @@ TAG_REPORT_KEY = 'tags.report-at'
 WARN_DIGEST_KEY = 'slack.warn-digest-at'
 DAILY_AT_KEYS = (TAG_REPORT_KEY, WARN_DIGEST_KEY)
 RELEASE_NAME_KEY = 'jira.release-name'
+AUTO_PROJECT_KEY = 'jira.auto-project'
+AUTO_PRIORITY_KEY = 'jira.auto-priority'
 LINKS_KEY = 'core.workspace-links'
 OLD_LINKS_KEY = 'core.instance-links'
 KEY_ALIASES = {OLD_LINKS_KEY: LINKS_KEY}
@@ -230,7 +232,7 @@ SIGN_IN_ROLES = (
     T('sso.default-role', 'sso_default_role', SIGNIN, 'Default role', 'The role of a person who signs in with SSO when no plug-in, claim or Admin-set role gives one: viewer or operator. '
       'Admins come from the role map', 'choice', choices=DEFAULT_ROLES),
     T('sso.new-accounts', 'sso_new_accounts', SIGNIN, 'New accounts', 'Who may sign in with SSO: anyone the identity provider signs in gets an account, or added-only lets in only people who already have one, '
-      'added in Admin or by an earlier sign-in. With a public provider, anyone means any account there', 'choice', choices=('anyone', 'added-only')),
+      'added in Settings or by an earlier sign-in. With a public provider, anyone means any account there', 'choice', choices=('anyone', 'added-only')),
     T('sso.allowed-domains', 'sso_allowed_domains', SIGNIN, 'Allowed email domains', 'Email domains that may sign in with SSO, such as example.com, separated by commas; matched exactly, without wildcards. '
       'Empty lets every domain in', 'list', items='domain'),
     T('roles.stale-max-minutes', 'roles_stale_max_minutes', SIGNIN, 'Last known role (minutes)', 'While a plug-in role resolver fails, a person whose role that resolver gave in the last N minutes '
@@ -256,7 +258,7 @@ STATIC = (
       f'such as staging=https://staging.example.com; at most {LINKS_MAX}. A name is 1 to {LINK_NAME_MAX} letters, digits, spaces, dots, dashes or underscores, '
       'and an address is http:// or https:// without a user name or password', 'text'),
     T('core.workspace-icon', 'workspace_icon', INSTANCES, 'Workspace icon', 'The picture on the workspace tile at the top of the sidebar: letter shows the first letter of the workspace name, company shows the image uploaded on the Single sign-on card, '
-      'upload shows the image uploaded on the Workspaces page. Without an image the letter is shown', 'choice', choices=WORKSPACE_ICONS),
+      'upload shows the image uploaded in Settings \u203a Workspace \u203a Other workspaces. Without an image the letter is shown', 'choice', choices=WORKSPACE_ICONS),
     T('core.log-format', 'log_format', GENERAL, 'Log format', 'How {product} writes its log lines: text (one readable line per record), json (one flat JSON object per line, for a log store) '
       'or log4j (the Log4j JSON layout). Lines written at start, before the settings are read, follow SKOPAX_LOG_FORMAT', 'choice', choices=logs.FORMATS),
     T('core.log-color', 'log_color', GENERAL, 'Log colour', 'Colour of text log lines: always, auto (only when the log goes to a terminal) or never. The JSON formats never carry colour', 'choice',
@@ -270,18 +272,18 @@ STATIC = (
     T('sso.claims', 'sso_claims', SIGNIN, 'Claims come from', 'Which token gives the email, name and roles: id-token, or access-token for providers that put the roles only there', 'choice', choices=SSO_CLAIM_MODES),
     T('sso.client-auth', 'sso_client_auth', SIGNIN, 'Client authentication', 'How the client secret reaches the token endpoint: auto follows what the provider lists, post sends it in the form and basic in an Authorization header', 'choice',
       choices=SSO_CLIENT_AUTH),
-    T('sso.require-verified-email', 'sso_require_verified_email', SIGNIN, 'Require verified email', 'Refuses a sign-in whose token does not say email_verified is true; when off, only an email_verified of false is refused. The first sign-in to an account added in Admin, and every sign-in while Allowed email domains or New accounts limits who gets in, always needs a verified email', 'bool'),
+    T('sso.require-verified-email', 'sso_require_verified_email', SIGNIN, 'Require verified email', 'Refuses a sign-in whose token does not say email_verified is true; when off, only an email_verified of false is refused. The first sign-in to an account added in Settings, and every sign-in while Allowed email domains or New accounts limits who gets in, always needs a verified email', 'bool'),
     T('sso.authorize-url', 'sso_authorize_url', SIGNIN, 'Authorize URL', 'Replaces the authorization endpoint the provider lists; empty uses the listed one', 'text'),
     T('sso.token-url', 'sso_token_url', SIGNIN, 'Token URL', 'Replaces the token endpoint the provider lists; empty uses the listed one', 'text'),
     T('sso.extra-token-headers', 'sso_extra_token_headers', SIGNIN, 'Extra token request headers', 'Headers added to the token request only, such as an API gateway key name or a channel, '
       'as Name: value pairs separated by semicolons; at most 10. Authorization, Proxy-Authorization, Cookie, Host, Content-Length, Content-Type, Accept, Accept-Encoding, '
-      'Transfer-Encoding, Connection, Expect, TE, Upgrade, Keep-Alive, Trailer, Forwarded, Origin and X-Forwarded-* headers cannot be set. The values are shown in Admin and kept in plain text, so a secret does not belong here', 'text'),
+      'Transfer-Encoding, Connection, Expect, TE, Upgrade, Keep-Alive, Trailer, Forwarded, Origin and X-Forwarded-* headers cannot be set. The values are shown in Settings and kept in plain text, so a secret does not belong here', 'text'),
     T('sso.jwks-url', 'sso_jwks_url', SIGNIN, 'Keys (JWKS) URL', 'Replaces the signing keys (JWKS) address the provider lists; empty uses the listed one', 'text'),
     T('sso.button-text', 'sso_button_text', SIGNIN, 'Button text', 'The text of the single sign-on button on the login page, at most 40 characters, such as Sign in with Acme; empty uses Sign in with SSO', 'text'),
     T('sso.button-icon', 'sso_button_icon', SIGNIN, 'Button icon', 'The icon of the single sign-on button: auto picks a mark from the issuer host, company shows the image uploaded on the Single sign-on card, none shows the text only', 'choice', choices=SSO_BUTTON_ICONS),
     T('investigate.provider', 'ai_provider', INV, 'Default provider', 'The AI provider, anthropic or openai, whose default model serves each use whose model is not set. Each use can pick a model of any provider that has a key; '
-      'a use whose provider has no working key falls back to the default model of this provider for that use, and Admin says so. A change applies from the next run or ask', 'choice', choices=AI_PROVIDERS),
-    T('core.allow-private-ai', 'allow_private_ai', INV, 'Private AI addresses', 'Lets an OpenAI-compatible AI connection point at a private or loopback address, for example a local Ollama. It adds nothing by itself: add the model under Admin \u203a Investigator as a compatible connection. Link-local and cloud metadata addresses stay refused', 'bool'),
+      'a use whose provider has no working key falls back to the default model of this provider for that use, and Settings says so. A change applies from the next run or ask', 'choice', choices=AI_PROVIDERS),
+    T('core.allow-private-ai', 'allow_private_ai', INV, 'Private AI addresses', 'Lets an OpenAI-compatible AI connection point at a private or loopback address, for example a local Ollama. It adds nothing by itself: add the model under Settings \u203a AI & Investigator \u203a Providers & keys as a compatible connection. Link-local and cloud metadata addresses stay refused', 'bool'),
     T('investigate.model', 'investigate_model', INV, 'Card model', 'Model for Warning and Info cards, and for Critical and High cards that have no model of their own below. Also used for page asks and deploy-report assessments', 'choice', choices=MODELS),
     T('investigate.model-critical', 'investigate_model_critical', INV, 'Model for Critical cards', 'Model for cards whose worst alert is Critical; empty uses the Card model', 'choice',
       choices=('',) + MODELS, choice_labels={'': SAME_AS_CARD}),
@@ -372,9 +374,9 @@ STATIC = (
     T('embed.max-vectors', 'embed_max_vectors', INV, 'Index size limit', 'Most vectors one pod keeps in memory for Search by meaning, 1000 to 2000000; the oldest are left out above it', 'int', 1000, 2000000),
     T(EMBED_SOURCES_KEY, 'embed_sources', INV, 'Indexed sources', 'What Search by meaning indexes, separated by commas: ' + ', '.join(EMBED_SOURCES) + '. Documentation pages also need the index switch of their integration', 'list'),
     T('investigate.similar-in-brief', 'investigate_similar_in_brief', INV, 'Similar earlier incidents', 'Adds a short list of similar earlier incidents to the brief of a card investigation while Search by meaning is on and answering', 'bool'),
-    T(TRACE_INSTANCE_KEY, 'langfuse_trace_instance', INV, 'Langfuse instance', 'The Langfuse instance (Connect \u203a Integrations) that {product} sends its own traces to. Pick one for a separate Langfuse project, for example one named skopax, '
+    T(TRACE_INSTANCE_KEY, 'langfuse_trace_instance', INV, 'Langfuse instance', 'The Langfuse instance (Settings \u203a Integrations) that {product} sends its own traces to. Pick one for a separate Langfuse project, for example one named skopax, '
       'not the project of an app {product} watches: the picked instance stops being watched. Its keys must be allowed to write traces; a read-only key cannot. '
-      'None sends nothing. Turn tracing on in Admin \u203a Features', 'choice', choices=trace_instances, choice_labels={'': 'None'}),
+      'None sends nothing. Turn tracing on in Settings \u203a AI & Investigator \u203a Tracing & search', 'choice', choices=trace_instances, choice_labels={'': 'None'}),
     T('langfuse.trace-content', 'langfuse_trace_content', INV, 'Trace content', 'metadata sends names, models, tokens, cost, timing, status, card keys and run ids only. '
       'full also sends prompts, questions, answers and tool output, redacted and cut; Warning: they can hold customer data and pass to the Langfuse project and everyone who can read it',
       'choice', choices=TRACE_CONTENTS),
@@ -401,7 +403,7 @@ STATIC = (
     T('slack.fallback-minutes', 'slack_fallback_minutes', SLACK, 'Numbers fallback after (min)', 'Posts the numbers of a critical card when no investigation finished in N minutes; 0 turns it off', 'int', 0, 240, live=False),
     T('slack.state-notes', 'slack_state_notes', SLACK, 'Status notes in threads', 'Posts a short line in the thread when a posted card is taken, resolved or muted', 'bool', live=False),
     T('slack.listen', 'slack_listen', SLACK, 'Listening', 'off, shadow (reads only) or live (answers)', 'choice', choices=SLACK_LISTEN_MODES, live=False),
-    T('slack.push-user', 'slack_push_user', SLACK, 'Slack DM people', 'Slack user ids (U...) that get new critical cards and task notices as a Slack direct message, separated by commas; Admin \u203a Features \u203a Slack DMs for critical cards turns it on or off', 'text', live=False, items='slack-user-id'),
+    T('slack.push-user', 'slack_push_user', SLACK, 'Slack DM people', 'Slack user ids (U...) that get new critical cards and task notices as a Slack direct message, separated by commas; Settings \u203a Slack & Chat \u203a Slack \u203a Slack DMs for critical cards turns it on or off', 'text', live=False, items='slack-user-id'),
     T('slack.operator-cache-seconds', 'slack_operator_cache_s', SLACK, 'Operator check cache (s)', 'How long the answer to whether a Slack user may act as an operator is kept before Slack and the roles are asked again', 'int', 0, 86400, live=False),
     T('slack.attach-screenshots', 'slack_attach_screenshots', SLACK, 'Screenshots in posts', 'Puts the screenshots a post carries into its thread as images; the post links them either way', 'bool', live=False),
     T('self-review.model', 'selfreview_model', REVIEW, 'Model', 'Model of the daily self-review', 'choice', choices=MODELS),
@@ -435,6 +437,24 @@ STATIC = (
     T('jira.tech-assignee', 'jira_tech_assignee', JIRA, 'Infra assignee', 'Jira account id that gets infrastructure tasks', 'text'),
     T('jira.backlink', 'jira_backlink', JIRA, 'Back-link on the issue', 'When a card gets a Jira ticket, {product} adds the card link to that issue: link adds a web link (Link issues permission), '
       'comment posts one short comment per card and issue (Add comments permission), off adds nothing', 'choice', choices=JIRA_BACKLINK_MODES),
+    T('jira.auto', 'jira_auto', JIRA, 'Automatic tasks', 'Files one Jira task for every card that meets the rules below, by itself. It starts from the moment it is switched on: cards that were already open then are never ticketed, '
+      'unless an admin asks for them. Needs the Jira integration and a project below', 'bool'),
+    T(AUTO_PROJECT_KEY, 'jira_auto_project', JIRA, 'Automatic tasks: project', 'Project key that gets the automatic tasks, such as OPS. Required when automatic tasks are on: while it is empty nothing is created', 'text'),
+    T('jira.auto-min-sev', 'jira_auto_min_sev', JIRA, 'Automatic tasks: lowest severity', 'Cards below this severity get no task', 'choice', choices=JIRA_AUTO_SEVS,
+      choice_labels={'critical': 'Critical', 'high': 'High', 'warning': 'Warning'}),
+    T('jira.auto-wait-minutes', 'jira_auto_wait_minutes', JIRA, 'Automatic tasks: wait (min)', 'A card must stay open this long before it gets a task, counted from when it opened, came back or reached the lowest severity; 0 files at once', 'int', 0, 1440),
+    T('jira.auto-after-investigation', 'jira_auto_after_investigation', JIRA, 'Automatic tasks: wait for the investigator', 'Holds the task until the investigator finished the card, gave up or is off, so the task carries its findings. '
+      'A stuck run never blocks for ever: after at most 60 more minutes the task is filed anyway', 'bool'),
+    T('jira.auto-services', 'jira_auto_services', JIRA, 'Automatic tasks: only these services', 'Service names separated by commas; only cards of these services get a task. Empty means every service', 'list'),
+    T('jira.auto-skip-services', 'jira_auto_skip_services', JIRA, 'Automatic tasks: never these services', 'Service names separated by commas whose cards never get a task', 'list'),
+    T('jira.auto-issue-type', 'jira_auto_issue_type', JIRA, 'Automatic tasks: issue type', 'Issue type of the automatic tasks, such as Task or Bug', 'text'),
+    T('jira.auto-priority', 'jira_auto_priority', JIRA, 'Automatic tasks: priority by severity', 'Pairs of severity and Jira priority name separated by commas, such as critical=Highest, high=High, warning=Medium. Empty sends no priority; '
+      'a priority Jira does not know is left out of that task and the card says so', 'list'),
+    T('jira.auto-labels', 'jira_auto_labels', JIRA, 'Automatic tasks: labels', 'Labels of the automatic tasks, separated by commas, without spaces', 'list'),
+    T('jira.auto-epic', 'jira_auto_epic', JIRA, 'Automatic tasks: epic', 'Jira key of the epic that holds the automatic tasks, such as OPS-123; empty means no epic', 'text'),
+    T('jira.auto-assignee', 'jira_auto_assignee', JIRA, 'Automatic tasks: assignee', 'Jira account id that gets the automatic tasks; empty leaves them unassigned', 'text'),
+    T('jira.auto-components', 'jira_auto_components', JIRA, 'Automatic tasks: components', 'Components of the automatic tasks, separated by commas; empty sets none', 'list'),
+    T('jira.auto-hourly-cap', 'jira_auto_hourly_cap', JIRA, 'Automatic tasks: most tasks', 'No more than this many tasks are filed in one clock hour; a card held back by the limit says so and goes out in a later hour', 'int', 1, 100),
     T(RELEASE_NAME_KEY, 'jira_release_name', JIRA, 'Release name', 'Name of the Jira release of a deploy day, from {project}, {yyyy}, {mm} and {dd} in the local time zone, such as '
       '{project} {yyyy}-{mm}-{dd}. It needs {project}, {mm} and {dd} once each; deploy reports look up the issues of these releases', 'text'),
     T('core.release-settle', 'release_settle', FEATURES, 'Release settle', 'Settles releases from deploy events', 'bool', live=False),
@@ -595,6 +615,10 @@ def parse(t: Tunable, raw, base: Settings, loading: bool = False):
             raise Invalid(msg('probe.extra.invalid', entry=refused[0], rule=refused[1]))
         if t.items and not loading:
             check_items(t, item_entries(t, text))
+        if t.key in jirafields.AUTO_TEXTS and not jirafields.auto_text_ok(t.key, text):
+            raise Invalid(msg('jiraauto.text_invalid', field=t.label))
+        if t.key in jirafields.AUTO_TEXTS and t.key in (AUTO_PROJECT_KEY, 'jira.auto-epic'):
+            text = text.upper()
         if t.key in JIRA_FIELD_KEYS and not jirafields.field_id_ok(text):
             raise Invalid(f'{t.label} is a Jira field id, such as customfield_10200')
         if t.key == RELEASE_NAME_KEY and (problem := release_problem(text)):
@@ -636,6 +660,10 @@ def parse(t: Tunable, raw, base: Settings, loading: bool = False):
                 raise Invalid(msg('sso.domain_invalid', entry=wrong[0][:SKIP_SHOWN]))
         if t.items and not loading:
             check_items(t, entries)
+        if t.key in jirafields.AUTO_LISTS and not jirafields.auto_entries_ok(t.key, entries):
+            raise Invalid(msg('jiraauto.list_invalid', field=t.label))
+        if t.key == AUTO_PRIORITY_KEY and (bad := jirafields.auto_priorities(entries)[1]):
+            raise Invalid(msg('jiraauto.priority_invalid', field=t.label, entry=bad[0][:SKIP_SHOWN]))
         if t.key == EMBED_SOURCES_KEY:
             if (unknown := [p for p in entries if p.lower() not in EMBED_SOURCES]) and not loading:
                 raise Invalid(msg('embed.sources_invalid', entry=unknown[0][:SKIP_SHOWN], allowed=', '.join(EMBED_SOURCES)))
@@ -1058,6 +1086,8 @@ class Live:
                'source': 'admin' if given else 'config' if configured else 'default',
                'by': (given or {}).get('by'), 'at': (given or {}).get('at')}
         out.update(settingcards.placed(t))
+        if t.plugin is not None:
+            out['plugin'] = t.plugin
         if out['source'] == 'config':
             out['from'] = self.label_of(t)
         if callable(t.choices):
@@ -1075,6 +1105,8 @@ class Live:
             out.update({'problem': msg('guard.no_model')} if out['value'] == 'true' else {'off': msg('guard.needs_model')})
         if t.key == SEMANTIC_KEY and not self.current().embed_url:
             out.update({'problem': msg('embed.needs_url')} if out['value'] == 'true' else {'off': msg('embed.needs_url')})
+        if t.key == AUTO_PROJECT_KEY and self.current().jira_auto and not (self.current().jira_auto_project and jirafields.auto_text_ok(t.key, self.current().jira_auto_project)):
+            out['problem'] = msg('jiraauto.project_needed')
         if t.key == 'investigate.model':
             out.update(self.card_model_summary())
         if t.key == POST_SEV_KEY and not given and not self.base.slack_post_sev_set:
@@ -1366,4 +1398,4 @@ class View:
         return getattr(self._live.current(), name)
 
     def __setattr__(self, name: str, value) -> None:
-        raise AttributeError('settings are read only; change them on the Admin tab')
+        raise AttributeError('settings are read only; change them in Settings')

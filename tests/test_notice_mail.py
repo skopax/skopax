@@ -208,11 +208,11 @@ def test_the_footer_says_why_and_links_the_preferences_page(store: Store, monkey
 
     # then
     [message] = sent(smtp)
-    why = f'You get this because you turned on email notifications. Change it in Preferences: {BASE}/#t=prefs'
+    why = f'You get this because you turned on email notifications. Change it in Settings \u203a You \u203a Email: {BASE}/#t=settings/you-email'
     text, html = body(message, 'plain'), body(message, 'html')
     assert text.index('-- \nSent automatically by Skopax.\n' + why + '\n') > text.index(f'{BASE}/c/14'), 'the line sits in the footer, under the card link'
-    assert html.index('Sent automatically by Skopax.<br>You get this because you turned on email notifications. Change it in Preferences: '
-                      f'<a href="{BASE}/#t=prefs"') > html.index(f'href="{BASE}/c/14"'), 'in HTML too, with a real link'
+    assert html.index('Sent automatically by Skopax.<br>You get this because you turned on email notifications. Change it in Settings \u203a You \u203a Email: '
+                      f'<a href="{BASE}/#t=settings/you-email"') > html.index(f'href="{BASE}/c/14"'), 'in HTML too, with a real link'
 
 
 def test_card_text_is_html_escaped(store: Store, monkeypatch):
@@ -262,7 +262,7 @@ def test_the_21st_mail_in_an_hour_is_held_and_summarised_at_the_end_of_the_hour(
     summary = sent(smtp)[-1]
     assert summary['Subject'] == '[Skopax] 2 more notifications'
     assert f'{BASE}/#t=slack' in body(summary, 'plain')
-    assert 'Change it in Preferences' in body(summary, 'plain')
+    assert 'Change it in Settings \u203a You \u203a Email' in body(summary, 'plain')
     assert store.db['notice_mail'].count_documents({'state': 'held'}) == 0
 
 

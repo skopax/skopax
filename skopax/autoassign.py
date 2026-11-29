@@ -6,7 +6,7 @@ from skopax import tags
 from skopax.actors import SYSTEM
 from skopax.engine import ALREADY_ACTIVE
 from skopax.errkind import kind as error_kind
-from skopax.information import CARD_SEVS, IN_FLIGHT
+from skopax.information import CARD_SEVS, IN_FLIGHT, human_ticket
 from skopax.messages import fold, msg
 from skopax.store import NotFound, Store, iso, utc_now
 
@@ -21,7 +21,7 @@ def in_background(job: Callable[[], None]) -> None:
 
 def open_and_free(card: dict) -> bool:
     parent = card.get('parent')
-    return (card.get('sev') in CARD_SEVS and (card.get('status') or OPEN) == OPEN and not card.get('owner') and not card.get('assigned') and not card.get('ticket')
+    return (card.get('sev') in CARD_SEVS and (card.get('status') or OPEN) == OPEN and not card.get('owner') and not card.get('assigned') and not human_ticket(card)
             and card.get('triage') not in IN_FLIGHT and not card.get('muted') and (not parent or parent == card.get('key'))
             and not card.get('autoAssigned') and not card.get('handAssigned') and bool(card.get('key')))
 

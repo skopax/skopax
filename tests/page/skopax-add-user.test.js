@@ -89,7 +89,7 @@ async function boot(opts) {
     }});
   const doc = dom.window.document;
   await until(() => dom.window.ADMIN_OK === true, 'the admin role');
-  doc.getElementById('tab-access').click();
+  doc.defaultView.setOpen('access-people');
   await until(() => doc.querySelector('#access .acc-add-open'), 'the Access tab');
   return {w: dom.window, doc, errors, calls, answer, close: () => dom.window.close()};
 }

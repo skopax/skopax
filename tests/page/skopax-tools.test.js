@@ -247,6 +247,55 @@ async function theLangfuseLinkShowsOnlyWhenTheServerKnowsTheProject() {
   console.log('PASS the Open in Langfuse link shows only when the server knows the project');
 }
 
+async function theLastUsedColumnAlignsLikeTheNumbersAndANeverUsedToolShowsADash() {
+  //given
+  const {w, doc, errors} = await boot();
+
+  //when
+  const head = [...doc.querySelectorAll('#tools thead th')].find((th) => /Last used/.test(th.textContent));
+  const never = [...doc.querySelectorAll('#tools tr.tool-row')].map((tr) => tr.querySelector('td.when')).find((td) => td.textContent === '\u2013');
+  const used = doc.querySelector('#tools tr.tool-row[data-tool="kube"] td.when');
+
+  //then
+  assert.ok(head.classList.contains('num'), 'the header is right aligned with the numbers');
+  assert.ok(never && never.classList.contains('num'), 'a dash sits where the numeric dashes sit');
+  assert.ok(used.classList.contains('num'), 'and so does a time');
+  assert.deepStrictEqual(errors, []);
+  w.close();
+  console.log('PASS the Last used column lines up with the numeric columns');
+}
+
+async function aTableThatScrollsSideways() {
+  //given
+  const {w, doc, errors} = await boot();
+  const box = doc.querySelector('#tools .box');
+  Object.defineProperty(box, 'scrollWidth', {configurable: true, value: 1200});
+  Object.defineProperty(box, 'clientWidth', {configurable: true, value: 600});
+  const cues = () => [box.classList.contains('sc-l'), box.classList.contains('sc-r')];
+
+  //when
+  w.tableCues();
+  const atStart = cues();
+  box.scrollLeft = 300;
+  box.dispatchEvent(new w.Event('scroll'));
+  const middle = cues();
+  box.scrollLeft = 600;
+  box.dispatchEvent(new w.Event('scroll'));
+  const atEnd = cues();
+  Object.defineProperty(box, 'scrollWidth', {configurable: true, value: 600});
+  w.tableCues();
+  const fits = cues();
+
+  //then
+  assert.deepStrictEqual(atStart, [false, true], 'more to the right at the start');
+  assert.deepStrictEqual(middle, [true, true], 'both edges in the middle');
+  assert.deepStrictEqual(atEnd, [true, false], 'only the left edge at the end');
+  assert.deepStrictEqual(fits, [false, false], 'no cue when the table fits');
+  assert.deepStrictEqual(errors, []);
+  w.close();
+  console.log('PASS a table that scrolls sideways shows a fade on the side that has more');
+}
+
 (async () => {
   await theLangfuseLinkShowsOnlyWhenTheServerKnowsTheProject();
   await kubeCallsSplitByCluster();
@@ -256,4 +305,6 @@ async function theLangfuseLinkShowsOnlyWhenTheServerKnowsTheProject() {
   await aBridgedMcpToolReadsAsAnMcpServerTool();
   await heldAndRefusedShowApartFromErrors();
   await heldAndRefusedHaveTheirOwnColumnsAndTheHelpExplainsThem();
+  await theLastUsedColumnAlignsLikeTheNumbersAndANeverUsedToolShowsADash();
+  await aTableThatScrollsSideways();
 })().catch((e) => { console.error('FAIL', e.message); console.error(e); process.exit(1); });

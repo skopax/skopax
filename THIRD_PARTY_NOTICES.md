@@ -46,12 +46,19 @@ Provenance per icon, verified on 2026-11-17 against feather-icons 4.29.2 and luc
 | `history` | lucide-static 1.66.0 `history` | adapted | one 9-unit arc instead of two, and the hand ends at 15,14 instead of 16,14 (largest gap 1.02) |
 | `expand` | lucide-static 1.66.0 `panel-left-open` | adapted | chevron sits one unit to the left (largest gap 1.0) |
 | `badge` | lucide-static 1.66.0 `badge-check` | adapted | outline is identical; the check mark runs 9,12 to 11,14 to 15,10 instead of 8,12 to 10.5,14.5 to 16,9 (largest gap 1.41) |
+| `pencil` | feather-icons 4.29.2 `edit-2` | exact | - |
 | `book` | lucide-static 1.66.0 `book` | adapted | cover and spine drawn as two paths without the rounded right corners (largest gap 0.45) |
 | `spark` | none | drawn for Skopax | no known upstream shape |
 | `hex` | none | drawn for Skopax | no known upstream shape |
 | `timer` | lucide-static 1.66.0 `timer` | adapted | closest upstream shapes are Lucide `timer` (3.3 units) and Feather `watch` (2.4 units); circle at y=13 radius 8, hand 12,9 to 12,13 to 14.5,15, top bar 9.5 to 14.5 |
 | `key` | feather-icons 4.29.2 `key` | adapted | closest upstream shape is Feather `key` (2.0 units); simplified to a circle with one diagonal and two teeth |
 | `toggle` | lucide-static 1.66.0 `toggle-right` | adapted | closest upstream shape is `toggle-right` in both packs (2.1 units); pill is 20 by 10 instead of 20 by 14 and the knob sits at x=16 |
+| `globe` | feather-icons 4.29.2 `globe` | exact | - |
+| `en` | - | drawn for Skopax | language flag: United Kingdom and United States, simplified, split along a diagonal |
+| `de` | - | drawn for Skopax | language flag: Germany, three stripes |
+| `es` | - | drawn for Skopax | language flag: Spain, simplified without the coat of arms |
+| `fr` | - | drawn for Skopax | language flag: France, three stripes |
+| `tr` | - | drawn for Skopax | language flag: Turkey, crescent and star |
 | `coin` | lucide-static 1.66.0 `circle-dollar-sign` | adapted | closest upstream shape is Lucide `circle-dollar-sign` (1.7 units); circle radius 9 instead of 10, S-curve with two ticks |
 
 ### Feather Icons
@@ -127,7 +134,31 @@ SOFTWARE.
 
 ## Plug-in marks
 
-Each built-in plug-in's `icon.svg` (and each example plug-in's) draws a generic glyph from Lucide (ISC; lucide-static 1.66.0, Copyright (c) 2026 Lucide Icons and Contributors, licence text under Lucide above), scaled 1.5 times into a 64-unit rounded square. The glyph names no vendor and carries no brand logo. The Email route and Mail server icons are drawn for Skopax; no third-party source.
+Built-in plug-ins whose product has a logo in Simple Icons (simple-icons 16.37.0, CC0 1.0) carry that logo in their `icon.svg`: the logo path on a rounded square, in white or near black on the brand colour, or in the brand colour on a white square. Each logo is CC0 1.0 unless the Simple Icons data names another licence for that icon; the data does so for two: the Apache Kafka logo is Apache-2.0 (the licence text is in `examples/hello-plugin/LICENSE`; the source is named in `skopax/plugins/ICONS.md`; the path is unchanged, only filled and scaled) and the Umami logo is MIT (notice below). `skopax/plugins/ICONS.md` lists which plug-ins use which licence. The product names and logos are trademarks of their owners and identify the integration only. Every other built-in plug-in's `icon.svg` (and each example plug-in's) draws a generic glyph from Lucide (ISC; lucide-static 1.66.0, Copyright (c) 2026 Lucide Icons and Contributors, licence text under Lucide above), scaled 1.5 times into a 64-unit rounded square. Those glyphs name no vendor and carry no brand logo. The Email route and Mail server icons are drawn for Skopax; no third-party source.
+
+Apache Kafka, Kafka and the Kafka logo are trademarks of The Apache Software Foundation.
+
+The Umami logo (its source file is named in `skopax/plugins/ICONS.md`) is MIT licensed. The Simple Icons data names the licence; the copyright line is taken from the LICENSE file of the Umami repository: Copyright (c) 2022 Umami Software, Inc. The MIT permission notice:
+
+```
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Sign-in button marks
 

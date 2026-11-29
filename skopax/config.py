@@ -16,6 +16,8 @@ log = logging.getLogger('skopax.config')
 INVESTIGATE_MODES = ('off', 'shadow', 'live')
 SLACK_LISTEN_MODES = ('off', 'shadow', 'live')
 JIRA_BACKLINK_MODES = ('link', 'comment', 'off')
+JIRA_AUTO_SEVS = ('critical', 'high', 'warning')
+JIRA_AUTO_PRIORITY = ('critical=Highest', 'high=High', 'warning=Medium')
 SLACK_POST_SEVS = ('crit', 'high', 'warn', 'off')
 SLACK_POST_SEV = 'high'
 CRIT_NOW_TOLD = 'slack.crit-now'
@@ -195,6 +197,20 @@ class Settings:
     jira_title_prefix: str = ''
     jira_backlink: str = 'link'
     jira_release_name: str = RELEASE_NAME
+    jira_auto: bool = False
+    jira_auto_project: str = ''
+    jira_auto_min_sev: str = 'high'
+    jira_auto_wait_minutes: int = 10
+    jira_auto_after_investigation: bool = False
+    jira_auto_services: tuple[str, ...] = ()
+    jira_auto_skip_services: tuple[str, ...] = ()
+    jira_auto_issue_type: str = 'Task'
+    jira_auto_priority: tuple[str, ...] = JIRA_AUTO_PRIORITY
+    jira_auto_labels: tuple[str, ...] = ('skopax',)
+    jira_auto_epic: str = ''
+    jira_auto_assignee: str = ''
+    jira_auto_components: tuple[str, ...] = ()
+    jira_auto_hourly_cap: int = 10
     anthropic_api_key: str = field(default='', repr=False)
     openai_api_key: str = field(default='', repr=False)
     ai_provider: str = 'anthropic'
@@ -665,6 +681,11 @@ def load_settings(fetch: Callable[[], dict[str, str]] | None = None, env: Mappin
         log.warning('jira.backlink %r is not one of %s; Jira back-links stay links', backlink, ', '.join(JIRA_BACKLINK_MODES))
         backlink = 'link'
 
+    auto_sev = get('jira.auto-min-sev', 'JIRA_AUTO_MIN_SEV', 'high').strip().lower() or 'high'
+    if auto_sev not in JIRA_AUTO_SEVS:
+        log.warning('jira.auto-min-sev %r is not one of %s; high is used', auto_sev, ', '.join(JIRA_AUTO_SEVS))
+        auto_sev = 'high'
+
     max_days = bounded('sso.session-max-days', get('sso.session-max-days', 'SSO_SESSION_MAX_DAYS', str(SESSION_MAX_DAYS)), 1, 30, SESSION_MAX_DAYS)
     idle_hours = bounded('sso.session-idle-hours', get('sso.session-idle-hours', 'SSO_SESSION_IDLE_HOURS', str(SESSION_IDLE_HOURS)), 1, 168, SESSION_IDLE_HOURS)
     if idle_hours > max_days * 24:
@@ -830,6 +851,20 @@ def load_settings(fetch: Callable[[], dict[str, str]] | None = None, env: Mappin
         jira_title_prefix=get('jira.title-prefix', 'JIRA_TITLE_PREFIX', ''),
         jira_backlink=backlink,
         jira_release_name=release_template,
+        jira_auto=get('jira.auto', 'JIRA_AUTO', 'false').strip().lower() == 'true',
+        jira_auto_project=get('jira.auto-project', 'JIRA_AUTO_PROJECT', '').strip().upper(),
+        jira_auto_min_sev=auto_sev,
+        jira_auto_wait_minutes=clamped('jira.auto-wait-minutes', get('jira.auto-wait-minutes', 'JIRA_AUTO_WAIT_MINUTES', '10').strip(), 0, 1440, 10),
+        jira_auto_after_investigation=get('jira.auto-after-investigation', 'JIRA_AUTO_AFTER_INVESTIGATION', 'false').strip().lower() == 'true',
+        jira_auto_services=csv_of(get('jira.auto-services', 'JIRA_AUTO_SERVICES', '')),
+        jira_auto_skip_services=csv_of(get('jira.auto-skip-services', 'JIRA_AUTO_SKIP_SERVICES', '')),
+        jira_auto_issue_type=get('jira.auto-issue-type', 'JIRA_AUTO_ISSUE_TYPE', 'Task').strip() or 'Task',
+        jira_auto_priority=csv_of(get('jira.auto-priority', 'JIRA_AUTO_PRIORITY', ', '.join(JIRA_AUTO_PRIORITY))),
+        jira_auto_labels=csv_of(get('jira.auto-labels', 'JIRA_AUTO_LABELS', 'skopax')),
+        jira_auto_epic=get('jira.auto-epic', 'JIRA_AUTO_EPIC', '').strip().upper(),
+        jira_auto_assignee=get('jira.auto-assignee', 'JIRA_AUTO_ASSIGNEE', '').strip(),
+        jira_auto_components=csv_of(get('jira.auto-components', 'JIRA_AUTO_COMPONENTS', '')),
+        jira_auto_hourly_cap=clamped('jira.auto-hourly-cap', get('jira.auto-hourly-cap', 'JIRA_AUTO_HOURLY_CAP', '10').strip(), 1, 100, 10),
         anthropic_api_key=get('anthropic.api-key', 'ANTHROPIC_API_KEY', '').strip(),
         openai_api_key=get('openai.api-key', 'OPENAI_API_KEY', '').strip(),
         ai_provider=provider,

@@ -65,11 +65,11 @@ async function aCardLinkOpensTheChatFrameWithThatCardAndTheFrameStaysAcrossTabSw
   assert.strictEqual(frame.getAttribute('src'), '/chat/?card=14');
   assert.strictEqual(doc.querySelector('#chat .chat-open a').getAttribute('href'), '/chat/');
   assert.strictEqual(doc.getElementById('chat-lang'), null, 'the language is a global setting, not a chat control');
-  assert.deepStrictEqual([...doc.querySelectorAll('#panel-prefs [data-ap="lang"] button')].map((x) => [x.textContent, x.getAttribute('aria-pressed')]), [['Auto', 'true'], ['English', 'false']]);
-  doc.querySelector('#panel-prefs [data-ap="lang"] button[data-v="en"]').click();
+  assert.deepStrictEqual([...doc.querySelectorAll('#pf-ap [data-ap="lang"] button')].map((x) => [x.textContent, x.getAttribute('aria-pressed')]), [['Auto', 'true'], ['English', 'false']]);
+  doc.querySelector('#pf-ap [data-ap="lang"] button[data-v="en"]').click();
   await wait(150);
   assert.ok(/skopax_lang=en/.test(doc.cookie), 'the choice is kept in a cookie the chat reads: ' + doc.cookie);
-  assert.strictEqual(doc.querySelector('#panel-prefs [data-ap="lang"] button[data-v="en"]').getAttribute('aria-pressed'), 'true');
+  assert.strictEqual(doc.querySelector('#pf-ap [data-ap="lang"] button[data-v="en"]').getAttribute('aria-pressed'), 'true');
   assert.ok(errors.some((e) => /navigation/i.test(e)), 'the page reloads itself in the new language: ' + errors.join(' | '));
   errors.length = 0;
   const frame2 = frame;
@@ -205,18 +205,18 @@ async function theChatAndDocsNotesPointWhereThingsLiveNow() {
 
   //when
   const chatNote = doc.querySelector('#panel-chat .panel-note .q').getAttribute('title');
-  const ask = [...doc.querySelectorAll('#panel-docs li')].find((li) => li.textContent.indexOf('Ask the investigator') === 0);
+  const ask = [...doc.querySelectorAll('#panel-docs li')].find((li) => li.textContent.indexOf('Ask AI') === 0);
 
   //then
-  assert.ok(chatNote.indexOf('A daily message cap per person applies (Admin \u203a Investigator).') >= 0, 'the chat cap is set in Admin \u203a Investigator, not on the personal Settings page');
+  assert.ok(chatNote.indexOf('A daily message cap per person applies (Settings \u203a AI & Investigator \u203a Spend & reports).') >= 0, 'the chat cap is set under Spend & reports, not on the personal Settings page');
   assert.ok(chatNote.indexOf('(Settings)') < 0);
-  assert.ok(ask, 'Docs has a line for Ask the investigator');
-  assert.ok(ask.textContent.indexOf('the Investigator menu at the top or on Requests') >= 0 && ask.textContent.indexOf('private chat') >= 0, 'Docs says where Ask the investigator is and where its answer lands: ' + ask.textContent);
+  assert.ok(ask, 'Docs has a line for Ask AI');
+  assert.ok(ask.textContent.indexOf('the Investigator menu at the top or on Requests') >= 0 && ask.textContent.indexOf('private chat') >= 0, 'Docs says where Ask AI is and where its answer lands: ' + ask.textContent);
   assert.ok(ask.textContent.indexOf('under Investigator below') < 0 && ask.textContent.indexOf('Activity') < 0, 'not the old board layout, and not Activity, which leaves private chats out');
   assert.ok([...doc.querySelectorAll('#panel-docs li')].every((d) => !/\b[A-Z][a-z]+(?: [a-z]+)? tabs?\b|Tabs,|its tab\b/.test(d.textContent)), 'Docs names sidebar pages, not tabs');
   assert.deepStrictEqual(errors, []);
   w.close();
-  console.log('PASS the chat note puts the daily cap under Admin \u203a Investigator, and Docs puts Ask the investigator in the Investigator menu or on Requests with its answer in a private chat');
+  console.log('PASS the chat note puts the daily cap under Spend & reports, and Docs puts Ask AI in the Investigator menu or on Requests with its answer in a private chat');
 }
 
 (async () => {

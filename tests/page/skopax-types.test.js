@@ -94,16 +94,16 @@ async function anOpenTypeWithNothingOpenSaysSoAndEveryTypeClearsIt() {
   doc.querySelector('#bf-lists .fb-i[data-f="cleared"]').click();
   const cleared = shown();
   const hash = w.location.hash;
-  doc.getElementById('clear-type').click();
+  doc.querySelector('#bf-lists .fb-w[data-g="type"] .fb-x').click();
 
   //then
   assert.deepStrictEqual(typos, ['page-typos|pages//shipping-calculator'], 'Open with Typos: only the open typo');
   assert.deepStrictEqual(cleared, ['page-typos|pages//gift-cards'], 'the type stays while the filter changes');
   assert.strictEqual(hash, '#t=anoms/cleared/page-typos');
-  assert.ok(!/Typos/.test(note().textContent) && w.location.hash === '#t=anoms/cleared', 'Every type clears only the type');
+  assert.ok(!/Typos/.test(note().textContent) && w.location.hash === '#t=anoms/cleared', 'The Type list clear clears only the type');
   assert.deepStrictEqual(errors, []);
   w.close();
-  console.log('PASS the type survives a filter change, the link carries both, and Every type clears only the type');
+  console.log('PASS the type survives a filter change, the link carries both, and The Type list clear clears only the type');
 }
 
 async function anEmptyTypeExplainsAndACardLinkIsNeverHiddenByTheType() {

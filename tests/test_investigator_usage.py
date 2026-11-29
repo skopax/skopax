@@ -2,6 +2,7 @@ import datetime as dt
 
 from fastapi.testclient import TestClient
 
+from tests.conftest import AUTH
 from skopax.investigator.pricing import known, usd
 from skopax.store import Store, iso, utc_now
 
@@ -51,8 +52,9 @@ def test_the_usage_and_full_run_endpoints(client: TestClient, store: Store):
     seed(store)
 
     # when
-    usage = client.get('/api/investigator/usage', params={'days': 7}).json()
-    full = client.get('/api/investigations/r1').json()
+    usage = client.get('/api/investigator/usage', params={'days': 7}, headers=AUTH).json()
+    full = client.get('/api/investigations/r1', headers=AUTH).json()
+    anonymous = client.get('/api/investigations/r1').json()
     page = client.get('/api/investigations', params={'key': K1}).json()[0]
     missing = client.get('/api/investigations/nope')
     too_long = client.get('/api/investigator/usage', params={'days': 31})
@@ -61,6 +63,7 @@ def test_the_usage_and_full_run_endpoints(client: TestClient, store: Store):
     assert usage['runs'] == 2 and usage['usd'] == 1.0
     assert full['id'] == 'r1' and len(full['toolCalls']) == 3 and full['toolCalls'][1]['truncated'] is True and full['usage']['cache_read_input_tokens'] == 50000
     assert page['toolCalls'] == 3 and 'usage' not in page
+    assert 'usage' not in anonymous and 'usd' not in anonymous
     assert missing.status_code == 404
     assert too_long.status_code == 422
 

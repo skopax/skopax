@@ -27,7 +27,7 @@ async function boot(hash, lang, phone) {
   const errors = [];
   const vc = new VirtualConsole();
   vc.on('jsdomError', (e) => errors.push(String(e.message || e)));
-  const dom = new JSDOM(pageHtml(TEMPLATE, {view: 'board'}).replace('/*__SKOPAX_DATA__*/', JSON.stringify(state())), {
+  const dom = new JSDOM(pageHtml(TEMPLATE, {view: 'list'}).replace('/*__SKOPAX_DATA__*/', JSON.stringify(state())), {
     url: 'https://skopax.example.com/' + (hash || '#t=anoms/open'), runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
       if (lang) {
@@ -63,7 +63,7 @@ const lbl = (b) => b.querySelector('.lbl').textContent;
 const count = (b) => b.querySelector('.count').textContent;
 const checked = (doc, g) => items(doc, g).filter((b) => b.getAttribute('aria-checked') === 'true').map((b) => b.dataset.f || b.dataset.type);
 const said = (doc, g) => btn(doc, g).textContent.replace(/\s+/g, ' ').trim();
-const shown = (doc) => [...doc.querySelectorAll('#anoms .tile')].map((t) => t.dataset.key).sort();
+const shown = (doc) => [...doc.querySelectorAll('#anoms .tile, #anoms article.inc')].map((t) => t.dataset.key).sort();
 const css = () => fs.readFileSync(TEMPLATE, 'utf8');
 const rule = (text, sel) => { const m = new RegExp('(?:^|[}\\n])\\s*' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{([^}]*)\\}').exec(text); return m ? m[1] : null; };
 const hash = (w) => decodeURIComponent(w.location.hash);
@@ -306,30 +306,22 @@ async function everyExplanationReadsInThePageLanguage() {
   return 'every option explanation in Status, Severity, Tags, Assignee and Type reads in de, es, fr and tr';
 }
 
-async function clearFiltersLabelAndTheFallbackAndTablet() {
+async function oneClearAllClearsEveryPickAndTheNoteHasNoSecondButton() {
   //given
   const {w, doc, errors} = await boot('#t=anoms/taken/sev%3Awarn');
-  const label = () => doc.getElementById('clear-type').textContent;
+  const all = doc.getElementById('fb-clear-all');
 
   //when
-  const sevOnly = label();
-  doc.getElementById('clear-type').click();
-  const after = {hash: hash(w), status: said(doc, 'status'), sev: said(doc, 'sev')};
-  const typeOnly = await boot('#t=anoms/all/log');
-  const typeLabel = typeOnly.doc.getElementById('clear-type').textContent;
-  typeOnly.w.close();
-  const tr = await boot('#t=anoms/taken/sev%3Awarn', 'tr');
-  const trLabel = tr.doc.getElementById('clear-type').textContent;
-  tr.w.close();
+  const before = {hidden: all.hidden, note: ['clear-type', 'clear-all', 'clear-f', 'all-f'].map((id) => doc.getElementById(id))};
+  all.click();
+  const after = {hash: hash(w), status: said(doc, 'status'), sev: said(doc, 'sev'), hidden: all.hidden};
 
   //then
-  assert.strictEqual(sevOnly, 'Clear filters \u203a');
-  assert.deepStrictEqual(after, {hash: '#t=anoms/taken', status: 'Status: Done 1', sev: 'Severity'}, 'it clears every pick but Status');
-  assert.strictEqual(typeLabel, 'Every type \u203a', 'a type alone keeps its own words');
-  assert.strictEqual(trLabel, pack('tr')['Clear filters \u203a']);
+  assert.deepStrictEqual(before, {hidden: false, note: [null, null, null, null]}, 'the toolbar button is the only way back');
+  assert.deepStrictEqual(after, {hash: '#t=anoms', status: 'Status: Open 4', sev: 'Severity', hidden: true}, 'it clears the status and every other pick');
   assert.deepStrictEqual(errors, []);
   w.close();
-  return 'the note button says Clear filters when the picks are not only a type, and clears everything but Status';
+  return 'Clear all is the one clear control and the line under the filters has no second button';
 }
 
 async function aTipWithNoRoomStaysInsideTheScreenAndATabletKeepsTheTip() {
@@ -385,7 +377,7 @@ async function aTipWithNoRoomStaysInsideTheScreenAndATabletKeepsTheTip() {
   console.log('PASS ' + await onAPhoneTheExplanationIsASecondLineAndNoTipShows());
   console.log('PASS ' + await theMenusAreTranslated());
   console.log('PASS ' + await everyExplanationReadsInThePageLanguage());
-  console.log('PASS ' + await clearFiltersLabelAndTheFallbackAndTablet());
+  console.log('PASS ' + await oneClearAllClearsEveryPickAndTheNoteHasNoSecondButton());
   console.log('PASS ' + await aTipWithNoRoomStaysInsideTheScreenAndATabletKeepsTheTip());
   process.exit(0);
 })().catch((e) => { console.error('FAIL', e.message); console.error(e); process.exit(1); });

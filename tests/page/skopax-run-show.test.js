@@ -315,14 +315,15 @@ async function theTopBarPillSaysWhatRunsWhatWaitsAndWhenTheInvestigatorIsHeldBac
   await refresh(t, serve, idle({enabled: false, problem: 'key'}));
 
   //then
-  assert.deepStrictEqual(pillText(t.doc), ['Investigator off']);
-  assert.ok(p.classList.contains('run-muted') && p.title === 'The investigator is on but has no AI key: set one on Admin');
+  assert.deepStrictEqual(pillText(t.doc), ['No AI key']);
+  assert.ok(p.classList.contains('run-muted') && p.title === 'The investigator is on but has no AI key: set one in Settings \u203a AI & Investigator \u203a Providers & keys');
 
   //when
   await refresh(t, serve, idle({enabled: false, problem: 'model'}));
 
   //then
-  assert.ok(p.title === 'The investigator is on but its AI model is not known: pick one on Admin');
+  assert.deepStrictEqual(pillText(t.doc), ['No AI model']);
+  assert.ok(p.title === 'The investigator is on but its AI model is not known: pick one in Settings \u203a AI & Investigator \u203a Models');
 
   //when
   await refresh(t, serve, idle({enabled: false, problem: null}));
@@ -457,8 +458,8 @@ function builtIn(lang) {
 
 const WORDS = ['Investigating', 'Asking', 'Queued, {0} ahead', 'Queued, next', 'started {0}', 'waiting {0} min', 'waiting {0} h {1} min', '{0} tool calls', '{0} tool call', 'last tool',
   'Investigation done', 'Investigation failed', 'Investigation finished', 'see the findings below', 'Run record', 'Investigating #{0}', 'Investigating {0} cards', 'Investigating {0} card',
-  'Investigator running', '{0} runs', '{0} queued', 'Investigator paused', 'Daily AI cap reached', 'Investigator off', 'Opens the Investigator page', 'Opens the card',
-  'Nothing new starts until someone resumes it', 'It starts again tomorrow, or when the daily limit is raised', 'The investigator is on but has no AI key: set one on Admin', 'The investigator is on but its AI model is not known: pick one on Admin'];
+  'Investigator running', '{0} runs', '{0} queued', 'Investigator paused', 'Daily AI cap reached', 'No AI key', 'No AI model', '{0} finishing', 'Opens the Investigator page', 'Opens the card',
+  'Nothing new starts until someone resumes it', 'It starts again tomorrow, or when the daily limit is raised', 'The investigator is on but has no AI key: set one in Settings \u203a AI & Investigator \u203a Providers & keys', 'The investigator is on but its AI model is not known: pick one in Settings \u203a AI & Investigator \u203a Models'];
 
 async function everyPackSaysTheBannerAndThePill() {
   for (const lang of ['de', 'es', 'fr', 'tr']) {

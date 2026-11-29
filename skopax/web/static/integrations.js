@@ -399,7 +399,7 @@ function intHealthEl(h, cls) {
   line.appendChild(accText('span', 'int-health-t', h.text));
   return line;
 }
-var INT_DARK_ICONS = ['kafka', 'umami'];
+var INT_DARK_ICONS = ['kafka', 'umami', 'github', 'railway', 'confluence', 'sentry', 'slack'];
 function intIcon(p) {
   var box = accText('span', 'int-ico');
   if (p.icon === true) {
@@ -536,11 +536,11 @@ function intTile(p) {
   var custom = intIsCustom(p);
   if (!need || custom) line.appendChild(accText('span', 'int-cat', need ? 'Custom' : intCatLabel(intCatOf(p)) + (custom ? ' \u00b7 Custom' : '')));
   var healthText = h ? (h.none ? (intCount(p) > 1 ? intCount(p) + ' instances' : '') : intShort(p, h)) : '';
+  if (healthText && on && /^Off\b/.test(healthText)) healthText = 'On' + healthText.slice(3);
   if (healthText) line.appendChild(accText('span', 'int-health', healthText));
   var why = need && h && intCount(p) > 1 ? intWhy(p) : '';
   if (why) line.appendChild(accText('span', 'int-why', why));
   open.appendChild(line);
-  if (ro && typeof p.description === 'string' && p.description) open.appendChild(accText('span', 'int-blurb', p.description));
   if (custom && !ro) {
     var said = intCustomSaid(p), note = accText('span', 'int-custom-d', said);
     note.id = 'int-custom-' + p.id;
@@ -655,7 +655,7 @@ function intNoneBox() {
 }
 function intSlash(e) {
   if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || e.isComposing) return;
-  var f = document.getElementById('int-find'), sec = document.getElementById('panel-integrations'), pop = document.getElementById('int-pop'), cf = document.getElementById('cf-wrap'), at = document.activeElement;
+  var f = document.getElementById('int-find'), sec = document.getElementById('sp-integrations'), pop = document.getElementById('int-pop'), cf = document.getElementById('cf-wrap'), at = document.activeElement;
   if (!f || !sec || sec.hidden || INT_PANEL || (pop && !pop.hidden) || (cf && !cf.hidden)) return;
   if (at && (at.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName))) return;
   e.preventDefault();
@@ -663,6 +663,22 @@ function intSlash(e) {
   f.select();
 }
 document.addEventListener('keydown', intSlash);
+var INT_PHONE = '(max-width: 640px), (max-height: 500px) and (pointer: coarse)';
+function intActsOrder(acts, picker) {
+  if (!window.matchMedia) return;
+  var m = window.matchMedia(INT_PHONE);
+  var place = function () {
+    if (m.matches) acts.insertBefore(picker, acts.firstChild); else acts.appendChild(picker);
+  };
+  place();
+  if (m.addEventListener) {
+    var again = function () {
+      if (!acts.isConnected) { m.removeEventListener('change', again); return; }
+      place();
+    };
+    m.addEventListener('change', again);
+  }
+}
 function renderIntegrations(note) {
   var box = document.getElementById('integrations');
   if (!box || !INTEG) return;
@@ -676,7 +692,7 @@ function renderIntegrations(note) {
   var top = accText('div', 'int-top'), head = accText('div', 'int-h');
   head.appendChild(accText('h3', 'int-title', 'Integrations'));
   if (shown.length) head.appendChild(intFindBox());
-  var picker = accText('div', 'int-picker'), add = accText('button', 'btn small int-add-btn', '+ Add integration'), pop = accText('div', 'int-pop');
+  var picker = accText('div', 'int-picker'), add = accText('button', 'btn page-add int-add-btn', '+ Add integration'), pop = accText('div', 'int-pop');
   add.type = 'button';
   add.id = 'int-add-btn';
   add.setAttribute('aria-haspopup', 'dialog');
@@ -688,18 +704,23 @@ function renderIntegrations(note) {
   pop.hidden = true;
   picker.appendChild(add);
   picker.appendChild(pop);
+  var acts = accText('div', 'int-h-acts');
+  if (INT_SIGNED && intAdmin()) acts.appendChild(intPreviewToggle());
   if (!intRO()) {
-    head.appendChild(picker);
     var mcpTool = intFind(INT_MCP);
     if (mcpTool && intUsable(mcpTool)) {
-      var addMcp = accText('button', 'btn small int-add-mcp', '+ Add custom MCP');
+      var addMcp = accText('button', 'btn sec page-add int-add-mcp', '+ Add custom MCP');
       addMcp.type = 'button';
       addMcp.id = 'int-add-mcp';
       addMcp.addEventListener('click', function () { intPopClose(false); intOpen(INT_MCP, null, 'add'); });
-      head.appendChild(addMcp);
+      acts.appendChild(addMcp);
     }
+    acts.appendChild(picker);
   }
-  if (INT_SIGNED && intAdmin()) head.appendChild(intPreviewToggle());
+  if (acts.firstChild) {
+    if (!intRO()) intActsOrder(acts, picker);
+    head.appendChild(acts);
+  }
   top.appendChild(head);
   if (intRO()) top.appendChild(intViewNote('int-ro-list'));
   top.appendChild(accText('p', 'muted int-sub', live + ' connected \u00b7 ' + need + (need === 1 ? ' needs attention' : ' need attention')));
@@ -762,7 +783,6 @@ function renderIntegrations(note) {
     e.preventDefault();
     list[Math.max(0, Math.min(list.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))].focus();
   });
-  markIntegCount(INTEG);
 }
 var INT_SAVED = {};
 function intSaved(key, flag, at, row) {
@@ -898,6 +918,8 @@ function intPopOpen() {
   pop.appendChild(body);
   pop.hidden = false;
   add.setAttribute('aria-expanded', 'true');
+  var page = document.getElementById('integrations');
+  if (page) page.classList.add('int-picking');
   search.addEventListener('input', function () { intPopFind(pop, search.value); });
   search.addEventListener('keydown', function (e) {
     if (e.key !== 'Enter') return;
@@ -905,6 +927,7 @@ function intPopOpen() {
     e.preventDefault();
     if (seen.length === 1) seen[0].click();
   });
+  if (typeof INT_Q === 'string' && INT_Q) { search.value = INT_Q; intPopFind(pop, INT_Q); }
   search.focus();
   INT_POP_OFF = function (e) { if (!pop.contains(e.target) && !add.contains(e.target)) intPopClose(false); };
   document.addEventListener('click', INT_POP_OFF);
@@ -913,6 +936,8 @@ function intPopClose(back) {
   if (INT_POP_OFF) { document.removeEventListener('click', INT_POP_OFF); INT_POP_OFF = null; }
   var pop = document.getElementById('int-pop'), add = document.getElementById('int-add-btn');
   if (pop) { pop.hidden = true; pop.textContent = ''; }
+  var page = document.getElementById('integrations');
+  if (page) page.classList.remove('int-picking');
   if (!add) return;
   add.setAttribute('aria-expanded', 'false');
   if (back) add.focus();
@@ -998,7 +1023,47 @@ function intSetup(p, panel, open) {
   }
   panel.appendChild(box);
 }
-function intPanelPaint(note) {
+function intPanelRows(saved) {
+  var panel = intPanelEl(), s = INT_PANEL;
+  if (!panel) return;
+  var shown = panel.querySelector('.int-plugset');
+  if (intRO() && shown) shown.remove();
+  if (!s || intRO() || !ADMIN) return;
+  var items = adminItems().filter(function (i) { return i.plugin === s.id; }), old = panel.querySelector('.int-plugset');
+  if (!items.length) { if (old) old.remove(); return; }
+  var sec = el('section', 'adm-grp int-plugset');
+  sec.appendChild(accText('h3', null, 'Settings'));
+  admCards(sec, items);
+  if (old) old.replaceWith(sec); else panel.appendChild(sec);
+  if (saved) { var row = adminRowEl(saved); if (row) row.classList.add('adm-hit'); setTimeout(function () { if (row) row.classList.remove('adm-hit'); }, 1200); }
+}
+function intPanelEnd() {
+  intPanelRows();
+  return true;
+}
+function intOffBanner(said, inst) {
+  said.className = said.className.replace(/\s*\bok\b/g, '') + ' off';
+  said.textContent = '';
+  said.appendChild(accText('span', 'int-off-t', 'Saved, but off: it checks nothing yet. Test the connection, then turn it on.'));
+  var acts = accText('span', 'int-off-acts'), test = accText('button', 'btn sec small int-off-test', 'Test connection'), go = accText('button', 'btn small int-off-on', 'Turn on');
+  test.type = 'button';
+  go.type = 'button';
+  test.addEventListener('click', function () {
+    var b = intPanelEl().querySelector('.int-slot .int-test');
+    if (b) b.click();
+  });
+  go.addEventListener('click', function () {
+    var sw = intPanelEl().querySelector('.int-inst .int-on');
+    if (!sw) return;
+    if (sw.disabled) { intSay(said, 'Confirm the warnings first, then turn it on', true); return; }
+    sw.checked = true;
+    sw.dispatchEvent(new Event('change', {bubbles: true}));
+  });
+  acts.appendChild(test);
+  acts.appendChild(go);
+  said.appendChild(acts);
+}
+function intPanelPaint(note, off) {
   var s = INT_PANEL, panel = intPanelEl(), p = s && intFind(s.id);
   if (!p || !panel) { intClose(false); return false; }
   var insts = intList(p.instances), usable = intUsable(p), fields = intList(p.fields), cur = null;
@@ -1027,19 +1092,17 @@ function intPanelPaint(note) {
   var said = accText('p', 'adm-msg ok int-panel-note', note || '');
   said.setAttribute('role', 'status');
   panel.appendChild(said);
+  if (off && cur) intOffBanner(said, cur);
   if (!usable) return true;
   if (!fields.length) {
     panel.appendChild(accText('p', 'adm-help int-nofields', 'Nothing to set up: this plug-in needs no instance.'));
     if (p.enabled !== true) panel.appendChild(intTurnOn(p));
-    return true;
+    return intPanelEnd();
   }
-  var row = accText('div', 'int-irow int-ilist'), lh = accText('div', 'int-ilist-h'), add = accText('button', 'btn sec small int-add'), plus = accText('span', 'int-add-i', '+');
+  var row = accText('div', 'int-irow int-ilist'), lh = accText('div', 'int-ilist-h'), add = accText('button', 'btn page-add int-add', '+ Add instance');
   lh.appendChild(accText('h3', 'int-ilist-t', 'Instances' + (insts.length ? ' \u00b7 ' + insts.length : '')));
   row.appendChild(lh);
   add.type = 'button';
-  plus.setAttribute('aria-hidden', 'true');
-  add.appendChild(plus);
-  add.appendChild(document.createTextNode(' Add instance'));
   add.setAttribute('aria-pressed', String(!cur));
   add.addEventListener('click', function () { INT_PANEL.name = null; intPanelPaint(); intFocusFirst(); });
   if (insts.length) {
@@ -1063,7 +1126,7 @@ function intPanelPaint(note) {
   intForm(slot, p, cur);
   if (p.id === INT_MCP && cur) intMcpMount(panel, p, cur);
   if (p.id === 'slack' && !intRO()) intSlackRedraw(panel);
-  return true;
+  return intPanelEnd();
 }
 function intCard(p, i, cur, said) {
   var sel = !!cur && cur.name === i.name, ranked = !!((p.checks || []).length || (p.tools || []).length), h = intInstHealth(p, i);
@@ -1118,12 +1181,40 @@ function intTurnOn(p) {
   });
   return acts;
 }
+function intKeepForm(form) {
+  if (!form) return function () {};
+  var fields = [], checks = [];
+  form.querySelectorAll('.int-field[data-key]').forEach(function (w) {
+    var input = w.querySelector('.int-in');
+    if (input) fields.push([w.dataset.key, input.value, w.dataset.clear || '']);
+  });
+  form.querySelectorAll('.int-check').forEach(function (c) { checks.push([c.dataset.check, c.checked]); });
+  return function () {
+    var now = intPanelEl() && intPanelEl().querySelector('.int-slot .int-form');
+    if (!now) return;
+    fields.forEach(function (f) {
+      now.querySelectorAll('.int-field[data-key]').forEach(function (w) {
+        var input = w.querySelector('.int-in');
+        if (w.dataset.key !== f[0] || !input) return;
+        input.value = f[1];
+        if (f[2]) w.dataset.clear = f[2];
+      });
+    });
+    checks.forEach(function (c) {
+      now.querySelectorAll('.int-check').forEach(function (b) { if (b.dataset.check === c[0]) b.checked = c[1]; });
+    });
+  };
+}
+function intDirty(form, p, inst) {
+  var values = intValues(form, 'edit');
+  return Object.keys(values).some(function (k) { return values[k] !== null; }) || !intSameSet(intOffChecks(form), intStoredOff(p, inst));
+}
 function intInstHead(p, inst) {
   var box = accText('div', 'int-inst'), line = accText('div', 'int-inst-h');
   box.dataset.name = inst.name;
-  line.appendChild(accText('b', 'int-iname', inst.name));
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-label', inst.name);
   var ranked = !!((p.checks || []).length || (p.tools || []).length);
-  if (inst.primary && ranked && p.id !== INT_MCP) line.appendChild(accText('span', 'tag k-act int-primary', 'primary'));
   line.appendChild(accText('span', 'tag plain int-src', String(inst.source || '')));
   var label = accText('label', 'int-on-l'), on = document.createElement('input');
   on.type = 'checkbox';
@@ -1151,19 +1242,25 @@ function intInstHead(p, inst) {
   rmsg.setAttribute('role', 'status');
   line.appendChild(rmsg);
   box.appendChild(line);
-  var h = intInstHealth(p, inst);
-  if (h && !h.none) box.appendChild(intHealthEl(h, 'int-ihealth'));
   if (inst.problem) box.appendChild(accText('p', 'adm-msg bad int-problem', String(inst.problem)));
   on.addEventListener('change', async function () {
-    var want = on.checked, mcp = intMcpBoxOf(p);
+    var want = on.checked, mcp = intMcpBoxOf(p), form = intPanelEl().querySelector('.int-slot .int-form');
     if (mcp && !intMcpClaim(mcp, rmsg)) { on.checked = !want; return; }
+    if (form && want && intDirty(form, p, inst)) {
+      if (mcp) delete mcp.dataset.busy;
+      on.checked = !want;
+      intSay(rmsg, 'Save your changes first', true);
+      return;
+    }
     intHold(on);
     on.disabled = true;
     intSay(rmsg, 'Saving\u2026', false);
     try {
+      var keep = form && intDirty(form, p, inst) ? intKeepForm(form) : null;
       var done = await adminApi('PATCH', intBase(p) + '/instances/' + encodeURIComponent(inst.name), {enabled: want});
       if (done && done.instance && typeof done.instance.enabled === 'boolean') intSaved('i:' + p.id + '/' + inst.name, done.instance.enabled, done.instance.updatedAt);
       await intRepaint(inst.name + (want ? ' switched on' : ' switched off'), '.int-on');
+      if (keep) keep();
     } catch (e) {
       on.checked = !want;
       on.disabled = false;
@@ -1264,7 +1361,11 @@ function intFail(form, e, fallback) {
   if (w && w.hidden) w = null;
   intSay(form.querySelector('.int-form-msg'), '', false);
   if (w && w.closest('details')) w.closest('details').open = true;
-  if (w) intSay(w.querySelector('.int-field-msg'), e.detail || fallback, true);
+  if (w) {
+    intSay(w.querySelector('.int-field-msg'), e.detail || fallback, true);
+    var bad = w.querySelector('.int-in, .int-name-in');
+    if (bad) bad.setAttribute('aria-invalid', 'true');
+  }
   else intSay(form.querySelector('.int-form-msg'), e && e.detail ? e.detail : fallback, true);
 }
 function intBusy(form, on) {
@@ -1288,7 +1389,7 @@ function intFormHtml(p, inst) {
     by[g] += html;
   });
   var top = (by[''] || order.length === 1) ? '' : order[1];
-  if (!inst) by[top] = '<div class="int-field int-name" data-key="name"><div class="int-lrow"><label for="int-' + esc(p.id) + '-name">Name<span class="int-req"> *</span></label></div><input id="int-' + esc(p.id) + '-name" class="int-name-in" type="text" maxlength="20" autocomplete="off"><span class="adm-msg int-field-msg" role="status"></span></div>' + by[top];
+  if (!inst) by[top] = '<div class="int-field int-name" data-key="name"><div class="int-lrow"><label for="int-' + esc(p.id) + '-name">Name<span class="int-req"> *</span></label></div><input id="int-' + esc(p.id) + '-name" class="int-name-in" type="text" maxlength="20" autocomplete="off" placeholder="e.g. prod-eu" aria-describedby="int-' + esc(p.id) + '-name-rule"><p class="adm-help int-name-rule" id="int-' + esc(p.id) + '-name-rule">1 to 20 lower-case letters, digits or dashes, starting and ending with a letter or digit</p><span class="adm-msg int-field-msg" role="status"></span></div>' + by[top];
   order.forEach(function (g) { if (by[g]) h += intGroupHtml(p, g, by[g]); });
   if (intMovable(p, inst)) h += '<div class="int-field int-move" data-key="move-browser"><span class="adm-help int-move-t">Move this to a Headless browser integration</span><button type="button" class="btn sec small int-move-b">Move</button><span class="adm-msg int-move-msg" role="status"></span></div>';
   var checks = intShownChecks(p, inst), off = inst ? intList(inst.offChecks) : [];
@@ -1299,6 +1400,7 @@ function intFormHtml(p, inst) {
   }
   if (adv) h += '<details class="int-adv"' + (open ? ' open' : '') + '><summary class="int-adv-h">Advanced</summary><div class="int-adv-b">' + adv + '</div></details>';
   var hint = '';
+  if (!inst && p.id !== INT_MCP) h += '<label class="int-turn"><input type="checkbox" class="int-turn-on"><span>Turn on after saving</span></label>';
   h += '<div class="int-foot"><p class="int-result" role="status" hidden></p><span class="adm-msg int-form-msg" role="status"></span><div class="int-foot-row"><div class="int-test-row"><button type="button" class="btn sec small int-test">Test connection</button>';
   if (p.id === 'mail-server' && !intRO()) {
     var mailable = !!inst && inst.enabled && p.enabled && !inst.problem;
@@ -1307,9 +1409,7 @@ function intFormHtml(p, inst) {
   }
   if (inst && inst.source === 'admin') h += '<button type="button" class="btn sec small int-del">Delete</button>';
   h += '</div><div class="int-acts int-foot-acts">';
-  if (!inst) h += '<button type="button" class="btn sec small int-cancel">Cancel</button>';
   h += '<button type="submit" class="btn small int-save">Save</button>';
-  if ((!inst || !inst.enabled) && p.id !== INT_MCP) h += '<button type="button" class="btn small int-save-on">Save &amp; turn on</button>';
   return h + '</div></div>' + hint + '</div></form>';
 }
 function intMovable(p, inst) {
@@ -1337,7 +1437,10 @@ function intForm(slot, p, inst) {
   var form = slot.querySelector('form'), result = form.querySelector('.int-result');
   if (inst) intLockFields(form, inst);
   intShowIf(form);
-  form.addEventListener('input', function () { intShowIf(form); });
+  form.addEventListener('input', function (e) {
+    if (e.target && e.target.removeAttribute) e.target.removeAttribute('aria-invalid');
+    intShowIf(form);
+  });
   form.addEventListener('change', function () { intShowIf(form); });
   form.querySelectorAll('.int-clear').forEach(function (b) {
     b.addEventListener('click', function () {
@@ -1353,13 +1456,6 @@ function intForm(slot, p, inst) {
   intWidgets(form);
   intMoveBrowser(form, p, inst);
   form.querySelectorAll('.int-sug').forEach(function (b) { intPicker(form, p, inst, b.closest('.int-field')); });
-  var cancel = form.querySelector('.int-cancel');
-  if (cancel) cancel.addEventListener('click', function () {
-    if (!intList(p.instances).length) { intClose(true); return; }
-    INT_PANEL.name = undefined;
-    intPanelPaint();
-    intFocusFirst();
-  });
   form.querySelector('.int-test').addEventListener('click', async function () {
     var testBtn = this, ask = window.__skopaxConfirm;
     if (p.testPosts && typeof ask === 'function') {
@@ -1382,6 +1478,8 @@ function intForm(slot, p, inst) {
       if (!intSameSet(off, inst ? intStoredOff(p, inst) : [])) sent.offChecks = off;
       var r = await adminApi('POST', intBase(p) + '/test', sent);
       intSay(result, (r.ok ? '\u2713 ' : '') + r.summary + ' \u00b7 ' + Math.round(Number(r.ms) || 0) + ' ms', !r.ok);
+      var turn = form.querySelector('.int-turn-on');
+      if (turn && r.ok) turn.checked = true;
     } catch (e) {
       result.hidden = true;
       result.textContent = '';
@@ -1410,9 +1508,7 @@ function intForm(slot, p, inst) {
     intBusy(form, false);
     intGiveBack(pressed);
   });
-  form.addEventListener('submit', function (e) { e.preventDefault(); intSave(form, p, inst, false); });
-  var on = form.querySelector('.int-save-on');
-  if (on) on.addEventListener('click', function () { intSave(form, p, inst, true); });
+  form.addEventListener('submit', function (e) { e.preventDefault(); intSave(form, p, inst, !!(form.querySelector('.int-turn-on') || {}).checked); });
   var del = form.querySelector('.int-del');
   if (del) del.addEventListener('click', function () { intDelete(form, p, inst); });
 }
@@ -1524,6 +1620,14 @@ async function intSave(form, p, inst, turnOn) {
       intWant(reopen[0]);
       INT_MCP_NOTE = reopen[1];
       await loadIntegrations(said);
+      return;
+    }
+    if (!inst) {
+      await loadIntegrations();
+      if (INT_PANEL && INT_PANEL.id === p.id) {
+        INT_PANEL.name = name;
+        if (intPanelPaint(turnOn ? 'Added and turned on' : 'Added', !turnOn && p.id !== INT_MCP)) intFocusFirst('.int-itab[aria-selected="true"]');
+      }
       return;
     }
     await loadIntegrations(said);
@@ -1749,15 +1853,8 @@ function intMcpStatus(cls) {
 function intMcpGate(p, inst, v) {
   var panel = intPanelEl(), ok = !!(v.confirm && v.confirm.current === true);
   if (!panel || inst.enabled) return;
-  var on = panel.querySelector('.int-inst .int-on'), form = panel.querySelector('.int-slot .int-form'), save = form && form.querySelector('.int-save'), more = form && form.querySelector('.int-save-on');
+  var on = panel.querySelector('.int-inst .int-on');
   if (on) on.disabled = !ok;
-  if (!save) return;
-  if (ok && !more) {
-    more = accText('button', 'btn small int-save-on', 'Save & turn on');
-    more.type = 'button';
-    save.after(more);
-    more.addEventListener('click', function () { intSave(form, p, inst, true); });
-  } else if (!ok && more) more.remove();
 }
 function intMcpIdentity(v) {
   var panel = intPanelEl(), form = panel && panel.querySelector('.int-slot .int-form'), w = form && intFieldOf(form, 'chat-role'), input = w && w.querySelector('.int-in');

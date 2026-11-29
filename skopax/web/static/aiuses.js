@@ -85,13 +85,14 @@ function aiuProvider(p) {
   if (p.indexOf('bedrock:') === 0) return AIU_PROVIDERS.bedrock;
   return p.indexOf('compat:') === 0 ? p.slice(7) : p;
 }
-function aiuSection() {
+function aiuSection(kind) {
+  var guard = kind === 'guard', rows = AIUSES.filter(function (u) { return guard === (u.use === AIU_GUARD); });
   var s = el('section', 'adm-grp ai-grp aiu');
-  s.dataset.group = 'Who does what';
-  var h = accText('h3', null, 'Who does what');
+  s.dataset.group = guard ? 'Guard model' : 'Who does what';
+  var h = accText('h3', null, guard ? 'Guard model' : 'Who does what');
   h.id = 'aiu-h';
   s.appendChild(h);
-  s.appendChild(accText('p', 'adm-help adm-model-summary', cardModelSummary()));
+  if (!guard) s.appendChild(accText('p', 'adm-help adm-model-summary', cardModelSummary()));
   var box = el('div', 'aiu-box'), table = el('table', 'aiu-t'), head = document.createElement('thead'), hr = document.createElement('tr'), body = document.createElement('tbody');
   table.setAttribute('aria-labelledby', h.id);
   AIU_HEADS.forEach(function (t) {
@@ -101,10 +102,11 @@ function aiuSection() {
   });
   head.appendChild(hr);
   table.appendChild(head);
-  AIUSES.forEach(function (u) { body.appendChild(aiuRow(u)); });
+  rows.forEach(function (u) { body.appendChild(aiuRow(u)); });
   table.appendChild(body);
   box.appendChild(table);
   s.appendChild(box);
+  if (guard) rows.forEach(function (u) { if (u.use === AIU_GUARD) { var wide = aiuGuard(aiuId(u.use)); wide.classList.add('aiu-guard-wide'); s.appendChild(wide); } });
   return s;
 }
 function aiuFailed() { return accText('p', 'adm-msg bad aiu-failed', 'The uses table did not load; open the tab again.'); }
@@ -176,7 +178,6 @@ function aiuRow(u) {
   if (u.use === AIU_GUARD) aiuNote(model, 'adm-help aiu-guard-sees', AIU_GUARD_SEES, id + '-sees', notes);
   var sel = model.querySelector('select.aiu-in');
   if (u.advisor) model.appendChild(aiuAdvisor(u, id));
-  if (u.use === AIU_GUARD) model.appendChild(aiuGuard(id));
   if (sel && notes.length) sel.setAttribute('aria-describedby', notes.join(' '));
   var said = AIU_SAID[u.use];
   if (said) { msg.textContent = said.text; msg.className = 'adm-msg aiu-msg ' + (said.bad ? 'bad' : 'ok'); delete AIU_SAID[u.use]; }
@@ -277,7 +278,7 @@ function aiuAdvChange(u, f, raw) {
 function aiuAdvPut(u, suffix, value) {
   if (AIU_ADV_BUSY[u.use]) return AIU_CHAIN;
   AIU_ADV_BUSY[u.use] = true;
-  var key = u.setting + suffix, box = document.querySelector('#ai-rows .aiu-adv[data-use="' + u.use + '"]');
+  var key = u.setting + suffix, box = document.querySelector('#set-body .aiu-adv[data-use="' + u.use + '"]');
   if (box) box.querySelectorAll('select, input').forEach(function (c) { c.disabled = true; });
   var run = function () {
     return aiuAdvWrite(u, key, value).catch(function (e) {
@@ -314,7 +315,7 @@ function aiuControls(model, u, i, id, notes, msg) {
   acts.appendChild(msg);
   model.appendChild(sel);
   model.appendChild(acts);
-  var meta = el('div', 'aiu-meta', admMeta(i));
+  var meta = el('div', 'aiu-meta', admMeta(i, true));
   model.appendChild(meta);
   if (i.help) {
     var help = el('div', 'aiu-help', admHelp(i.help));
@@ -372,7 +373,7 @@ function aiuSelect(u, i, id) {
   aiuPick(sel, cur, i);
   return sel;
 }
-function aiuRowEl(use) { return [].filter.call(document.querySelectorAll('#ai-rows .aiu-row'), function (r) { return r.dataset.use === use; })[0] || null; }
+function aiuRowEl(use) { return [].filter.call(document.querySelectorAll('#set-body .aiu-row'), function (r) { return r.dataset.use === use; })[0] || null; }
 function aiuSave(u, i) {
   var value = AIU_EDIT[u.use];
   if (value == null) return AIU_CHAIN;

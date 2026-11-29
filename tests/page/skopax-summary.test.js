@@ -40,7 +40,7 @@ async function theSummaryShowsOnlyTheStateBadgeAndLinks() {
 
   //then
   assert.deepStrictEqual([...reco.children].map((c) => c.className), ['brief-top']);
-  assert.strictEqual(reco.querySelector('.sev').textContent, 'Warning');
+  assert.strictEqual(reco.querySelector('.sev').textContent, 'All clear', 'with nothing open the badge agrees with Nothing open, whatever level the server summary says');
   assert.ok(!/first line|second line|note one|Written|Show all/.test(reco.textContent), 'no summary text, time or fold: ' + reco.textContent);
   assert.strictEqual(reco.querySelector('.brief-when').textContent, 'Nothing open');
   assert.ok(!reco.classList.contains('folded'));

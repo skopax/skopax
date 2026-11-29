@@ -272,7 +272,7 @@ def test_the_page_ask_cap_is_an_admin_setting_that_applies_at_once(client: TestC
 
     # then
     assert saved.status_code == 200 and codes == [201, 201, 429]
-    assert over.json()['detail'] == '2 asks an hour is the cap (Admin \u203a Investigator, Page asks per hour); try again later'
+    assert over.json()['detail'] == '2 asks an hour is the cap (Settings \u203a AI & Investigator \u203a Spend & reports, Page asks per hour); try again later'
     assert raised.status_code == 201, 'a higher cap lets the next ask through without a restart'
     assert 'Page asks per hour' in shown
 
@@ -386,7 +386,7 @@ def test_the_chat_message_length_is_an_admin_setting_for_the_chat_the_page_ask_a
     me = client.get('/api/me').json()
 
     # then
-    assert ask.status_code == 413 and ask.json()['detail'] == 'a question is at most 120 characters (Admin \u203a Investigator, Chat message length)'
+    assert ask.status_code == 413 and ask.json()['detail'] == 'a question is at most 120 characters (Settings \u203a AI & Investigator \u203a Spend & reports, Chat message length)'
     assert fits.status_code == 201
     assert longer.status_code == 201, 'raised past the old 1000 without a restart'
     assert me['chatMax'] == 2000, 'the page sets its ask inputs from it'

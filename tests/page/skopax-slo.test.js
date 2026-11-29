@@ -100,12 +100,14 @@ async function theSlosRowSitsInTheFoldedMoreGroupAndLoadsForTheHealthMarkOnly() 
   const order = [...b.doc.querySelectorAll('#snav a.tab[data-tab]')].map((t) => t.dataset.tab);
   const more = b.doc.querySelector('#snav .s-grp[data-grp="more"]');
   const early = sloCalls(b.calls).map((c) => c[1]);
+  const startedFolded = more.classList.contains('folded');
   //when
   await open(b);
   //then
   assert.deepStrictEqual(order.slice(order.indexOf('svcs'), order.indexOf('reps') + 1), ['svcs', 'info', 'lat', 'rels', 'reps'], 'Observe keeps its five rows');
   assert.deepStrictEqual([...more.querySelectorAll('a.tab[data-tab]')].map((t) => t.dataset.tab), ['slos', 'review', 'docs']);
-  assert.ok(more.classList.contains('folded'), 'More starts folded');
+  assert.ok(startedFolded, 'More starts folded');
+  assert.ok(!more.classList.contains('folded'), 'and opens while the SLOs page is current, so its row is never alone under a folded header');
   assert.strictEqual(b.doc.getElementById('tab-slos').textContent.replace(/[0-9\u2013\/ ]/g, ''), 'SLOs');
   assert.deepStrictEqual(early, ['/api/slos'], 'the cache route is read once at start, for the row health only');
   assert.deepStrictEqual(sloCalls(b.calls).map((c) => c[1]), ['/api/slos', '/api/slos'], 'and once more when the page opens');
@@ -116,16 +118,16 @@ async function theSlosRowSitsInTheFoldedMoreGroupAndLoadsForTheHealthMarkOnly() 
   console.log('PASS the SLOs row sits in the folded More group and the page opens from it');
 }
 
-async function aLinkToAnSloOpensItsPageAndRowWhileMoreIsFolded() {
+async function aLinkToAnSloOpensItsPageAndRowAndMoreOpensForIt() {
   //given
   const b = await boot({hash: '#t=slos/checkout-latency'});
   //then
-  assert.ok(b.doc.querySelector('#snav .s-grp[data-grp="more"]').classList.contains('folded'));
+  assert.ok(!b.doc.querySelector('#snav .s-grp[data-grp="more"]').classList.contains('folded'), 'More is open while the SLOs page is current');
   assert.ok(!b.doc.getElementById('panel-slos').hidden);
   assert.deepStrictEqual(rowsOf(b.doc).filter((r) => r.getAttribute('aria-current') === 'true').map((r) => r.dataset.id), ['checkout-latency']);
   assert.strictEqual(b.doc.getElementById('tab-slos').getAttribute('aria-current'), 'page');
   b.dom.window.close();
-  console.log('PASS a link to an SLO opens its row with More folded');
+  console.log('PASS a link to an SLO opens its row, and More opens for it');
 }
 
 async function aBurningSloMarksItsRowAndTheFoldedMoreHeading() {
@@ -570,7 +572,7 @@ async function everyTextOfThePageIsTranslatedInTheFourLanguages() {
 
 (async () => {
   await theSlosRowSitsInTheFoldedMoreGroupAndLoadsForTheHealthMarkOnly();
-  await aLinkToAnSloOpensItsPageAndRowWhileMoreIsFolded();
+  await aLinkToAnSloOpensItsPageAndRowAndMoreOpensForIt();
   await aBurningSloMarksItsRowAndTheFoldedMoreHeading();
   await oneRowPerSloSortedWorstFirstWhateverOrderTheServerSends();
   await aRowShowsAttainmentAgainstTargetTheBudgetBarAndTheBurnRates();

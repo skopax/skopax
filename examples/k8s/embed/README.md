@@ -25,7 +25,7 @@ Apply everything into the namespace of Skopax. The policies select the Skopax po
 2. Apply the volume and the network policy: `kubectl apply -f pvc.yaml -f networkpolicy.yaml`.
 3. Run the fetch Job and wait for it: `kubectl apply -f model-fetch-job.yaml`, then `kubectl wait --for=condition=complete job/skopax-embed-model-fetch --timeout=30m`. The Job needs to reach `huggingface.co` over https, and its pod is not covered by the embed policy. If your cluster denies egress by default, allow that Job's pod for the time it runs. It prints `ok <file>` for each file, and it stops with `sha256 mismatch` if a file is not the pinned one.
 4. Apply the service and the Deployment: `kubectl apply -f service.yaml -f deployment.yaml`. The volume can be mounted by one node at a time, so the Deployment waits for the Job to finish first.
-5. Point Skopax at it: `SKOPAX_EMBED_URL=http://skopax-embed` (the Service listens on port 80) and `SKOPAX_EMBED_API_KEY` from the same Secret. Then turn on Search by meaning in Admin > Features.
+5. Point Skopax at it: `SKOPAX_EMBED_URL=http://skopax-embed` (the Service listens on port 80) and `SKOPAX_EMBED_API_KEY` from the same Secret. Then turn on Search by meaning in Settings.
 
 The Job image `docker.io/library/alpine:3.21` is pinned by digest and is only a download tool; mirror it in your own registry if your policy asks for that.
 

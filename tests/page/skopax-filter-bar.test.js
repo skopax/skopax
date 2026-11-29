@@ -28,7 +28,7 @@ async function boot(hash, stored, view, lang, serve) {
   serve = serve || {rev: 1, state: state(1)};
   const vc = new VirtualConsole();
   vc.on('jsdomError', (e) => errors.push(String(e.message || e)));
-  const dom = new JSDOM(pageHtml(TEMPLATE, {view: view || 'board'}).replace('/*__SKOPAX_DATA__*/', JSON.stringify(serve.state)), {
+  const dom = new JSDOM(pageHtml(TEMPLATE, {view: view || 'list'}).replace('/*__SKOPAX_DATA__*/', JSON.stringify(serve.state)), {
     url: 'https://skopax.example.com/' + (hash || '#t=anoms/open'), runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
       if (lang) {
@@ -69,7 +69,7 @@ const said = (doc, g) => btn(doc, g).textContent.replace(/\s+/g, ' ').trim();
 const isOpen = (doc, g) => btn(doc, g).getAttribute('aria-expanded') === 'true' && !pop(doc, g).hidden;
 const chips = (doc) => [...doc.querySelectorAll('#bf-main .qf-c')];
 const chip = (doc, name) => chips(doc).find((b) => b.querySelector('.lbl').textContent === name);
-const shown = (doc) => [...doc.querySelectorAll('#anoms .tile')].map((t) => t.dataset.key).sort();
+const shown = (doc) => [...doc.querySelectorAll('#anoms .tile, #anoms article.inc')].map((t) => t.dataset.key).sort();
 const key = (w, el, k) => el.dispatchEvent(new w.KeyboardEvent('keydown', {key: k, bubbles: true, cancelable: true}));
 const type = (w, input, text) => { input.value = text; input.dispatchEvent(new w.Event('input', {bubbles: true})); };
 const css = () => fs.readFileSync(TEMPLATE, 'utf8');
@@ -89,7 +89,8 @@ async function theBarShowsMineFiveListsAndTheViewSwitch() {
   //then
   assert.deepStrictEqual(chips(doc).map((b) => b.querySelector('.lbl').textContent), ['Mine']);
   assert.deepStrictEqual(groups, [['Status: Open 3', 'menu', 'false', true, true], ['Severity', 'menu', 'false', true, true], ['Tags', 'menu', 'false', true, true], ['Assignee', 'menu', 'false', true, true], ['Type', 'menu', 'false', true, true]]);
-  assert.deepStrictEqual(parts, ['bf-main', 'bf-lists', 'fb-clear-all', 'card-view'], 'the Mine chip, the five lists, Clear all, then the Board/List switch at the row end');
+  assert.deepStrictEqual(parts, ['fb-sheet-btn', 'fb-sheet', 'fb-scrim', 'card-view'], 'the phone Filters button, the sheet that holds the Mine chip, the five lists and Clear all, then the Board/List switch at the row end');
+  assert.deepStrictEqual([...doc.querySelector('#fb-sheet .fb-sheet-b').children].map((n) => n.id), ['bf-main', 'bf-lists', 'fb-clear-all'], 'inside the sheet: the Mine chip, the five lists, Clear all');
   assert.ok(doc.getElementById('card-search').parentNode.contains(row), 'the row sits with the search box');
   assert.strictEqual(doc.getElementById('fb-clear-all').hidden, true, 'no Clear all with nothing picked');
   assert.deepStrictEqual(view, ['Board', 'List']);
@@ -537,7 +538,7 @@ async function theListsAreTranslated() {
   const sevName = said(doc, 'sev');
 
   //then
-  assert.deepStrictEqual(names, [tr['Status'] + ': ' + tr['All'] + ' 5', tr['Tags'], tr['Type']]);
+  assert.deepStrictEqual(names, [tr['Status'], tr['Tags'], tr['Type']], 'on the board every column shows, so Status has no pick to say');
   assert.strictEqual(who, tr['{0} ({1})'].replace('{0}', tr['Assignee']).replace('{1}', '2'));
   assert.strictEqual(x, tr['Clear {0} filter'].replace('{0}', tr['Assignee']));
   assert.strictEqual(mine, tr['Mine']);

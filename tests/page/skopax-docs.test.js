@@ -164,7 +164,7 @@ async function theAdminLinksPointAtHeadingsThatExistInTheDocs() {
     assert.ok(fs.existsSync(path.join(ROOT, 'docs', m[1])), 'the file exists: ' + m[1]);
     assert.ok(slugs(m[1]).indexOf(m[2]) >= 0, 'the anchor is a heading of ' + m[1] + ': #' + m[2]);
   });
-  ['Connect', 'Settings', 'Investigator', 'Access', 'Workspaces', 'Set up email', 'single sign-on'].forEach((place) => assert.ok(admin.textContent.indexOf(place) >= 0, 'For admins names ' + place));
+  ['Settings > Integrations', 'Settings > Slack & Chat', 'Settings > AI & Investigator', 'Settings > Access', 'Settings > Workspace', 'Set up email', 'single sign-on'].forEach((place) => assert.ok(admin.textContent.indexOf(place) >= 0, 'For admins names ' + place));
   assert.deepStrictEqual(errors, []);
   w.close();
   console.log('PASS every admin link points at a docs file and heading that exist');
@@ -232,13 +232,13 @@ async function theInvestigatorLinesShowItsModeAndDailyCapForEveryone() {
   w.docsInv(board({enabled: false, problem: 'key'}));
 
   //then
-  assert.ok(/does not run/.test(line()) && /no AI key yet/.test(line()) && /Admin > Investigator/.test(line()) && !/runs in/.test(line()), 'no key says it does not run, why and where to fix it: ' + line());
+  assert.ok(/does not run/.test(line()) && /no AI key yet/.test(line()) && /Settings > AI & Investigator > Providers & keys/.test(line()) && !/runs in/.test(line()), 'no key says it does not run, why and where to fix it: ' + line());
 
   //when
   w.docsInv(board({enabled: false, problem: 'model'}));
 
   //then
-  assert.ok(/does not run/.test(line()) && /model is not known/.test(line()) && /Admin > Investigator/.test(line()), 'an unknown model: ' + line());
+  assert.ok(/does not run/.test(line()) && /model is not known/.test(line()) && /Settings > AI & Investigator > Models/.test(line()), 'an unknown model: ' + line());
 
   //when
   w.docsInv(board({enabled: false}));
@@ -392,7 +392,7 @@ async function searchingLangfuseFindsTheTracingStepsAndTheirDocs() {
   assert.ok(trace, 'the guide has a Trace Skopax with Langfuse section');
   assert.ok(trace.previousElementSibling.querySelector('h3').textContent.trim() === 'For admins', 'it comes right after For admins');
   assert.ok(trace.querySelectorAll('li').length >= 6, 'it walks through the setup in steps');
-  ['separate Langfuse project', 'Settings > API Keys', 'Connect > Integrations', 'Admin > Investigator', 'Admin > Features', 'not watched', 'Open trace'].forEach((said) => assert.ok(trace.textContent.indexOf(said) >= 0, 'the steps say ' + said));
+  ['separate Langfuse project', 'Settings > API Keys', 'Settings > Integrations', 'Settings > AI & Investigator > Tracing & search', 'not watched', 'Open trace'].forEach((said) => assert.ok(trace.textContent.indexOf(said) >= 0, 'the steps say ' + said));
   const more = trace.querySelector('a[href^="https://github.com/"]');
   assert.strictEqual(more && more.getAttribute('href'), DOCS_BASE + 'plugins.md#langfuse-tracing');
   assert.ok(slugs('plugins.md').indexOf('langfuse-tracing') >= 0, 'the Read more anchor is a heading of plugins.md');

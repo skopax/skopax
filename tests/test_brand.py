@@ -47,7 +47,7 @@ def test_package_and_version():
     old = importlib.util.find_spec('watch' + 'er')
 
     # then
-    assert version == '0.7.11'
+    assert version == '0.8.0'
     assert old is None
 
 
@@ -79,8 +79,8 @@ def test_attribution():
     named, default = dataclasses.replace(settings(), display_name='Acme Ops'), dataclasses.replace(settings(), display_name='Skopax')
 
     # then
-    assert brand.attribution(named) == ('Acme Ops \u00b7 powered by Skopax 0.7.11', 'https://skopax.io')
-    assert brand.attribution(default) == ('Skopax 0.7.11 \u00b7 skopax.io', 'https://skopax.io')
+    assert brand.attribution(named) == ('Acme Ops \u00b7 powered by Skopax 0.8.0', 'https://skopax.io')
+    assert brand.attribution(default) == ('Skopax 0.8.0 \u00b7 skopax.io', 'https://skopax.io')
 
 
 def test_the_shown_version_is_the_release_tag_form_of_the_package_version():
@@ -91,10 +91,10 @@ def test_the_shown_version_is_the_release_tag_form_of_the_package_version():
     shown = {v: brand.display_version(v) for v in versions}
 
     # then
-    assert brand.display_version() == '0.7.11' == brand.display_version(skopax.__version__)
+    assert brand.display_version() == '0.8.0' == brand.display_version(skopax.__version__)
     assert shown == {v: release_version.release_tag(v).removeprefix('v') if release_version.release_tag(v) else v for v in versions}
     assert shown['0.1.0rc1'] == '0.1.0-rc.1' and shown['0.1.0'] == '0.1.0' and shown['0.1.0.post1'] == '0.1.0.post1'
-    assert brand.page_info()['version'] == '0.7.11' and skopax.__version__ == '0.7.11'
+    assert brand.page_info()['version'] == '0.8.0' and skopax.__version__ == '0.8.0'
 
 
 def test_display_name_is_escaped_everywhere(store):
@@ -403,7 +403,8 @@ def test_login_setup_and_the_page_header_show_the_wordmark_and_the_favicon_is_th
     # then
     for text in (login, setup):
         assert '<span class="wordmark" role="img" aria-label="Skopax">' in text and 'wm-light' in text and 'wm-dark' in text
-    assert '<a class="home" href="/" title="Main page"><span class="wordmark" role="img" aria-label="Skopax"><span class="wm-dark"><svg' in page
+    assert '<a class="home" href="/" title="Main page"><span class="wordmark" role="img" aria-label="Skopax"><span class="wm-light"><svg' in page
+    assert '<span class="wm-dark"><svg' in page.split('<span class="wm-light">', 1)[1]
     for text in (page,):
         assert 'rel="icon"' in text and 'href="/icons/mark.svg"' in text and 'data:image/svg+xml' not in text.split('rel="icon"', 1)[1].split('>', 1)[0]
     assert mark.status_code == 200 and mark.headers['content-type'].startswith('image/svg+xml') and mark.text.startswith('<svg')
@@ -589,7 +590,7 @@ def test_a_failing_hide_check_keeps_the_line_and_warns_once(caplog):
     warned = [r.getMessage() for r in caplog.records if r.name == 'skopax.brand']
 
     # then
-    assert seen == (True, True, {'text': 'Skopax 0.7.11 \u00b7 skopax.io', 'href': SITE}, {'text': 'Skopax 0.7.11 \u00b7 skopax.io', 'href': SITE})
+    assert seen == (True, True, {'text': 'Skopax 0.8.0 \u00b7 skopax.io', 'href': SITE}, {'text': 'Skopax 0.8.0 \u00b7 skopax.io', 'href': SITE})
     assert len(warned) == 1 and 'RuntimeError' in warned[0] and 'secret' not in warned[0]
 
 

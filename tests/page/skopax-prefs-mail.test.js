@@ -141,7 +141,7 @@ async function aDisabledSwitchIsNeverShownOn() {
   //when
   setMail({ready: true});
   w.showTab('anoms');
-  w.showTab('prefs');
+  w.setOpen('you-email');
   await wait(100);
 
   //then
@@ -159,7 +159,7 @@ async function openingPreferencesAgainReadsAMailServerSetUpMeanwhile() {
   //when
   setMail({ready: true});
   w.showTab('anoms');
-  w.showTab('prefs');
+  w.setOpen('you-email');
   await wait(100);
 
   //then

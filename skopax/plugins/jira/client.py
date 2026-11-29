@@ -26,6 +26,17 @@ META_PAGE = 50
 META_PAGES = 10
 
 
+class CreateRefused(Refused):
+    def __init__(self, text: str, status: int, fields: list[str] | None = None):
+        super().__init__(text)
+        self.status = status
+        self.fields = list(fields or [])
+
+
+class CreateUnsure(SourceDown):
+    unsure = True
+
+
 def denied_text(part: str, status: int) -> str:
     return msg('jira.denied', part=part, status=status, permission=PERMISSIONS[part])
 
@@ -103,19 +114,21 @@ class Jira:
             reply = remote.call(self.transport, 'POST', f'{base}/rest/api/3/issue', self._auth(), {'fields': fields}, timeout=CALL_TIMEOUT_S)
         except HttpError as e:
             if e.code == 404:
-                raise Refused(CREATE_MISSING) from None
+                raise CreateRefused(CREATE_MISSING, e.code) from None
             if e.code in DENIED:
-                raise Refused(msg('jira.create_denied_invalid' if e.code == 401 else 'jira.create_denied', status=e.code)) from None
-            said, fields = refusal_of(e.body)
+                raise CreateRefused(msg('jira.create_denied_invalid' if e.code == 401 else 'jira.create_denied', status=e.code), e.code) from None
+            said, found = refusal_of(e.body)
             if said:
-                log.warning('Jira refused the create with HTTP %d on the fields %s', e.code, ', '.join(fields) or '-')
-                raise Refused(f'Jira answered HTTP {e.code} to the create: {said}') from None
-            raise Refused(f'Jira answered HTTP {e.code} to the create; check the project, parent, sprint and the field values the server sends') from None
-        except Unreachable:
-            raise SourceDown(msg('enrich.unreachable', source='Jira')) from None
+                log.warning('Jira refused the create with HTTP %d on the fields %s', e.code, ', '.join(found) or '-')
+                raise CreateRefused(f'Jira answered HTTP {e.code} to the create: {said}', e.code, found) from None
+            raise CreateRefused(f'Jira answered HTTP {e.code} to the create; check the project, parent, sprint and the field values the server sends', e.code) from None
+        except Unreachable as e:
+            if getattr(e, 'not_sent', False):
+                raise SourceDown(msg('enrich.unreachable', source='Jira')) from None
+            raise CreateUnsure(msg('enrich.unreachable', source='Jira')) from None
         key = (reply.body or {}).get('key')
         if not key:
-            raise Refused('Jira created nothing: no key in the answer')
+            raise CreateRefused('Jira created nothing: no key in the answer', 200)
         return str(key)
 
     def _write(self, part: str, path: str, body: dict) -> remote.Reply:

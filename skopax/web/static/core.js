@@ -46,6 +46,7 @@ var TAG_NAMES = {};
 var TECH_TAGS = {developer: 'engineering has to change the code or config of a service', data: 'the data team has to change a pipeline, an Airbyte sync or a DWH table', infra: 'infrastructure has to change (cluster, network, DNS, CI/CD, database server)', analyst: 'an analyst has to decide or specify something first (a requirement, a business rule, a flow or a text)'};
 function tagIds(a) { return (a.tags || []).map(function (t) { return t.id; }); }
 function tagName(id) { return TAG_NAMES[id] || id; }
+function tagBuiltin(id) { return Object.prototype.hasOwnProperty.call(TECH_TAGS, id); }
 var RENDER_EPOCH = 0;
 function bumpRender() { RENDER_EPOCH++; }
 function cardOfBox(box) { var k = box.dataset.key; return CARDS.filter(function (c) { return c.key === k; })[0] || null; }
@@ -64,6 +65,7 @@ function tagBy(t) { return t.by === 'rule' ? 'rule' : t.by === 'pod' ? 'investig
 var UNTAGGED_F = 'tag:-';
 function isTagF(t) { return String(t).startsWith('tag:'); }
 var ME_USER = '';
+var ME_SLACK = false;
 var ME_CHANNEL = '';
 var ME_FEATURES = {}, ME_OFF = {}, ME_CHAT = false, ME_GITLAB = false, ME_CODE_HOST = '';
 var WHO_NAMES = {'who:any': 'Assigned', 'who:me': 'Assigned to me', 'who:none': 'Unassigned'};

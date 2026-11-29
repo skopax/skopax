@@ -10,7 +10,7 @@ function reqWhere(r) { return sourceLabel(r); }
 function reqWho(by) { return String(by || '?').replace(/@.*$/, ''); }
 function reqMeta(r) {
   var bits = [esc(reqWho(r.requestedBy)), esc(reqWhere(r)), esc(dayhm(r.requestedAt))];
-  if (r.run && r.run.usd != null) bits.push(esc(usdText(r.run.usd)));
+  if (r.run && r.run.usd != null && spendOn()) bits.push(esc(usdText(r.run.usd)));
   if (r.run && r.run.toolCalls) bits.push(esc(r.run.toolCalls + (r.run.toolCalls === 1 ? ' tool call' : ' tool calls')));
   return bits.join(' · ');
 }
@@ -40,7 +40,7 @@ function reqGroups(rows) {
 }
 function reqLive(r) { return r.status === 'requested' || r.status === 'processing'; }
 function reqSummary(head, st, meta, extra) {
-  return '<summary class="chev"><span class="tag ' + st[1] + '">' + esc(st[0]) + '</span><span class="req-main"><strong class="req-q" title="' + esc(head.text || '') + '">' + esc(head.text || '') + '</strong>' +
+  return '<summary class="chev"><span class="tag ' + st[1] + '">' + esc(st[0]) + '</span><span class="req-main"><strong class="req-q" data-no-tx title="' + esc(head.text || '') + '">' + esc(head.text || '') + '</strong>' +
     '<span class="muted req-meta">' + meta + '</span></span>' + (extra || '') + '</summary>';
 }
 function reqGroupHtml(g) {
@@ -53,7 +53,7 @@ function reqGroupHtml(g) {
   var places = rows.map(reqWhere).filter(function (w, i, a) { return a.indexOf(w) === i; });
   var meta = esc(who.join(', ')) + ' · ' + esc(places.join(', ')) + ' · ' + esc(daytime(first.requestedAt)) + ' → ' + esc(daytime(last.requestedAt));
   var items = rows.map(function (r) {
-    return '<div class="req-item"><p class="req-iq"><span class="tag ' + reqState(r)[1] + '">' + esc(reqState(r)[0]) + '</span> <strong>' + esc(r.text || '') + '</strong> <span class="muted">' + reqMeta(r) + '</span></p>' + reqAnswer(r) + reqLinks(r) + '</div>';
+    return '<div class="req-item"><p class="req-iq"><span class="tag ' + reqState(r)[1] + '">' + esc(reqState(r)[0]) + '</span> <strong data-no-tx>' + esc(r.text || '') + '</strong> <span class="muted">' + reqMeta(r) + '</span></p>' + reqAnswer(r) + reqLinks(r) + '</div>';
   }).join('');
   return '<details class="box review req req-thread" data-id="' + esc(g.key) + '"' + (open ? ' open' : '') + '>' +
     reqSummary(card ? {text: cardName(card)} : first, st, meta, '<span class="tag plain req-n">' + rows.length + (card ? ' about this card' : ' in thread') + '</span>') +
@@ -63,7 +63,7 @@ function renderRequests(rows) {
   var box = document.getElementById('reqs');
   if (!box) return;
   if (!rows.length) {
-    box.innerHTML = '<p class="muted">No requests yet. Tag @' + esc(brandName()) + ' with a question in any Slack channel it is in, or use Ask the investigator.</p>';
+    box.innerHTML = '<p class="muted">No requests yet. Tag @' + esc(brandName()) + ' with a question in any Slack channel it is in<span class="req-ask-or"' + (typeof invAiReason === 'function' && (invAiReason() || roleLocked()) ? ' hidden' : '') + '>, or use Ask AI</span>.</p>';
     return;
   }
   box.innerHTML = reqGroups(rows).map(reqGroupHtml).join('');

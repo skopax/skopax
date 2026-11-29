@@ -1,0 +1,111 @@
+[
+ {
+  "name": "critical open beside an in-progress high",
+  "cards": [
+   {
+    "key": "log|a|E|1",
+    "sev": "crit",
+    "status": "open"
+   },
+   {
+    "key": "log|b|E|2",
+    "sev": "high",
+    "status": "open",
+    "triage": "progress"
+   }
+  ],
+  "level": "crit",
+  "open": 1
+ },
+ {
+  "name": "only in progress",
+  "cards": [
+   {
+    "key": "log|a|E|1",
+    "sev": "crit",
+    "status": "open",
+    "triage": "progress"
+   }
+  ],
+  "level": "ok",
+  "open": 0
+ },
+ {
+  "name": "only a stopped critical waiting",
+  "cards": [
+   {
+    "key": "log|a|E|1",
+    "sev": "crit",
+    "status": "cleared",
+    "clearedAt": "2026-01-01T00:00:00Z"
+   }
+  ],
+  "level": "warn",
+  "open": 0
+ },
+ {
+  "name": "muted high",
+  "cards": [
+   {
+    "key": "log|a|E|1",
+    "sev": "high",
+    "status": "open",
+    "muted": {
+     "until": "2099-01-01T00:00:00Z"
+    }
+   }
+  ],
+  "level": "ok",
+  "open": 0
+ },
+ {
+  "name": "investigating critical and a warning",
+  "cards": [
+   {
+    "key": "log|a|E|1",
+    "sev": "crit",
+    "status": "open",
+    "triage": "investigating"
+   },
+   {
+    "key": "log|b|E|2",
+    "sev": "warn",
+    "status": "open"
+   }
+  ],
+  "level": "crit",
+  "open": 2
+ },
+ {
+  "name": "a child merged under an open parent",
+  "cards": [
+   {
+    "key": "log|a|E|1",
+    "sev": "warn",
+    "status": "open"
+   },
+   {
+    "key": "log|b|E|2",
+    "sev": "crit",
+    "status": "open",
+    "parent": "log|a|E|1"
+   }
+  ],
+  "level": "warn",
+  "open": 1
+ },
+ {
+  "name": "handled and nothing else",
+  "cards": [
+   {
+    "key": "log|a|E|1",
+    "sev": "high",
+    "status": "cleared",
+    "triage": "handled",
+    "clearedAt": "2026-01-01T00:00:00Z"
+   }
+  ],
+  "level": "ok",
+  "open": 0
+ }
+]

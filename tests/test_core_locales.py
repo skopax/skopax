@@ -27,7 +27,7 @@ PYTHON_ESCAPES = {'A': 'anchor \\A', 'Z': 'anchor \\Z', 'z': 'anchor \\z', 'G': 
 INLINE_FLAGS = re.compile(r'[aiLmsux-]+[:)]')
 COUNTS = re.compile(r'\{\d+(?:,\d*)?\}')
 OPEN_COUNT = re.compile(r'\{,\d+\}')
-MAIL_HELP = 'Preferences > Email: Email me my notifications is on for every kind once an admin sets up a Mail server. Switch it off, or untick the kinds you do not want. Mail goes only to the address of your own account.'
+MAIL_HELP = 'Settings > You > Email: Email me my notifications is on for every kind once an admin sets up a Mail server. Switch it off, or untick the kinds you do not want. Mail goes only to the address of your own account.'
 
 
 def core(lang: str) -> Locale:

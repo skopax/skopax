@@ -36,6 +36,10 @@ function actsHeldMark() {
   tab.classList.toggle('k-warn', n > 0);
   tab.classList.toggle('k-act', n === 0);
 }
+function slackSections() {
+  var box = document.getElementById('hist-slack');
+  if (box) box.hidden = !ME_SLACK && !sqDrafts().length && !sqSent().length;
+}
 function renderSlackSent() {
   var tb = document.querySelector('#slack-sent tbody');
   if (!tb) return;
@@ -66,6 +70,7 @@ function renderSlackQ() {
     tb.appendChild(tr);
   });
   renderSlackSent();
+  slackSections();
   actsHeldMark();
   if (slackActs) slackActs(tb);
 }

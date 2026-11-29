@@ -104,13 +104,14 @@ def test_core_tab_ids_match_the_page():
     # when
     rows = re.search(r'^var SIDE_ROWS = \{\n(.*?)\n\};', sidebar, re.S | re.M)[1]
     row_ids = set(re.findall(r"^\s*'?([a-z][a-z0-9-]*)'?: \[", rows, re.M))
-    admin_ids = set(re.findall(r"'([a-z][a-z0-9-]*)'", re.search(r'^var ADMIN_TABS = \[([^\]]*)\];', sidebar, re.M)[1]))
+    settings = (WEB / 'static' / 'settings.js').read_text(encoding='utf-8')
+    admin_ids = set(re.findall(r"(?:^|[{,]) ?([a-z]+): '", re.search(r'^var SET_OLD = setMap\(\{([^}]*)\}\);', settings, re.M)[1]))
     panel_ids = set(re.findall(r'id="panel-([a-z][a-z0-9-]*)"', template))
 
     # then
     assert row_ids and admin_ids and not row_ids & admin_ids
-    assert row_ids | admin_ids == set(CORE_TABS)
-    assert panel_ids == set(CORE_TABS)
+    assert row_ids | admin_ids == set(CORE_TABS), 'the old tab ids stay reserved: their links redirect into Settings'
+    assert row_ids <= panel_ids <= set(CORE_TABS)
 
 
 def test_a_page_label_is_stripped_and_a_24_character_one_loads(store):

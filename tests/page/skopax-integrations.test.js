@@ -102,7 +102,7 @@ async function boot(opts) {
 }
 
 async function open(t) {
-  t.doc.getElementById('tab-integrations').click();
+  t.doc.defaultView.setOpen('integrations');
   await wait(120);
 }
 const tile = (doc, id) => [...doc.querySelectorAll('#integrations .int-tile')].filter((s) => s.dataset.id === id)[0];
@@ -142,7 +142,7 @@ async function theTilesShowEveryConnectedPluginWithItsStateHealthAndIcon() {
   const {doc} = t;
 
   //then
-  assert.ok(!doc.getElementById('panel-integrations').hidden, 'the Integrations panel opens');
+  assert.ok(!doc.getElementById('sp-integrations').hidden, 'the Integrations panel opens');
   assert.deepStrictEqual(tiles(doc).map((s) => [s.dataset.id, s.dataset.state]), [['acme', 'on'], ['pager', 'on'], ['gold', 'locked'], ['cracked', 'broken'], ['evil', 'off']], 'connected plug-ins only: not prometheus (no instance), not relic (off, nothing to set up), not odd.module (did not load)');
   const acme = tile(doc, 'acme');
   assert.strictEqual(acme.querySelector('img.ico').getAttribute('src'), '/plugins/acme/icon.svg');
@@ -164,7 +164,7 @@ async function theTilesShowEveryConnectedPluginWithItsStateHealthAndIcon() {
   assert.ok(/feed/.test(doc.querySelector('#adm-notices [data-id="source:feed"]').textContent) && /TimeoutError/.test(doc.querySelector('#adm-notices [data-id="source:feed"]').textContent), 'a failing source shows why');
   assert.ok(!doc.querySelector('#integrations .int-warn') && !doc.querySelector('#integrations .int-source-error'), 'and only there: the page draws no banner of its own');
   assert.ok(!doc.getElementById('integrations').textContent.includes('ImportError'), 'a plug-in that did not load is only in the notices');
-  assert.ok(!doc.querySelector('#panel-integrations .panel-note'), 'no table-era note above the header');
+  assert.ok(!doc.querySelector('#sp-integrations .panel-note'), 'no table-era note above the header');
   assert.deepStrictEqual(t.errors, []);
   t.w.close();
   console.log('PASS Integrations: tiles show the connected plug-ins with icon, category, switch, health and off styling; notices stay in the strip');
@@ -189,7 +189,6 @@ async function theSubtitleCountsAndTheChipsFilterTheTiles() {
 
   //then
   assert.strictEqual(sub, '2 connected ' + DOT + ' 3 need attention', 'connected: acme and pager; pager fails, gold is locked and cracked is broken');
-  assert.strictEqual(doc.getElementById('count-integrations').textContent, '2', 'the sub-nav counts the same');
   assert.deepStrictEqual(labels, [['All', 'true'], ['Metrics', 'false'], ['Alerts', 'false'], ['Tickets', 'false'], ['Other', 'false']], 'All, then the categories present, labelled by the page map');
   assert.deepStrictEqual(metrics, [['acme'], 'true', 'false']);
   assert.deepStrictEqual(other, ['cracked', 'evil'], 'a plug-in without a category counts as Other');
@@ -201,7 +200,6 @@ async function theSubtitleCountsAndTheChipsFilterTheTiles() {
   const u = await boot({catalog: one});
   await open(u);
   assert.strictEqual(u.doc.querySelector('#integrations .int-sub').textContent, '3 connected ' + DOT + ' 1 needs attention');
-  assert.strictEqual(u.doc.getElementById('count-integrations').textContent, '3');
   assert.strictEqual(tile(u.doc, 'prometheus').querySelector('.int-health').textContent, 'Waiting for the first check');
   assert.ok(tile(u.doc, 'prometheus').querySelector('.int-dot.pending'));
   u.w.close();
@@ -409,26 +407,28 @@ async function aPluginWithNothingToSetUpThatIsOffCanBeTurnedOnFromTheCatalog() {
   console.log('PASS Integrations: a plug-in with nothing to set up that is off is turned on from its panel');
 }
 
-async function cancelGoesBackToTheFirstInstanceOrClosesThePanel() {
+async function theAddFormHasNoCancelTheInstanceTabGoesBackAndTheCloseControlCloses() {
   //given
   const t = await boot();
   await open(t);
 
   //when
   addInstance(t, 'acme');
-  inPanel(t.doc, '.int-cancel').click();
+  const noCancel = !inPanel(t.doc, '.int-cancel');
+  itab(t.doc, 'main').click();
   const back = [!wrap(t.doc).hidden, inPanel(t.doc, '.int-itab[aria-selected="true"]').dataset.name, !inPanel(t.doc, '.int-name-in'), inPanel(t.doc, '.int-add').getAttribute('aria-pressed')];
   inPanel(t.doc, '.int-close').click();
   addBtn(t.doc).click();
   pick(t.doc, 'prometheus').click();
-  inPanel(t.doc, '.int-cancel').click();
+  inPanel(t.doc, '.int-close').click();
 
   //then
-  assert.deepStrictEqual(back, [true, 'main', true, 'false'], 'with instances, Cancel shows the first one');
-  assert.ok(wrap(t.doc).hidden && t.doc.activeElement === addBtn(t.doc), 'without one, Cancel closes the panel and focuses the Add button');
+  assert.ok(noCancel, 'the add form has no Cancel');
+  assert.deepStrictEqual(back, [true, 'main', true, 'false'], 'with instances, an instance tab goes back to it');
+  assert.ok(wrap(t.doc).hidden && t.doc.activeElement === addBtn(t.doc), 'the close control closes the panel and focuses the Add button');
   assert.deepStrictEqual(t.calls.filter((c) => c[0] !== 'GET'), [], 'and sends nothing');
   t.w.close();
-  console.log('PASS Integrations: Cancel goes back to the first instance, or closes the panel when there is none');
+  console.log('PASS Integrations: the add form has no Cancel, an instance tab goes back, and the close control closes the panel');
 }
 
 async function theAddFormShowsTokenOnlyForBearerAuth() {
@@ -448,7 +448,7 @@ async function theAddFormShowsTokenOnlyForBearerAuth() {
   assert.strictEqual(field(t.doc, 'token').querySelector('.int-in').type, 'password');
   assert.strictEqual(field(t.doc, 'token').querySelector('.int-in').placeholder, 'not set');
   assert.ok(field(t.doc, 'name') && field(t.doc, 'url') && field(t.doc, 'auth'), 'the name and every field are there');
-  assert.deepStrictEqual([...panel(t.doc).querySelectorAll('.int-form .int-foot button')].map((b) => b.textContent), ['Test connection', 'Cancel', 'Save', 'Save & turn on']);
+  assert.deepStrictEqual([...panel(t.doc).querySelectorAll('.int-form .int-foot button')].map((b) => b.textContent), ['Test connection', 'Save']);
   assert.deepStrictEqual([...panel(t.doc).querySelectorAll('.int-form button')].filter((b) => !b.closest('.int-foot')).map((b) => b.className), ['int-seg-b', 'int-seg-b', 'int-eye'], 'the only other buttons are the field controls');
   assert.ok(inPanel(t.doc, '.int-add').getAttribute('aria-pressed') === 'true' && !inPanel(t.doc, '.int-itab[aria-selected="true"]'), 'the Add instance tab is the one shown');
   t.w.close();
@@ -509,7 +509,7 @@ async function aSwitchUnderASwitchedOffPluginIsDisabledWithItsReasonAndKeepsItsV
 
   //when
   openInstance(t, 'acme', 'main');
-  const off = [inPanel(doc, '.int-on').disabled, inPanel(doc, '.int-on').checked, inPanel(doc, '.int-plugoff').textContent, inPanel(doc, '.int-ihealth').textContent.indexOf('the Acme metrics plug-in is switched off') >= 0];
+  const off = [inPanel(doc, '.int-on').disabled, inPanel(doc, '.int-on').checked, inPanel(doc, '.int-plugoff').textContent, inPanel(doc, '.int-icard.sel .int-icard-h').textContent.indexOf('the Acme metrics plug-in is switched off') >= 0];
   const card = [...panel(doc).querySelectorAll('.int-icard')].map((c) => c.querySelector('.int-icard-s').textContent);
   inPanel(doc, '.int-close').click();
   const calls = t.calls.filter((c) => c[0] === 'PATCH').length;
@@ -523,7 +523,7 @@ async function aSwitchUnderASwitchedOffPluginIsDisabledWithItsReasonAndKeepsItsV
   const other = await boot({catalog: mine});
   await open(other);
   openInstance(other, 'acme', 'east');
-  const east = [inPanel(other.doc, '.int-on').disabled, inPanel(other.doc, '.int-on').checked, !!inPanel(other.doc, '.int-plugoff'), inPanel(other.doc, '.int-ihealth').textContent.indexOf(own) >= 0];
+  const east = [inPanel(other.doc, '.int-on').disabled, inPanel(other.doc, '.int-on').checked, !!inPanel(other.doc, '.int-plugoff'), inPanel(other.doc, '.int-icard.sel .int-icard-h').textContent.indexOf(own) >= 0];
 
   //then
   assert.deepStrictEqual(off, [true, true, 'Plug-in off', true], 'a switch under a plug-in that is off is greyed with the reason beside it, and its stored value stays');
@@ -554,7 +554,7 @@ async function thePlugInOffReasonAndLabelAreTranslated() {
     openInstance(t, 'acme', 'main');
     await wait(30);
     assert.strictEqual(inPanel(t.doc, '.int-plugoff').textContent, want[lang][0], lang + ' label');
-    assert.ok(inPanel(t.doc, '.int-ihealth').textContent.indexOf('Acme metrics') >= 0 && inPanel(t.doc, '.int-ihealth').textContent.indexOf('plug-in is switched off') < 0, lang + ' reason');
+    assert.ok(inPanel(t.doc, '.int-icard.sel .int-icard-h').textContent.indexOf('Acme metrics') >= 0 && inPanel(t.doc, '.int-icard.sel .int-icard-h').textContent.indexOf('plug-in is switched off') < 0, lang + ' reason');
     t.w.close();
   }
   console.log('PASS Integrations: the Plug-in off label and the plug-in off reason are translated into de, es, fr and tr');
@@ -569,9 +569,9 @@ async function theInstanceShowsItsRoleSourceHealthAndProblem() {
 
   //when
   openInstance(t, 'acme', 'main');
-  const main = [!!inPanel(t.doc, '.int-primary'), inPanel(t.doc, '.int-src').textContent, inPanel(t.doc, '.int-on').checked, inPanel(t.doc, '.int-ihealth').textContent, !inPanel(t.doc, '.int-del')];
+  const main = [!!inPanel(t.doc, '.int-icard.sel .int-icard-p'), inPanel(t.doc, '.int-src').textContent, inPanel(t.doc, '.int-on').checked, inPanel(t.doc, '.int-icard.sel .int-icard-h').textContent, !inPanel(t.doc, '.int-del')];
   itab(t.doc, 'east').click();
-  const east = [!!inPanel(t.doc, '.int-primary'), inPanel(t.doc, '.int-src').textContent, inPanel(t.doc, '.int-on').checked, inPanel(t.doc, '.int-problem').textContent, !!inPanel(t.doc, '.int-del')];
+  const east = [!!inPanel(t.doc, '.int-icard.sel .int-icard-p'), inPanel(t.doc, '.int-src').textContent, inPanel(t.doc, '.int-on').checked, inPanel(t.doc, '.int-problem').textContent, !!inPanel(t.doc, '.int-del')];
 
   //then
   assert.deepStrictEqual(main, [true, 'config file', true, 'Healthy ' + DOT + ' 2 min ago', true], 'a source instance has no Delete');
@@ -649,14 +649,14 @@ async function saveAndTurnOnSendsAPostWithEnabledTrue() {
   setValue(t.w, field(t.doc, 'token').querySelector('.int-in'), 'sekret');
 
   //when
-  inPanel(t.doc, '.int-save-on').click();
+  inPanel(t.doc, '.int-turn-on').click();
+  inPanel(t.doc, '.int-save').click();
   await wait(100);
 
   //then
   assert.deepStrictEqual(t.calls.filter((c) => c[0] === 'POST'), [['POST', '/api/admin/plugins/acme/instances', {name: 'backup', values: {url: 'https://backup.example.com', auth: 'bearer', token: 'sekret'}, enabled: true}]]);
-  assert.strictEqual(t.doc.querySelector('#integrations .int-note').textContent, 'backup added and turned on');
-  assert.ok(wrap(t.doc).hidden && !panel(t.doc).querySelector('.int-form'), 'the panel closes');
-  assert.ok(t.doc.activeElement === tile(t.doc, 'acme').querySelector('.int-open'), 'and focus goes back to the tile');
+  assert.strictEqual(inPanel(t.doc, '.int-panel-note').textContent, 'Added and turned on', 'the panel confirms it');
+  assert.ok(!wrap(t.doc).hidden, 'the panel stays open');
   assert.ok(t.calls.filter((c) => c[0] === 'GET' && c[1] === '/api/admin/plugins').length >= 2, 'the list reloads');
   t.w.close();
   console.log('PASS Integrations: Save & turn on sends POST with enabled true and reloads the list');
@@ -671,15 +671,17 @@ async function plainSaveSendsEnabledFalse() {
   setValue(t.w, field(t.doc, 'url').querySelector('.int-in'), 'https://backup.example.com');
 
   //when
+  const wasOn = inPanel(t.doc, '.int-turn-on').checked;
   inPanel(t.doc, '.int-save').click();
   await wait(100);
 
   //then
+  assert.ok(!wasOn, 'Turn on after saving starts unticked, so untested credentials do not go live');
   assert.deepStrictEqual(t.calls.filter((c) => c[0] === 'POST').map((c) => c[2].enabled), [false]);
   assert.ok(!('token' in t.calls.filter((c) => c[0] === 'POST')[0][2].values), 'a hidden or untouched secret is not sent on create');
   assert.ok(!('offChecks' in t.calls.filter((c) => c[0] === 'POST')[0][2]), 'watching every check sends no offChecks');
   t.w.close();
-  console.log('PASS Integrations: Save adds the instance switched off');
+  console.log('PASS Integrations: Save with Turn on after saving left unticked adds the instance switched off');
 }
 
 async function aDuplicateNameShowsOnTheForm() {
@@ -882,7 +884,7 @@ async function aConflictOnAChecksChangeReloadsTheRow() {
   console.log('PASS Integrations: after a 409 on a checks change the panel reads the row again, and shows the reason only when nothing was saved');
 }
 
-async function saveAndTurnOnWhoseChecksChangeConflictsSaysItStaysOff() {
+async function saveWhoseChecksChangeConflictsShowsTheServerNoteAndReadsTheRowAgain() {
   //given
   const t = await boot();
   const stored = {off: []};
@@ -899,15 +901,15 @@ async function saveAndTurnOnWhoseChecksChangeConflictsSaysItStaysOff() {
 
   //when
   checks(t.doc)[0].click();
-  inPanel(t.doc, '.int-save-on').click();
+  inPanel(t.doc, '.int-save').click();
   await wait(120);
 
   //then
-  assert.deepStrictEqual(t.calls.filter((c) => c[0] === 'PATCH').map((c) => c[2]), [{offChecks: ['pulse'], enabled: true}]);
-  assert.deepStrictEqual([!wrap(t.doc).hidden, inPanel(t.doc, '.int-panel-note').textContent, inPanel(t.doc, '.int-on').checked, !!inPanel(t.doc, '.int-save-on'), checks(t.doc).map((c) => c.checked)],
-    [true, said, false, true, [false, true]], 'the note says it stays off, and the row read again offers Save & turn on');
+  assert.deepStrictEqual(t.calls.filter((c) => c[0] === 'PATCH').map((c) => c[2]), [{offChecks: ['pulse']}]);
+  assert.deepStrictEqual([!wrap(t.doc).hidden, inPanel(t.doc, '.int-panel-note').textContent, inPanel(t.doc, '.int-on').checked, checks(t.doc).map((c) => c.checked)],
+    [true, said, false, [false, true]], 'the note says it stays off, and the row read again shows what was stored');
   t.w.close();
-  console.log('PASS Integrations: Save & turn on whose checks change conflicts says the instance is saved but stays off');
+  console.log('PASS Integrations: a Save whose checks change conflicts shows the server note and reads the row again');
 }
 
 async function aPluginSetUpOutsideAdminIsNeitherConnectedNorNeedingAttention() {
@@ -926,7 +928,6 @@ async function aPluginSetUpOutsideAdminIsNeitherConnectedNorNeedingAttention() {
   //then
   assert.deepStrictEqual(tiles(t.doc).map((x) => x.dataset.id), ['acme', 'pager'], 'no tile among the connected ones');
   assert.strictEqual(t.doc.querySelector('#integrations .int-sub').textContent, '2 connected ' + DOT + ' 1 needs attention');
-  assert.strictEqual(t.doc.getElementById('count-integrations').textContent, '2');
   assert.strictEqual(row.querySelector('.int-has').textContent, 'Set up outside Admin');
   assert.ok(!row.classList.contains('has') && row.querySelector('.int-has').classList.contains('idle'), 'neutral: no tick and not connected');
   assert.deepStrictEqual(t.errors, []);
@@ -954,7 +955,6 @@ async function theConnectedCountIsOneDefinitionForTheSubNavAndTheSubtitle() {
   //then
   assert.deepStrictEqual(tiles(t.doc).map((x) => x.dataset.id), ['acme', 'pager', 'ent', 'parked', 'idle'], 'the Enterprise plug-in stored on keeps its tile, to be switched off');
   assert.strictEqual(t.doc.querySelector('#integrations .int-sub').textContent, '2 connected ' + DOT + ' 3 need attention');
-  assert.strictEqual(t.doc.getElementById('count-integrations').textContent, '2', 'the sub-nav and the page agree');
   assert.deepStrictEqual(ticks, ['acme', 'pager'], 'only what is connected has a tick');
   t.w.close();
   console.log('PASS Integrations: connected is on, can run in this edition, and serves an instance or needs none, for the sub-nav and the page alike');
@@ -1244,13 +1244,13 @@ async function aSwitchedOffInstanceOffersNoMakePrimary() {
   //when
   await open(t);
   openInstance(t, 'acme', 'east');
-  const east = [!!inPanel(t.doc, '.int-primary-btn'), !!inPanel(t.doc, '.int-save-on')];
+  const east = [!!inPanel(t.doc, '.int-primary-btn'), !!inPanel(t.doc, '.int-on')];
   itab(t.doc, 'backup').click();
-  const backup = [!!inPanel(t.doc, '.int-primary-btn'), !!inPanel(t.doc, '.int-save-on')];
+  const backup = [!!inPanel(t.doc, '.int-primary-btn'), !!inPanel(t.doc, '.int-on')];
 
   //then
-  assert.deepStrictEqual(east, [false, true], 'no Make primary on a switched-off instance, which offers Save & turn on');
-  assert.deepStrictEqual(backup, [true, false], 'Make primary on a switched-on one');
+  assert.deepStrictEqual(east, [false, true], 'no Make primary on a switched-off instance, which keeps its On switch');
+  assert.deepStrictEqual(backup, [true, true], 'Make primary on a switched-on one');
   t.w.close();
   console.log('PASS Integrations: a switched-off instance offers no Make primary');
 }
@@ -1260,7 +1260,7 @@ async function aNonAdminSeesNoIntegrationsTab() {
   const t = await boot({admin: false});
 
   //then
-  assert.ok(!t.doc.getElementById('tab-integrations').hidden, 'a signed-in non-admin has the Connect Integrations row');
+  assert.ok(!t.doc.getElementById('set-tab-integrations').hidden, 'a signed-in non-admin has the Integrations page in the Settings menu');
   assert.strictEqual(t.calls.filter((c) => c[1] === '/api/admin/plugins').length, 0, 'and never reads the admin catalog');
   t.w.close();
   console.log('PASS Integrations: a non-admin has the row but never reads the admin catalog');
@@ -1453,7 +1453,7 @@ async function leavingTheTabOrTheRoleClosesThePanelAndTheCatalog() {
   openTile(t, 'acme');
 
   //when
-  t.doc.getElementById('tab-settings').click();
+  t.doc.defaultView.setOpen('workspace-this');
   await wait(80);
   const left = wrap(t.doc).hidden;
   await open(t);
@@ -1780,7 +1780,7 @@ async function anInstanceWithoutACheckShowsNoHealthTextAndNeverConnected() {
   const sub = t.doc.querySelector('#integrations .int-sub').textContent;
   openInstance(t, 'gitlab', 'main');
   await wait(60);
-  const inDrawer = [inPanel(t.doc, '.int-ihealth'), panel(t.doc).textContent.includes('No checks'), panel(t.doc).textContent.includes('Not checked yet')];
+  const inDrawer = [inPanel(t.doc, '.int-icard.sel .int-icard-l'), panel(t.doc).textContent.includes('No checks'), panel(t.doc).textContent.includes('Not checked yet')];
 
   //then
   assert.deepStrictEqual(onTile, [null, 'int-dot off', false], 'the tile says nothing about checks and keeps a grey dot');
@@ -2372,7 +2372,7 @@ async function aSlashDoesNotStealFocusFromAFieldOrTheOpenDrawer() {
   key(w, doc.activeElement, '/');
   const pop = doc.activeElement === pick(doc, 'acme');
   key(w, doc.activeElement, 'Escape');
-  doc.getElementById('tab-settings').click();
+  doc.defaultView.setOpen('workspace-this');
   await wait(80);
   doc.body.focus();
   const ev = new w.KeyboardEvent('keydown', {key: '/', bubbles: true, cancelable: true});
@@ -2420,7 +2420,7 @@ async function theTilesAreCompactWithAStatusDotAShortHealthLineAndTheRestInTheTo
   assert.ok(/\.int-tile\.need \{[^}]*border-left: 3px solid var\(--warn\);/.test(css), 'with a warn border on its left');
   assert.ok(/\.int-grid \{[^}]*grid-template-columns: repeat\(auto-fill, minmax\(min\(100%, 230px\), 1fr\)\);[^}]*gap: 8px;/.test(css), 'more tiles per row');
   assert.ok(/\.int-tile \.int-ico \{[^}]*width: 20px;[^}]*height: 20px;/.test(css), 'a 20 px icon');
-  assert.ok(/\.int-line \{[^}]*white-space: nowrap;/.test(css) && /\.int-name \{[^}]*white-space: nowrap;/.test(css), 'both lines stay one line high, so a late health text never moves the grid');
+  assert.ok(/\.int-tile \{[^}]*min-height: 58px;/.test(css) && /\.int-name \{[^}]*white-space: nowrap;/.test(css) && !/\.int-cat \{[^}]*text-overflow/.test(css), 'tiles share one minimum height and the category and status text wrap instead of being cut');
   assert.deepStrictEqual(t.errors, []);
   t.w.close();
   console.log('PASS Integrations: tiles are compact, with a status dot, a short health line, a warn edge and the reason and drops in the tooltip');
@@ -2536,7 +2536,7 @@ async function theDrawerListsInstancesAsCardsUnderAHeaderWithTheAddButton() {
 
   //when
   openTile(t, 'acme');
-  const head = [inPanel(doc, '.int-ilist-h .int-ilist-t').textContent, inPanel(doc, '.int-ilist-h .int-add') === inPanel(doc, '.int-add'), inPanel(doc, '.int-add .int-add-i').getAttribute('aria-hidden')];
+  const head = [inPanel(doc, '.int-ilist-h .int-ilist-t').textContent, inPanel(doc, '.int-ilist-h .int-add') === inPanel(doc, '.int-add'), inPanel(doc, '.int-add').textContent];
   const listed = cards().map((c) => [c.querySelector('.int-itab').textContent, !!c.querySelector('.int-icard-p'), c.querySelector('.int-icard-s').textContent, c.querySelector('.int-dot').className,
     c.querySelector('.int-icard-l').textContent, c.querySelector('.int-icard-e').textContent, c.classList.contains('sel')]);
   const focused = doc.activeElement;
@@ -2553,7 +2553,7 @@ async function theDrawerListsInstancesAsCardsUnderAHeaderWithTheAddButton() {
   const added = doc.activeElement === inPanel(doc, '.int-name-in');
 
   //then
-  assert.deepStrictEqual(head, ['Instances ' + DOT + ' 2', true, 'true'], 'the header counts the instances and holds the one Add button, with an icon');
+  assert.deepStrictEqual(head, ['Instances ' + DOT + ' 2', true, '+ Add instance'], 'the header counts the instances and holds the one Add button, styled like Add integration');
   assert.deepStrictEqual(listed, [['main', true, 'On', 'int-dot ok', 'Healthy ' + DOT + ' 2 min ago', 'Editing', true], ['east', false, 'On', 'int-dot ok', 'Healthy ' + DOT + ' 4 min ago', 'Edit', false]],
     'each card: name, primary badge, state, health dot, last check and Edit');
   assert.deepStrictEqual(same, [true, true], 'a click on the open card changes nothing');
@@ -2845,9 +2845,9 @@ async function anAgentInstanceShowsItsOwnGreenHealthWithTheAgeAndADownOneShowsIt
 
   //when
   openInstance(t, 'acme', 'east');
-  const east = [inPanel(t.doc, '.int-ihealth .int-dot').className, inPanel(t.doc, '.int-ihealth').textContent];
+  const east = [inPanel(t.doc, '.int-icard.sel .int-icard-h .int-dot').className, inPanel(t.doc, '.int-icard.sel .int-icard-h').textContent];
   itab(t.doc, 'west').click();
-  const west = [inPanel(t.doc, '.int-ihealth .int-dot').className, inPanel(t.doc, '.int-ihealth').textContent];
+  const west = [inPanel(t.doc, '.int-icard.sel .int-icard-h .int-dot').className, inPanel(t.doc, '.int-icard.sel .int-icard-h').textContent];
 
   //then
   assert.deepStrictEqual(east, ['int-dot ok', 'Healthy ' + DOT + ' 3 min ago']);
@@ -3039,7 +3039,7 @@ async function recentlyOpenedSurvivesABrokenStoreAndIsNotShownReadOnly() {
   await aTileClickOpensThePanelAndEscClosesItFocusingTheTile();
   await theCatalogSearchesGroupsAndOpensWhatIsPicked();
   await aPluginWithNothingToSetUpThatIsOffCanBeTurnedOnFromTheCatalog();
-  await cancelGoesBackToTheFirstInstanceOrClosesThePanel();
+  await theAddFormHasNoCancelTheInstanceTabGoesBackAndTheCloseControlCloses();
   await theAddFormShowsTokenOnlyForBearerAuth();
   await thePinSwitchShowsOnlyOnceACertificateIsPasted();
   await aSecretShowsWhereItComesFromAndIsDisabledWhenASourceOwnsIt();
@@ -3057,7 +3057,7 @@ async function recentlyOpenedSurvivesABrokenStoreAndIsNotShownReadOnly() {
   await aOnceCheckShowsItsBoxOnlyOnThePrimary();
   await aConnectionThroughANodeShowsNoCheckBoxes();
   await aConflictOnAChecksChangeReloadsTheRow();
-  await saveAndTurnOnWhoseChecksChangeConflictsSaysItStaysOff();
+  await saveWhoseChecksChangeConflictsShowsTheServerNoteAndReadsTheRowAgain();
   await aRefusedCheckShowsByWhatItWatchesAsText();
   await theConnectedCountIsOneDefinitionForTheSubNavAndTheSubtitle();
   await aPluginSetUpOutsideAdminIsNeitherConnectedNorNeedingAttention();

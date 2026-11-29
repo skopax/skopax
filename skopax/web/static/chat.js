@@ -61,7 +61,7 @@ async function loadChat() {
   try { localStorage.setItem(CHAT_THEME_KEY, chatTheme()); } catch (e) {}
   box.innerHTML = '<div class="chat-wrap"><div class="chat-loading" role="status"><span class="chat-spin" aria-hidden="true"></span>Loading the chat…</div>' +
     '<iframe class="chat-frame" title="Chat with ' + esc(brandName()) + '" src="' + esc(src) + '"></iframe></div>' +
-    '<p class="chat-open"><a href="/chat/" target="_blank" rel="noopener">Open the chat in its own tab \u2197</a> \u00b7 Language and light or dark are in <a href="#t=prefs">Settings</a>.</p>';
+    '<p class="chat-open"><a href="/chat/" target="_blank" rel="noopener">Open the chat in its own tab \u2197</a> \u00b7 Language and light or dark are in <a href="#t=settings/you-appearance">Settings &rsaquo; You &rsaquo; Appearance</a>.</p>';
   chatWatch(box.querySelector('.chat-wrap'), box.querySelector('.chat-frame'));
   CHAT.framed = true;
   CHAT.card = '';

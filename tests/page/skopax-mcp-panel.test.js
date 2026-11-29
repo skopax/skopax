@@ -178,7 +178,7 @@ async function boot(opts) {
 }
 
 async function open(t) {
-  t.doc.getElementById('tab-integrations').click();
+  t.doc.defaultView.setOpen('integrations');
   await wait(120);
 }
 const panel = (doc) => doc.getElementById('int-panel');
@@ -468,7 +468,7 @@ async function confirmPostsAndShowsWho() {
   assert.ok(after.querySelector('.int-mcp-confirmed').textContent.startsWith('Confirmed by ' + ALICE + ' at '), after.textContent);
   assert.ok(!after.querySelector('.int-mcp-warns') && !after.querySelector('.int-mcp-agree'), 'the warnings and the checkbox give way to who confirmed');
   assert.strictEqual(panel(doc).querySelector('.int-inst .int-on').disabled, false, 'the instance switch can now be turned on');
-  assert.ok(panel(doc).querySelector('.int-save-on'), 'and Save & turn on is offered');
+  assert.strictEqual(panel(doc).querySelector('.int-save-on'), null, 'and there is no second Save button: the switch turns it on');
   assert.strictEqual(t.calls.slice(from).filter((c) => c[0] === 'GET' && c[1] === BASE + 'main').length, 0, 'the confirm answer is drawn as it came, with no second read');
   assert.deepStrictEqual(t.errors, []);
   t.w.close();
@@ -1186,7 +1186,7 @@ async function aWarnHealthShowsAsAWarningAndNeedsAttention() {
   const dot = tile(doc, 'mcp-tools').querySelector('.int-st .int-dot');
   const need = doc.querySelector('#integrations .int-sub').textContent;
   await openInstance(t, 'live');
-  const inst = panel(doc).querySelector('.int-ihealth .int-dot');
+  const inst = panel(doc).querySelector('.int-icard.sel .int-icard-h .int-dot');
 
   //then
   assert.deepStrictEqual([dot.className, inst.className], ['int-dot warn', 'int-dot warn'], 'a warn state keeps its own dot, not the off one');

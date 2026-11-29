@@ -1,6 +1,6 @@
 (function () {
   var TAB = 'logs', state = null, section = null;
-  var NOTE = 'New or growing ERROR and WARN patterns, plus ERROR patterns with 30 or more hits, grouped by the first 90 characters. The links open Kibana Discover for the last 2 h.';
+  var NOTE = 'New or growing ERROR and WARN patterns, plus ERROR patterns with 30 or more hits, grouped by the first 90 characters. The links open the matching log search for the last 2 h.';
   var FLOW_NOTE = 'Log lines that reached Elasticsearch per namespace in the last 20 minutes, against the same window 1 and 7 days earlier, and how old the newest line is. A namespace that went quiet or a pipeline that falls behind gets a card.';
   var SEV = {crit: ['Critical', 'k-crit', 0], warn: ['Warning', 'k-warn', 1], info: ['Info', 'k-info', 2]};
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }

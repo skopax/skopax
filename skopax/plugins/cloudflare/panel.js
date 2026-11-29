@@ -3,6 +3,8 @@
   var SEV = {crit: ['Critical', 'k-crit'], warn: ['Warning', 'k-warn'], info: ['Info', 'k-info'], ok: ['Healthy', 'k-ok']};
   var PARTS = ['zones', 'health checks', 'certificates', 'status'];
   var section = null, state = null;
+  var INTRO = 'Health checks, the Cloudflare status page, certificates and edge traffic for the zones Skopax watches.';
+  var NODATA = 'No Cloudflare data yet. The Cloudflare check fills this page on its next run.';
 
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;'); }
   function num(v) { return v == null ? DASH : Math.abs(v) >= 1 || v === 0 ? Math.round(v).toLocaleString('en-US') : v.toFixed(2); }
@@ -64,7 +66,7 @@
     var found = part('checks'), bad = failed('cf', summaries.length ? ['zones', 'health checks'] : null), refused = refusedPart(summaries, 'health checks');
     if (!found.length && bad) return empty(5, 'Cloudflare did not answer on the last check (' + bad + ').');
     if (!found.length && refused) return empty(5, notRead(refused));
-    if (!found.length) return empty(5, summaries.length ? 'No health checks on the watched zones.' : 'No Cloudflare data yet. The cf check fills this on its next run.');
+    if (!found.length) return empty(5, summaries.length ? 'No health checks on the watched zones.' : NODATA);
     return found.map(function (r) {
       var cards = exact('cf-health|cloudflare/' + r.name + '|' + r.zone, r);
       var sev = cards.length ? cards[0].sev : r.status === 'healthy' ? 'ok' : r.status === 'unhealthy' ? 'crit' : 'warn';
@@ -75,7 +77,7 @@
   function unread(summaries, cols, own) {
     var bad = failed('cf', summaries.length ? own : null);
     if (bad) return empty(cols, 'Cloudflare did not answer on the last check (' + bad + ').');
-    return summaries.length ? '' : empty(cols, 'No Cloudflare data yet. The cf check fills this on its next run.');
+    return summaries.length ? '' : empty(cols, NODATA);
   }
   function componentsPart(summaries) {
     var found = part('components');
@@ -152,7 +154,9 @@
       'A 502 or 520\u2013526 that the edge makes never reaches the origin, so this is where a problem between Cloudflare and the origin shows. Zones are flagged on the share of requests, with a floor ' +
       '(the Cloudflare edge rules); a zone under the floor is shown as Quiet. 4xx are left out. The 7 d column comes from a sampled dataset.';
     var cfFailed = part('checks').length || part('certs').length || part('components').length ? failedNote('cf', 'failed-cf', 'Cloudflare') : '';
-    section.innerHTML = heading('Health checks') + cfFailed + table('checks', [['Status'], ['Zone'], ['Health check'], ['Path'], ['Detail']], checksBody(summaries)) + zoneNotes(summaries) +
+    var nothing = !summaries.length && !rows('edge').length && !part('checks').length && !part('certs').length && !part('components').length && !failed('cf') && !failed('edge') && !edgeRefused() && !edgeAccess();
+    if (nothing) { section.innerHTML = note(INTRO, 'intro') + note(NODATA, 'empty'); return; }
+    section.innerHTML = note(INTRO, 'intro') + heading('Health checks') + cfFailed + table('checks', [['Status'], ['Zone'], ['Health check'], ['Path'], ['Detail']], checksBody(summaries)) + zoneNotes(summaries) +
       heading('Cloudflare status') + componentsPart(summaries) +
       heading('Certificate packs') + table('certs', [['Status'], ['Zone'], ['Certificate'], ['Expires']], certsBody(summaries)) +
       heading('Edge traffic and 5xx, per zone') +

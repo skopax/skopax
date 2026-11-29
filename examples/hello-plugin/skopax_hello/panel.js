@@ -10,7 +10,7 @@
     var open = ((state && state.anomalies) || []).filter(function (a) { return a && a.src === TAB && a.status === 'open' && !a.muted && a.triage !== 'progress' && a.triage !== 'handled'; });
     var html = '<h3 class="sec-t">Hello</h3><p>' + (open.length ? esc(open.length) + ' open card(s)' : 'No open cards.') + '</p>';
     html += rows.length ? '<table><thead><tr><th>Address</th><th>Answer</th><th>Asked</th></tr></thead><tbody>' + rows.map(function (r) {
-      return '<tr><td>' + esc(r.url) + '</td><td>' + esc(r.said) + '</td><td>' + esc(r.at) + '</td></tr>';
+      return '<tr><td>' + esc(r.url) + '</td><td>' + esc(r.said) + '</td><td>' + esc(typeof dayhm === 'function' ? dayhm(r.at) : r.at) + '</td></tr>';
     }).join('') + '</tbody></table>' : '<p>No pass yet. The Hello check fills this on its next run.</p>';
     section.innerHTML = html;
   }

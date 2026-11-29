@@ -336,10 +336,25 @@ async function turkishTranslatesThePageButNotZabbixText() {
   return 'in Turkish the page text is translated and the text from Zabbix is not';
 }
 
+async function theIntroLeadsAndTheSectionsAreSpacedApart() {
+  //given
+  const b = await boot(stateWith(filled()));
+
+  //when
+  const order = [...b.section.children].map((c) => c.className.split(' ')[0] || c.tagName);
+
+  //then
+  assert.deepStrictEqual(order.slice(0, 3), ['panel-note', 'toolbar', 'zbx-body'], 'the intro comes before the filters');
+  assert.ok(/^\.zbx-body \{ display: grid; gap: 8px; \}$/m.test(require('fs').readFileSync(TEMPLATE, 'utf8')), 'the headings and tables in the body are spaced by a grid gap');
+  assert.deepStrictEqual(b.errors, []);
+  b.dom.window.close();
+  return 'the intro line leads the page and the headings do not touch the tables';
+}
+
 (async () => {
   for (const t of [hostsAreGroupedAndProblemsListedWithCardAndZabbixLinks, filtersNarrowBothTablesAndSurviveARepaint, severalInstancesGetASwitcher, readErrorsAndEmptyStatesAreClearSentences,
     aRefusedTokenSaysSoWithAndWithoutEarlierRows, aNeverReadInstanceGetsItsTabAndItsSentence, selectsKeepTheirValueFocusAndOptionsAcrossALiveUpdate,
-    aFailedPageReadShowsTheEarlierRowsWithTheirTime, aBrokenAnswerSentenceIsTranslated, remoteTextIsRenderedAsText, turkishTranslatesThePageButNotZabbixText]) {
+    aFailedPageReadShowsTheEarlierRowsWithTheirTime, aBrokenAnswerSentenceIsTranslated, remoteTextIsRenderedAsText, turkishTranslatesThePageButNotZabbixText, theIntroLeadsAndTheSectionsAreSpacedApart]) {
     console.log('PASS ' + (await t()));
   }
 })().catch((e) => { console.error('FAIL', e.message); process.exit(1); });

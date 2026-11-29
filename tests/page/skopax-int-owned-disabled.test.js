@@ -64,7 +64,7 @@ async function boot(plugin) {
     }});
   await wait(150);
   const t = {w: dom.window, doc: dom.window.document, errors, calls};
-  t.doc.getElementById('tab-integrations').click();
+  t.doc.defaultView.setOpen('integrations');
   await wait(120);
   [...t.doc.querySelectorAll('#integrations .int-tile')].filter((x) => x.dataset.id === (plugin || 'acme'))[0].querySelector('.int-open').click();
   return t;

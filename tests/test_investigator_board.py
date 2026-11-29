@@ -144,3 +144,23 @@ def test_the_status_endpoint_adds_the_per_person_and_page_caps(store: Store, tmp
     # then
     assert got['limits']['perPersonCap'] == 4 and got['limits']['pageAskCap'] == 6 and got['limits']['pageAsks'] == 1
     assert len(got['rooms']) == 3 and len(got['waiting']) == 2
+
+
+def test_the_server_info_names_the_problem_of_an_investigator_that_is_on_but_cannot_run(store: Store):
+    # given
+    busy(store)
+    inv, _ = slack_investigator(store, [])
+    inv.keyed = lambda: False
+
+    # when
+    no_key = inv.info()
+    inv.keyed = lambda: True
+    inv.model = 'claude-unknown-9'
+    no_model = inv.info()
+    inv.model = 'claude-sonnet-5-5'
+    healthy = inv.info()
+    inv.mode = 'off'
+    never = inv.info()
+
+    # then
+    assert [no_key['problem'], no_model['problem'], healthy['problem'], never['problem']] == ['key', 'model', None, None]
