@@ -368,7 +368,7 @@ class Slack:
             fallback = self._channel_id or self.known_channel()
             if str(e) != CHANNEL_NOT_FOUND or payload['channel'] != self.channel or not fallback or fallback == self.channel:
                 raise
-            log.warning('Slack has no channel %s any more, posting to %s, the channel of the last post; set the channel id on Admin \u203a Settings \u203a Slack', self.channel, fallback)
+            log.warning('Slack has no channel %s any more, posting to %s, the channel of the last post; set the channel id in Settings \u203a Slack & Chat \u203a Slack', self.channel, fallback)
             body = self.transport(self.token, payload | {'channel': fallback})
             self._name_gone = True
         if payload['channel'] in (self.channel, self._channel_id) and body.get('channel') and 'thread_ts' not in payload:

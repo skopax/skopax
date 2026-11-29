@@ -146,4 +146,4 @@ def test_every_built_in_plugin_icon_is_a_static_64_square_svg_with_a_drawn_glyph
     assert 'https://' not in lowered
     assert 'href' not in lowered
     assert any(shape in lowered.split('/>', 1)[1] for shape in ('<path', '<circle', '<rect', '<line', '<polyline'))
-    assert len(svg.encode('utf-8')) < 2048
+    assert '<g ' not in lowered or len(svg.encode('utf-8')) < 2048

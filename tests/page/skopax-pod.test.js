@@ -124,7 +124,7 @@ async function cardShowsTheShadowRun() {
   assert.strictEqual(usd.textContent, '$0.62', 'the card line shows what the investigator spent on it');
   assert.strictEqual(usd.title, 'Investigator: 1 run, $0.62');
   assert.ok(!podCard.querySelector('.line .usd'), 'no badge on a card without a run');
-  assert.deepStrictEqual([...sec.closest('article.inc').querySelectorAll('.acts button.icon')].map((b) => b.getAttribute('aria-label') || b.textContent), ['Take it', 'Assign', 'Resolve', 'Start progress', 'Mute 24 h', 'Mute 1 w', 'Known noise', 'Investigate', 'Group', 'Copy link', 'Send to Slack'], 'icon action buttons keep their names for screen readers');
+  assert.deepStrictEqual([...sec.closest('article.inc').querySelectorAll('.acts button.icon')].map((b) => b.getAttribute('aria-label') || b.textContent), ['Take it', 'Assign', 'Resolve', 'Take with a ticket or note', 'Mute 24 h', 'Mute 1 w', 'Known noise', 'Investigate', 'Change severity', 'Group', 'Copy link', 'Send to Slack'], 'icon action buttons keep their names for screen readers');
   assert.ok([...sec.closest('article.inc').querySelectorAll('.acts button.icon')].every((b) => b.querySelector(':scope > .lbl')) && sec.closest('article.inc').querySelector('.acts .inv-btn').title.startsWith('Investigate \u00b7 last run '), 'every icon button shows its word in the main row and the More menu, and Investigate keeps its tooltip');
   assert.strictEqual(doc.getElementById('off-tag').hidden, true, 'the laptop offline flag and the stale nextIso no longer pause the page');
   assert.ok(!/paused/i.test(doc.getElementById('banner').textContent), 'no paused banner while the pod runs');
@@ -199,7 +199,7 @@ async function investigateIsAPlainMenuItemWithTheSparklesIcon() {
   assert.ok(!svg.querySelector('circle') && !svg.querySelector('line'), 'not the magnifier any more');
   assert.strictEqual(svg.querySelector('path').getAttribute('d'), SPARKLE, 'a four-point sparkle leads the icon');
   assert.ok(svg.querySelectorAll('path').length >= 2, 'with a small sparkle beside it');
-  assert.deepStrictEqual(others.map((b) => b.getAttribute('aria-label') || b.textContent), ['Take it', 'Assign', 'Resolve', 'Start progress', 'Mute 24 h', 'Mute 1 w', 'Known noise', 'Group', 'Copy link', 'Send to Slack'], 'the other icon buttons; Create task is the worded Create Jira task button since 11 Nov');
+  assert.deepStrictEqual(others.map((b) => b.getAttribute('aria-label') || b.textContent), ['Take it', 'Assign', 'Resolve', 'Take with a ticket or note', 'Mute 24 h', 'Mute 1 w', 'Known noise', 'Change severity', 'Group', 'Copy link', 'Send to Slack'], 'the other icon buttons; Create task is the worded Create Jira task button since 11 Nov');
   assert.ok(others.every((b) => b.classList.contains('icon') && b.querySelector(':scope > .lbl')), 'and show their word, in the main row and in the More menu');
   assert.ok(card.querySelector('.acts .asg-btn > .lbl'), 'Assign carries its word since 11 Nov');
   assert.ok(card.querySelector('.card-more-box .slack-btn.labeled > .lbl'), 'the Slack item in the More menu carries its word next to the icon, like Teams, since 11 Nov');
@@ -240,7 +240,7 @@ async function takeReticketsAnInProgressCardAndResolveMarksItDone() {
   const icon = (card, t) => [...card.querySelectorAll('.acts button.icon')].find((b) => b.textContent === t);
   const posts = () => gets.filter((p) => p === '/api/actions').length;
   //when
-  icon(progress, 'Start progress').click();
+  icon(progress, 'Change ticket or note').click();
   const input = progress.querySelector('input[id^="ticket-"]');
   const prefilled = input.value;
   input.value = 'WEB-95';
@@ -259,16 +259,16 @@ async function takeReticketsAnInProgressCardAndResolveMarksItDone() {
   await wait(150);
   const ticketBody = bodies[bodies.length - 1];
   const dialogClosed = doc.getElementById('task-wrap').hidden;
-  [...progress.querySelectorAll('.reason button')].find((b) => b.textContent === 'Start progress').click();
+  [...progress.querySelectorAll('.reason button')].find((b) => b.textContent === 'Save').click();
   await wait(100);
   const takeBody = bodies[bodies.length - 1];
   icon(progress, 'Resolve').click();
   progress.querySelector('input[id^="why-"]').value = 'done';
-  [...progress.querySelectorAll('.reason button')].find((b) => b.textContent === 'Resolve').click();
+  [...progress.querySelectorAll('.reason button')].find((b) => b.textContent === 'Resolve as fixed').click();
   await wait(100);
   //then
   assert.ok(progress.textContent.includes('In progress \u00b7 Android nonce fix, no Jira task yet'), 'the card is In progress with a free-text ticket');
-  assert.match(icon(progress, 'Start progress').title, /^Start progress: change the ticket/, 'the tooltip says what Take does on an In-progress card');
+  assert.match(icon(progress, 'Change ticket or note').title, /^Change the ticket/, 'the tooltip says what Take does on an In-progress card');
   assert.strictEqual(prefilled, 'Android nonce fix, no Jira task yet', 'the ticket field starts with the current ticket');
   assert.strictEqual(posts(), 3, 'Create task, Take and Resolve post one action each');
   assert.ok(dialogOpen && dialogClosed, 'Create task opens its dialog and closes it after the post');
@@ -278,7 +278,7 @@ async function takeReticketsAnInProgressCardAndResolveMarksItDone() {
   assert.deepStrictEqual(ticketBody, {type: 'ticket', target: K, key: K, title: 'Android nonce fix', description: desc, points: 2, project: 'OPS', label: 'Create OPS task for web-bff integrity off'});
   assert.deepStrictEqual(takeBody, {type: 'take', target: K, key: K, ticket: 'WEB-95', reason: 'nonce fix shipped in WEB-95', label: 'Take web-bff integrity off with WEB-95'});
   assert.deepStrictEqual(bodies[bodies.length - 1], {type: 'resolve', target: K, key: K, kind: 'fixed', reason: 'done', label: 'Resolve web-bff integrity off (fixed)'}, 'Resolve sends Fixed unless another kind is picked');
-  assert.ok(!icon(handled, 'Resolve') && !icon(handled, 'Start progress'), 'an Action-taken card has neither Take nor Resolve');
+  assert.ok(!icon(handled, 'Resolve') && !icon(handled, 'Change ticket or note') && !icon(handled, 'Take with a ticket or note'), 'an Action-taken card has neither Take nor Resolve');
   const combo = progress.querySelector('input[id^="parent-"]');
   icon(progress, 'Group').click();
   combo.dispatchEvent(new dom.window.Event('focus'));
@@ -410,7 +410,7 @@ async function aRefusedAskShowsTheReasonAndKeepsTheDialog() {
   //then
   assert.strictEqual(doc.getElementById('ask-err').textContent, 'You have used today\'s 40 chat messages; more tomorrow.');
   assert.ok(!doc.getElementById('ask-wrap').hidden, 'the dialog stays open on a refusal');
-  assert.strictEqual(doc.getElementById('ask-yes').textContent, 'Ask in chat');
+  assert.strictEqual(doc.getElementById('ask-yes').textContent, 'Ask');
   assert.ok(!w.location.hash.startsWith('#t=chat'), 'no chat opened: ' + w.location.hash);
   dom.window.close();
   console.log('PASS A refused ask shows the reason from the server and keeps the dialog open');

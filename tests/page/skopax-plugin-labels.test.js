@@ -45,8 +45,8 @@ async function boot(hash) {
 
 async function adminShowsPluginTermsApartAndSavesBaseOnly() {
   //given
-  const t = await boot('#t=settings');
-  const row = t.doc.querySelector('#admin .adm-row[data-key="tags.seo.rules"]');
+  const t = await boot('#t=settings/cards-tags');
+  const row = t.doc.querySelector('#set-body .adm-row[data-key="tags.seo.rules"]');
 
   //when
   const input = row.querySelector('.adm-in');

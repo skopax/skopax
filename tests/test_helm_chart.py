@@ -121,7 +121,7 @@ def test_the_chart_version_is_pinned_to_the_current_release_like_the_package():
     meta = chart()
 
     # then
-    assert meta['version'] == meta['appVersion'] == skopax.__version__ == '0.7.11'
+    assert meta['version'] == meta['appVersion'] == skopax.__version__ == '0.8.0'
 
 
 def test_the_values_schema_is_valid_json_schema_and_the_default_and_example_values_pass_it():
@@ -430,6 +430,17 @@ def test_the_chart_job_checks_the_chart_version_against_the_tag_before_it_pushes
     assert script.find('Chart.yaml') < script.find('helm push')
     assert script.find('helm package') < script.find('helm push')
     assert script.find('helm registry login') < script.find('helm push')
+
+
+def test_a_failed_chart_push_prints_what_helm_said_and_is_tried_again():
+    # given
+    push = [s for s in steps(load_workflow('image.yml'), 'chart') if s.get('id') == 'push'][0]['run']
+
+    # then
+    assert 'if out="$(helm push' in push
+    assert push.find('helm push') < push.find("printf '%s\\n' \"$out\"")
+    assert 'for attempt in 1 2 3' in push
+    assert 'sleep' in push
 
 
 def test_the_chart_attestation_has_docker_credentials_for_ghcr_before_it_runs():

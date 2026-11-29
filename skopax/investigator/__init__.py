@@ -350,7 +350,8 @@ class Investigator:
         last = self.store.list_investigations(None, 1)
         return {'mode': self.mode, 'enabled': self.enabled, 'model': self.model, **self.overrides(), 'effort': self.effort, 'maxToolCalls': self.max_tool_calls, 'rooms': self.rooms,
                 'slackModel': self.slack_model, 'slackEffort': self.slack_effort, 'slackMaxToolCalls': self.slack_max_tool_calls, 'chatEffort': self.chat_effort, 'chatMaxToolCalls': self.chat_max_tool_calls, 'stopped': self.store.investigator_stop(),
-                'spentToday': round(self.store.spent(clock.day(self.clock())), 2), 'cap': self.cap, 'lastRun': last[0]['startedAt'] if last else None}
+                'spentToday': round(self.store.spent(clock.day(self.clock())), 2), 'cap': self.cap, 'lastRun': last[0]['startedAt'] if last else None,
+                'problem': self._problem(self._halted(clock.day(self.clock())))}
 
     def board(self, now: float) -> dict:
         halted = self._halted(clock.day(now))

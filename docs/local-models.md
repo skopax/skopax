@@ -73,8 +73,8 @@ The base URL is `http://10.0.0.5:11434/v1`. Ollama needs no key and has no login
 
 ## Connect Skopax
 
-1. **Allow private addresses.** A local server has a private or loopback address, which Skopax refuses by default. Turn on Private AI addresses in Admin > Investigator (`core.allow-private-ai`, or `SKOPAX_ALLOW_PRIVATE_AI=true`). Link-local and cloud metadata addresses stay refused. The switch is for every compatible connection, not just this one: once it is on, an admin can point any connection at a host inside your network, so turn it on only if you trust everyone with the admin role.
-2. **Add the connection.** In Admin > Investigator, open Add compatible connection and fill in:
+1. **Allow private addresses.** A local server has a private or loopback address, which Skopax refuses by default. Turn on Private AI addresses in Settings > AI & Investigator > Providers & keys (`core.allow-private-ai`, or `SKOPAX_ALLOW_PRIVATE_AI=true`). Link-local and cloud metadata addresses stay refused. The switch is for every compatible connection, not just this one: once it is on, an admin can point any connection at a host inside your network, so turn it on only if you trust everyone with the admin role.
+2. **Add the connection.** In Settings > AI & Investigator > Providers & keys, open Add compatible connection and fill in:
    - Name: `qwen`
    - Base URL: `http://10.0.0.5:8000/v1` (vLLM) or `http://10.0.0.5:11434/v1` (Ollama)
    - Key: the vLLM key, or empty for Ollama

@@ -18,7 +18,7 @@ async function boot() {
   let talk = Object.assign({}, defaults, {custom: false, updatedAt: null, updatedBy: null, usedThisHour: 2, defaults});
   const hist = [];
   const dom = new JSDOM(html, {
-    url: 'https://skopax.example.com/#t=settings', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+    url: 'https://skopax.example.com/#t=settings/slack-talk', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
       w.scrollTo = () => {};
       w.Element.prototype.scrollIntoView = function () {};
@@ -52,10 +52,10 @@ async function boot() {
 
 const type = (w, el, value) => { el.value = value; el.dispatchEvent(new w.Event('input')); };
 
-async function anAdminEditsTheSmallTalkRulesOnTheAdminPage() {
+async function anAdminEditsTheSmallTalkRulesOnTheSmallTalkPage() {
   //given
   const {w, doc, errors, calls} = await boot();
-  const grp = () => doc.querySelector('#admin details.adm-talk');
+  const grp = () => doc.querySelector('#set-body details.adm-talk');
   const row = () => grp().querySelector('.talk-row');
   const q = (sel) => row().querySelector(sel);
   const first = {title: grp().querySelector('summary h3').textContent, on: q('.talk-on').value, cap: q('.talk-cap').value, rules: q('.talk-rules').value,
@@ -70,7 +70,11 @@ async function anAdminEditsTheSmallTalkRulesOnTheAdminPage() {
   q('.talk-save').click();
   await wait(80);
   const after = {source: q('.adm-n .tag').textContent, cap: q('.talk-cap').value, msg: q('.adm-msg').textContent, reset: !!q('.talk-reset')};
+  w.setOpen('workspace-changes');
+  await wait(80);
   const histRows = [...doc.querySelectorAll('#changes .adm-hist tbody tr')].map((tr) => [tr.children[2].textContent, !!tr.querySelector('.adm-revert')]);
+  w.setOpen('slack-talk');
+  await wait(80);
   q('.talk-reset').click();
   const asked = q('.talk-reset').textContent;
   q('.talk-reset').click();
@@ -93,5 +97,5 @@ async function anAdminEditsTheSmallTalkRulesOnTheAdminPage() {
 }
 
 (async () => {
-  console.log('PASS ' + await anAdminEditsTheSmallTalkRulesOnTheAdminPage());
+  console.log('PASS ' + await anAdminEditsTheSmallTalkRulesOnTheSmallTalkPage());
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

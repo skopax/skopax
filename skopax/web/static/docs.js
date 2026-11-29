@@ -4,10 +4,10 @@ var DOCS_SEV = {warn: 'While Slack auto-send is on, cards from Warning up are po
   crit: 'While Slack auto-send is on, Critical cards are posted to the Slack channel on their own.',
   off: 'Post immediately from is Off: no card is posted to Slack on its own. Send to Slack posts one by hand.'};
 var DOCS_MODE = {live: 'It runs in live mode now.', shadow: 'It runs in shadow mode now.', off: 'It is off now.'};
-var DOCS_HALT = {off: 'The AI investigator is turned off in Admin > Features now.', stopped: 'It is stopped now: nothing runs until someone turns it back on.',
+var DOCS_HALT = {off: 'The AI investigator is turned off in Settings > AI & Investigator > Overview & mode now.', stopped: 'It is stopped now: nothing runs until someone turns it back on.',
   capped: 'It reached today\'s spend limit and starts again tomorrow.'};
-var DOCS_PROBLEM = {key: 'It does not run: there is no AI key yet. Add one in Admin > Investigator.', model: 'It does not run: the model is not known. Pick one in Admin > Investigator.'};
-var DOCS_DISABLED = 'It does not run now. See Admin > Investigator.';
+var DOCS_PROBLEM = {key: 'It does not run: there is no AI key yet. Add one in Settings > AI & Investigator > Providers & keys.', model: 'It does not run: the model is not known. Pick one in Settings > AI & Investigator > Models.'};
+var DOCS_DISABLED = 'It does not run now. See Settings > AI & Investigator.';
 var DOCS_PLAIN = {};
 
 function docsSay(id, text, part) {
@@ -46,7 +46,7 @@ function docsDays(items) {
 function docsRemind(items) {
   var h = docsNum(items, 'slack.remind-hours');
   if (h === null) return '';
-  return h ? 'A card posted to Slack that nobody has started, resolved or muted gets a reminder in its Slack thread every ' + h + ' h. A new value applies after a restart.' : 'Slack reminders are off (Admin > Settings > Slack).';
+  return h ? 'A card posted to Slack that nobody has started, resolved or muted gets a reminder in its Slack thread every ' + h + ' h. A new value applies after a restart.' : 'Slack reminders are off (Settings > Slack & Chat > Slack).';
 }
 function docsAdmin(d) {
   var items = d && Array.isArray(d.items) ? d.items : null;

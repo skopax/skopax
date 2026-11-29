@@ -17,6 +17,13 @@ def stamp(text) -> float:
         return 0.0
 
 
+def human_ticket(a: dict | None) -> bool:
+    a = a or {}
+    ticket = a.get('ticket')
+    auto = a.get('jiraAuto') if isinstance(a.get('jiraAuto'), dict) else {}
+    return bool(ticket) and not (auto.get('state') == 'done' and auto.get('issue') == ticket)
+
+
 def in_flight(a: dict) -> bool:
     by_person = a.get('triage') in IN_FLIGHT and a.get('triagedBy') not in SYSTEM_TRIAGE
     return bool(a.get('owner') or a.get('assigned') or a.get('ticket') or by_person)

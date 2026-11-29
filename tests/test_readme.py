@@ -1,4 +1,5 @@
 import importlib
+import json
 import re
 from collections.abc import Mapping
 import tomllib
@@ -107,15 +108,17 @@ def setup_steps(doc: dict, action: str) -> list[dict]:
     return [step for job in doc['jobs'].values() for step in job.get('steps', ()) if action in step.get('uses', '')]
 
 
-def test_the_setup_page_names_the_admin_sections_in_the_order_of_the_sub_nav():
+def test_the_setup_page_names_every_settings_group_in_the_order_of_the_menu():
     # given
-    tabs = re.findall(r"'([a-z]+)'", re.search(r'var ADMIN_TABS = \[([^\]]+)\]', SIDEBAR).group(1))
-    labels = dict(re.findall(r"(\w+): '([^']+)'", re.search(r'var ADMIN_LABELS = \{([^}]+)\}', SIDEBAR).group(1)))
-    named = [labels[t] for t in tabs]
+    table = json.loads(read('skopax/web/static/settingpages.js').strip()[len('var SET_MAP = '):-1])
+    labels = [g['label'] for g in table['groups']]
+    section = read('docs/setup.md').split('## Settings\n', 1)[1].split('### Feature switches', 1)[0]
+
+    # when
+    found = [section.index(f'**{label}') for label in labels]
 
     # then
-    count = {4: 'four', 5: 'five', 6: 'six', 7: 'seven'}[len(named)]
-    assert f"Admin has {count} sections: {', '.join(named[:-1])} and {named[-1]}" in read('docs/setup.md')
+    assert found == sorted(found)
 
 
 def test_the_setup_page_lists_every_feature_switch_and_the_docs_promise_no_restart_or_reset_the_page_lacks():
@@ -590,7 +593,7 @@ def test_every_env_name_the_docs_mention_exists_and_the_settings_list_points_at_
     assert missing == []
     assert planted == ['docs/x.md: SKOPAX_NOTHING_*', 'docs/x.md: SKOPAX_NO_SUCH_SETTING']
     assert {'PROMETHEUS_UI_URL', 'PROMETHEUS_NAMESPACES', 'GITLAB_TOKEN'} <= plugin_env_names()
-    assert 'Every setting has an id, such as `core.timezone`, shown under its row in Admin > Settings' in flat
+    assert 'Every setting has an id, such as `core.timezone`, shown under its row on its Settings page' in flat
     assert 'give it under `settings:` in the config file' in flat
 
 

@@ -525,7 +525,7 @@ def test_generic_settings_writes_validate_sso_and_mcp_keys(store: Store):
 
     # then
     assert {key: (res.status_code, res.json()['detail']) for key, res in refused.items()} == {key: (422, text) for key, (_, text) in bad.items()}
-    unknown = 'no setting named sso.client-secret on the admin page'
+    unknown = 'no setting named sso.client-secret in Settings'
     assert (secret_put.status_code, secret_put.json()['detail']) == (404, unknown) and (secret_reset.status_code, secret_reset.json()['detail']) == (404, unknown)
     assert refused_writes == [] and store.db['admin_secrets'].count_documents({}) == 0
     assert scope.status_code == 200

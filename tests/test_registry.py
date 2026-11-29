@@ -175,7 +175,7 @@ def test_core_version_range_is_checked():
 
     # then
     assert loaded.state == 'incompatible'
-    assert skopax.__version__ == '0.7.11' and '0.7.11' in loaded.reason and '>=9' in loaded.reason
+    assert skopax.__version__ == '0.8.0' and '0.8.0' in loaded.reason and '>=9' in loaded.reason
     assert [p.id for p in reg.usable()] == ['demo']
 
 
@@ -510,6 +510,44 @@ def test_an_icon_must_be_a_small_svg_inside_the_plugin_directory(tmp_path):
     # then
     assert states == {'edge.svg': 'ok', 'big.svg': 'broken', 'fake.svg': 'broken', '../outside.svg': 'broken', 'absent.svg': 'broken'}
     assert 'icon' in solo(variant(icon='big.svg'), directory=inner).reason
+
+
+def test_an_icon_refused_for_its_content_keeps_the_plugin_loaded_with_a_note_and_no_icon(tmp_path, caplog):
+    # given
+    head = '<svg xmlns="http://www.w3.org/2000/svg">'
+    (tmp_path / 'styled.svg').write_text(head + '<rect style="fill: red"/></svg>', encoding='utf-8')
+    (tmp_path / 'link.svg').write_text(head + '<image href="https://example.com/a.png"/></svg>', encoding='utf-8')
+    (tmp_path / 'torn.svg').write_text(head + '<rect>', encoding='utf-8')
+    (tmp_path / 'fine.svg').write_text(head + '<path d="M0 0h1z" fill="url(#g)"/></svg>', encoding='utf-8')
+
+    # when
+    with caplog.at_level(logging.WARNING):
+        found = {name: Registry.of(variant(icon=name), directory=tmp_path) for name in ('styled.svg', 'link.svg', 'torn.svg', 'fine.svg')}
+
+    # then
+    rows = {name: reg.loaded()[0] for name, reg in found.items()}
+    assert [rows[n].state for n in rows] == ['ok', 'ok', 'ok', 'ok']
+    assert [rows[n].note is None for n in rows] == [False, False, False, True]
+    assert rows['styled.svg'].note == 'Icon not shown: styled.svg must contain only plain SVG shapes (no script, styles, links or embedded content).'
+    assert [found[n].icon('demo') is None for n in found] == [True, True, True, False]
+    assert any('Icon not shown: styled.svg' in rec.getMessage() for rec in caplog.records)
+
+
+def test_an_icon_that_was_missing_too_big_outside_or_not_an_svg_still_breaks_the_plugin(tmp_path):
+    # given
+    inner = tmp_path / 'inner'
+    inner.mkdir()
+    head, tail = '<svg xmlns="http://www.w3.org/2000/svg">', '</svg>'
+    (inner / 'big.svg').write_text(head + ' ' * (20481 - len(head) - len(tail)) + tail, encoding='utf-8')
+    (inner / 'fake.svg').write_text('not markup at all', encoding='utf-8')
+    (tmp_path / 'outside.svg').write_text(head + tail, encoding='utf-8')
+
+    # when
+    rows = {name: solo(variant(icon=name), directory=inner) for name in ('big.svg', 'fake.svg', '../outside.svg', 'absent.svg')}
+
+    # then
+    assert [r.state for r in rows.values()] == ['broken'] * 4
+    assert all('is not an SVG file of at most 20 KB next to the plug-in' in r.reason for r in rows.values())
 
 
 def test_the_icon_is_read_from_the_plugin_directory():

@@ -83,6 +83,13 @@ def description(card: dict, note: str, link: str) -> dict:
     return {'type': 'doc', 'version': 1, 'content': parts + fixes(card) + tail(card, link)}
 
 
+def issue_body(card: dict, key: str, settings, project: str, issue_type: str, title: str | None, note: str, text: str | None, base_url: str) -> dict:
+    summary = (title or '').strip()[:TITLE_LIMIT] or default_title(card, settings.jira_title_prefix)
+    link = card_link(key, base_url)
+    return {'project': {'key': project}, 'issuetype': {'name': issue_type}, 'summary': summary,
+            'description': typed_description(card, text, link) if (text or '').strip() else description(card, note, link)}
+
+
 def projects_of(settings) -> list[str]:
     raw = getattr(settings, 'jira_projects', ()) or ()
     listed = [p.strip().upper() for p in (raw.split(',') if isinstance(raw, str) else raw)]
@@ -144,7 +151,6 @@ def create_task(store: Store, jira: object, settings, key: str, title: str | Non
     if points is not None and points not in FIBONACCI:
         raise JiraRefused('story points must be one of 1, 2, 3, 5, 8, 13, 21')
     card = store.anomaly(key)
-    summary = (title or '').strip()[:TITLE_LIMIT] or default_title(card, settings.jira_title_prefix)
     issue_type = dict(settings.jira_issue_types).get(project, 'Task')
     screen = meta(project, issue_type) if meta is not None and (scope is not None or fields) else None
     picked = jirafields.texts(scope) if scope is not None else ([settings.jira_dev_scope] if settings.jira_dev_scope else [])
@@ -152,8 +158,7 @@ def create_task(store: Store, jira: object, settings, key: str, title: str | Non
     if scope is not None and not picked and scope_meta and scope_meta['required']:
         raise JiraRefused(f"{scope_meta['name']} is required: pick at least one")
     extra = jirafields.given_fields(fields or {}, screen, settings, project, lambda who: person(jira, who)) if fields else {}
-    issue = {'project': {'key': project}, 'issuetype': {'name': issue_type}, 'summary': summary,
-             'description': typed_description(card, text, card_link(key, base_url)) if (text or '').strip() else description(card, note, card_link(key, base_url))}
+    issue = issue_body(card, key, settings, project, issue_type, title, note, text, base_url)
     shape = scope_shape(settings, screen, scope_meta, field_kind) if settings.jira_scope_field and picked else None
     sent_scope = picked if shape is not False else []
     if sent_scope:
@@ -186,9 +191,7 @@ def create_task(store: Store, jira: object, settings, key: str, title: str | Non
 
 def create_tech_task(store: Store, jira: object, settings, key: str, title: str | None, by: str, note: str, base_url: str, text: str | None, owner_name: str | None = None) -> tuple[str, None]:
     card = store.anomaly(key)
-    summary = (title or '').strip()[:TITLE_LIMIT] or default_title(card, settings.jira_title_prefix)
-    body = typed_description(card, text, card_link(key, base_url)) if (text or '').strip() else description(card, note, card_link(key, base_url))
-    fields = {'project': {'key': settings.jira_tech_project}, 'issuetype': {'name': dict(settings.jira_issue_types).get(settings.jira_tech_project, 'Task')}, 'summary': summary, 'description': body}
+    fields = issue_body(card, key, settings, settings.jira_tech_project, dict(settings.jira_issue_types).get(settings.jira_tech_project, 'Task'), title, note, text, base_url)
     if settings.jira_tech_assignee:
         fields['assignee'] = {'accountId': settings.jira_tech_assignee}
     new_key = jira.create_issue(fields)

@@ -64,12 +64,11 @@ async function loadInstances() {
     INST_DRAFT = null;
         INST_TOLD = null;
     INST_ICON_TOLD = null;
-    markAdminCount();
     renderInstances();
-    adminReveal('workspaces');
+    setReveal();
   } catch (e) {
     if (seq !== INST_SEQ) return;
-    adminUnreveal('workspaces');
+    SET_REVEAL = null;
     adminFailed(box, adminDenied(e) ? null : 'Workspaces did not load; open the tab again.');
   }
 }
@@ -320,12 +319,12 @@ function instIconBlock() {
   box.appendChild(group);
   if (info.problem) box.appendChild(accText('p', 'adm-help adm-problem', info.problem));
   if (mode === 'company') {
-    if (info.company.set) box.appendChild(accText('p', 'adm-help ws-icon-state', 'The icon uploaded for the single sign-on button under Access & sign-in.'));
+    if (info.company.set) box.appendChild(accText('p', 'adm-help ws-icon-state', 'The icon uploaded for the single sign-on button under Settings > Access > Single sign-on.'));
     else {
       var none = el('p', 'adm-help ws-icon-state');
       none.appendChild(accText('span', null, 'No company icon uploaded yet, so the tile shows the letter.'));
       none.appendChild(document.createTextNode(' '));
-      var go = accText('button', 'btn sec small ws-icon-go', 'Upload it under Access & sign-in');
+      var go = accText('button', 'btn sec small ws-icon-go', 'Upload it under Settings > Access');
       go.type = 'button';
       go.addEventListener('click', function () { if (typeof pickTab === 'function') pickTab('access'); });
       none.appendChild(go);

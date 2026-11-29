@@ -63,13 +63,47 @@ async function initActions() {
     if (!me.loginEnabled) return 'Assigning is off: login is not set up on this service yet';
     return me.user ? 'Needs the operator role: ask an admin' : 'Log in to assign';
   }
+  var meReady = false;
+  function roleLock() {
+    if (!meReady || me.operator) return '';
+    if (!me.loginEnabled) return 'off';
+    return me.user ? 'viewer' : 'anon';
+  }
+  var RO_OFF = 'Read-only: actions are off until login is set up on this service.';
+  var RO_NOTES = {
+    cards: {viewer: 'Read-only: your role can view cards but not change them.', anon: 'Log in to take action.', off: RO_OFF},
+    ask: {viewer: 'Read-only: your role can read requests but not ask the investigator.', anon: 'Log in to ask the investigator.', off: RO_OFF},
+    chat: {viewer: 'Read-only: your role can read chats but not send messages.'},
+    inv: {viewer: 'Read-only: your role can see the investigator but not ask or stop it.', anon: 'Log in to ask or stop the investigator.', off: RO_OFF}
+  };
+  function roleNote(surface) {
+    var lock = roleLock();
+    if (lock) return RO_NOTES[surface][lock] ? {text: RO_NOTES[surface][lock], login: lock === 'anon'} : null;
+    if (surface === 'inv' && !me.admin) return {text: 'Only admins can stop or resume the investigator.', login: false};
+    return null;
+  }
+  function paintRoleNotes() {
+    document.querySelectorAll('[data-ro-note]').forEach(function (n) {
+      var say = roleNote(n.dataset.roNote), key = say ? say.text + '|' + (say.login ? '1' : '0') : '';
+      if (n.dataset.roShown === key) return;
+      n.dataset.roShown = key;
+      n.hidden = !say;
+      if (!say) { n.textContent = ''; return; }
+      var next = n.dataset.next || location.pathname + location.search;
+      n.innerHTML = '<span>' + esc(say.text) + '</span>' + (say.login ? ' <a href="/login?next=' + esc(encodeURIComponent(next)) + '">Log in</a>' : '');
+    });
+  }
+  function roHide(b, on) { b.classList.toggle('ro-gone', on); }
   function gate() {
-    var why = lockReason(), loginWhy = loginReason();
-    document.querySelectorAll('#anoms .login-hint').forEach(function (h) { h.hidden = !(me.loginEnabled && !me.user); });
+    var why = lockReason(), loginWhy = loginReason(), lock = roleLock();
+    paintRoleNotes();
     document.querySelectorAll('#anoms .tile').forEach(function (t) { t.draggable = window.__tileDraggable(t.dataset.key); });
     document.querySelectorAll('#anoms .acts button.btn:not(.free), #anoms .notif button.btn, .op-btn, .op-in').forEach(function (b) {
-      var r = (b.classList.contains('admin-only') ? adminReason() : b.classList.contains('login-ok') ? loginWhy : why) || (b.classList.contains('slack-btn') && !me.slack ? 'Slack is not set up on this service yet: an admin connects it in Connect \u203a Integrations \u203a Slack' : '') || (b.classList.contains('jira-btn') && !me.jira ? 'Jira is not set up on this service yet: an admin adds it under Connect \u203a Integrations' : '');
+      var adminOnly = b.classList.contains('admin-only');
+      var gone = !!lock || (adminOnly && !me.admin);
+      var r = (adminOnly ? adminReason() : b.classList.contains('login-ok') ? loginWhy : why) || (b.classList.contains('slack-btn') && !me.slack ? 'Slack is not set up on this service yet: an admin connects it in Settings \u203a Integrations \u203a Slack' : '') || (b.classList.contains('jira-btn') && !me.jira ? 'Jira is not set up on this service yet: an admin adds it under Settings \u203a Integrations' : '') || (b.classList.contains('ai-btn') && typeof window.__skopaxAiReason === 'function' ? window.__skopaxAiReason() : '');
       if (b.tagName === 'INPUT') b.readOnly = !!r;
+      roHide(b, gone);
       if (!r) {
         b.removeAttribute('aria-disabled');
         if (b.dataset.locked) {
@@ -83,8 +117,14 @@ async function initActions() {
         b.dataset.locked = '1';
       }
     });
+    document.querySelectorAll('#anoms .chat-btn').forEach(function (b) { roHide(b, !!lock); });
+    document.querySelectorAll('#anoms .card-ask, #anoms .biz-tbs').forEach(function (w) { roHide(w, !!lock); });
+    document.querySelectorAll('#anoms .biz-h').forEach(function (h) { roHide(h, !!lock); });
     document.querySelectorAll('#anoms .op-only').forEach(function (b) { b.hidden = !me.operator; });
+    document.querySelectorAll('#anoms .card-more-box:not([hidden])').forEach(menuTips);
   }
+  window.__skopaxRoleNote = roleNote;
+  window.__skopaxRoleLock = roleLock;
   window.__skopaxApi = api;
   window.__skopaxOperator = function () { return !!me.operator; };
   window.__skopaxGate = gate;
@@ -113,7 +153,7 @@ async function initActions() {
       else if (!me.user) sideFoot({login: '/login?next=' + encodeURIComponent(location.pathname + location.search), tip: 'Log in to ' + brandName() + '. Actions need the operator role.'});
       else {
         var tip = role === 'admin' ? me.user + ' \u00b7 admin: settings, access and actions' : role === 'operator' ? me.user + ' \u00b7 operator: can queue actions' : me.user + ' \u00b7 viewer: actions need the operator role, ask an admin';
-        var items = me.canEditName ? [{id: 'um-name', label: 'Edit name', icon: 'badge', run: function () { openNameDialog(document.getElementById('user-btn')); }}] : [];
+        var items = me.canEditName ? [{id: 'um-name', label: 'Edit name', icon: 'pencil', run: function () { openNameDialog(document.getElementById('user-btn')); }}] : [];
         if (me.canChangePassword) items.push({label: 'Change password', icon: 'key', run: function () { openPasswordDialog(document.getElementById('user-btn')); }});
         items.push({label: 'Sign out', icon: 'out', run: logOut});
         sideFoot({user: me.user, name: String(me.name || '').trim() || me.user, role: role, tip: tip, items: items});
@@ -277,11 +317,13 @@ async function initActions() {
     if (!r.ok) { var detail = null; try { detail = (await r.json()).detail; } catch (e) {} if (method !== 'GET') failToast((typeof detail === 'string' && detail ? detail : 'not saved') + ' (' + r.status + ')'); throw {code: r.status, detail: typeof detail === 'string' ? detail : null}; }
     return r.json();
   }
+  var UNDO_TO = {take: 'progress', resolve: 'done', mute: 'muted', known: 'muted'};
   async function queue(a, b, done) {
+    var prior = CARDS.filter(function (x) { return x.key === (a.key || a.target); })[0];
     var run = cardRun(a.key || a.target, function () { return api('POST', '/api/actions', a); });
     if (!run) return;
     b.disabled = true;
-    try { await run; if (done) done(); } catch (e) { b.disabled = false; if (!e || (e.code !== 401 && e.code !== 403)) b.textContent = e && e.code === 409 && e.detail ? e.detail : 'Not saved, try again'; }
+    try { var got = await run; if (done) done(); if (UNDO_TO[a.type] && !(got && got.status === 'failed')) offerUndo(prior, UNDO_TO[a.type]); } catch (e) { b.disabled = false; if (!e || (e.code !== 401 && e.code !== 403)) b.textContent = e && e.code === 409 && e.detail ? e.detail : 'Not saved, try again'; }
   }
   async function cancel(x, b) {
     var run = cardRun(x.target, function () { return api('PATCH', '/api/actions/' + encodeURIComponent(x.id), {status: 'cancelled', expect: 'requested'}); }, {quiet: true});
@@ -535,6 +577,9 @@ async function initActions() {
     var wrap = document.getElementById('json-wrap'), body = document.getElementById('json-body'), err = document.getElementById('json-err'), shut = document.getElementById('json-close');
     if (!wrap || !wrap.hidden) return;
     var url = a.getAttribute('href'), seq = ++jsonSeq;
+    var view = document.getElementById('json-view'), tog = document.getElementById('json-toggle');
+    view.hidden = true;
+    tog.hidden = true;
     document.getElementById('json-title').textContent = a.dataset.json || 'Record';
     document.getElementById('json-src').textContent = url;
     document.getElementById('json-raw').setAttribute('href', url);
@@ -554,12 +599,25 @@ async function initActions() {
     }
     function onWrap(e) { if (e.target === wrap) close(); }
     function onKey(e) { if (e.key === 'Escape') close(); }
+    function flip() {
+      var raw = body.hidden;
+      body.hidden = !raw;
+      view.hidden = raw;
+      tog.textContent = tx(raw ? 'Hide raw JSON' : 'Show raw JSON');
+    }
+    tog.onclick = flip;
     shut.addEventListener('click', close); wrap.addEventListener('click', onWrap); document.addEventListener('keydown', onKey);
     wrap.hidden = false;
     shut.focus();
     api('GET', url).then(function (x) {
       if (seq !== jsonSeq) return;
       body.textContent = JSON.stringify(x, null, 2);
+      if (!runIsRecord(x)) return;
+      view.innerHTML = runView(x);
+      view.hidden = false;
+      body.hidden = true;
+      tog.hidden = false;
+      tog.textContent = tx('Show raw JSON');
     }, function (e) {
       if (seq !== jsonSeq) return;
       body.hidden = true;
@@ -719,12 +777,12 @@ async function initActions() {
     }
     var jira = box.querySelector(':scope > .jira-acts'), ticket = jira ? [].slice.call(jira.children) : [];
     if (jira) jira.remove();
-    more.fill([status, [showWord(p.dive)], ticket, [box.querySelector(':scope > .sev-act'), showWord(p.grp), showWord(p.copy)], p.send || []]);
+    more.fill([status, [showWord(p.dive)], ticket, [showWord(box.querySelector(':scope > .sev-act')), showWord(p.grp), showWord(p.copy)], p.send || []]);
     var foot = el('div', 'act-foot'), stat = box.querySelector(':scope > .stat'), last = box.closest('article.inc').querySelector('.last-act');
     if (last) foot.append(last);
     if (stat) foot.append(stat);
     var keepers = [box.querySelector(':scope > .asg-form'), box.querySelector(':scope > .asg-msg'), p.rform, p.kform, p.tform, p.gform, box.querySelector(':scope > .sev-form'), box.querySelector(':scope > .jira-form'), p.uform].filter(Boolean);
-    box.append(loginHint(a, !!(me.loginEnabled && !me.user)), main, more.wrap);
+    box.append(loginHint(a), main, more.wrap);
     keepers.forEach(function (n) { box.append(n); });
     box.append(foot);
     oncallControls(a, box, more, name);
@@ -896,9 +954,11 @@ async function initActions() {
     });
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter' && inp.getAttribute('aria-expanded') !== 'true') { e.preventDefault(); go.click(); } });
   }
+  var ICON_SEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>';
   function sevControls(a, box, name) {
-    var open = btn('Change severity', 'sec sev-act acts-keep');
+    var open = asIcon(btn('Change severity', 'sec sev-act acts-keep'), ICON_SEV, '');
     var auto = a.sevAuto || (a.sevSet && a.sevSet.auto);
+    open.dataset.sub = tipT(a.sevSet ? 'Now {0}, set by hand' : 'Now {0}, from the signal', tx((SEV[a.sev] || SEV.info)[0]));
     open.dataset.tip = open.title = 'Severity now: ' + (SEV[a.sev] || SEV.info)[0] + (a.sevSet ? ', set by hand by ' + draftBy(a.sevSet.by) + '; the signal says ' + (SEV[auto] || SEV.info)[0] : ', from the signal') +
       '. A hand-set severity stays through every check until you set it back; Critical pushes, Move to Information takes it off the board onto the Information page';
     var form = el('div', 'reason sev-form acts-keep');
@@ -937,6 +997,7 @@ async function initActions() {
     return 'Post this anomaly to the Slack channel; click twice to confirm';
   }
   function slackButton(a, b) {
+    b.dataset.sub = a.slackPost ? tipT('Already posted {0}. Click twice to post again', dayhm(a.slackPost.at)) : 'Click twice to confirm';
     relabel(b, ICON_SEND, slackLabel(a), true);
     b.dataset.tip = slackTip(a);
     if (!b.dataset.locked) b.title = b.dataset.tip;
@@ -974,6 +1035,7 @@ async function initActions() {
     return routes.map(function (r) {
       var b = asIcon(btn(routeName(r), 'sec teams-btn'), ICON_SEND, teamsTip(a, r), true);
       b.dataset.route = r.id;
+      b.dataset.sub = 'Click twice to confirm';
       b.addEventListener('click', function () { teamsClick(a, r, b); });
       return b;
     });
@@ -1020,6 +1082,7 @@ async function initActions() {
       msg.textContent = e && e.code === 404 ? 'This card is gone' : e && e.code === 422 ? 'That name or address was not accepted' : 'Not saved, try again';
     }
     b.disabled = false;
+    if (form.asgSync) form.asgSync();
   }
   var ASG_OPEN = {};
   function personLabel(o) {
@@ -1045,29 +1108,76 @@ async function initActions() {
     form.hidden = true;
     form.setAttribute('role', 'dialog');
     form.setAttribute('aria-label', 'Assign ' + name);
-    var inp = el('input'), picked = null;
-    inp.type = 'search'; inp.maxLength = 80; inp.id = 'asg-' + box.dataset.i; inp.placeholder = me.jira ? 'Search people in Jira' : 'Name'; inp.autocomplete = 'off';
+    var inp = el('input'), picked = null, seq = 0, timer = null;
+    inp.type = 'search'; inp.maxLength = 80; inp.id = 'asg-' + box.dataset.i; inp.placeholder = 'Search people'; inp.autocomplete = 'off';
     inp.setAttribute('aria-label', 'Assignee of ' + name);
     var ok = btn('Assign', 'small asg-save login-ok'), mine = btn('Assign to me', 'sec small asg-me login-ok'), clear = btn('Remove assignee', 'sec small asg-clear login-ok');
-    ok.title = 'They get one Slack message with the card link, and the card\'s Slack thread is told when it has one';
+    if (me.slack) ok.title = 'They get one Slack message with the card link, and the card\'s Slack thread is told when it has one';
     if (ME_USER) mine.dataset.ini = personInitials(ME_USER);
     var msg = el('span', 'asg-msg acts-keep');
     msg.textContent = ASG_NOTE[a.key] || '';
-    form.append(el('div', 'asg-head', '<b>' + esc(a.num ? 'Assign card #' + a.num : 'Assign this card') + '</b>' + (a.owner ? '<span>now ' + esc(personLabel(a.owner)) + '</span>' : '')), inp);
+    var people = el('div', 'asg-people'), said = el('p', 'asg-note muted');
+    said.hidden = true;
+    form.append(el('div', 'asg-head', '<b>' + esc(a.num ? 'Assign card #' + a.num : 'Assign this card') + '</b>' + (a.owner ? '<span>now ' + esc(personLabel(a.owner)) + '</span>' : '')), inp, people, said);
     var quick = el('div', 'asg-quick');
     if (!isMine(a)) quick.append(mine);
     if (a.owner) quick.append(clear);
     if (quick.children.length) form.append(quick);
-    var foot = el('div', 'asg-foot', '<span>They get one Slack message with the card link.</span>');
+    var foot = el('div', 'asg-foot', me.slack ? '<span>They get one Slack message with the card link.</span>' : '<span></span>');
     foot.append(ok);
     form.append(foot);
-    if (me.jira && typeof ticketSuggest === 'function') ticketSuggest(inp, {url: '/api/people', none: 'No person matches', fail: 'Jira search failed; type the name', picked: function (it) { picked = it; }});
+    var sync = function () { if (inp.value.trim()) delete ok.dataset.gpWait; else ok.dataset.gpWait = '1'; ok.disabled = !!ok.dataset.gpWait || cardBusy(a.key); };
+    form.asgSync = sync;
+    var paint = function (got) {
+      people.textContent = '';
+      var from = '';
+      (got.people || []).forEach(function (p) {
+        if (p.source !== from) {
+          from = p.source;
+          if (from === 'jira') people.append(el('p', 'asg-from', esc(tx('From Jira'))));
+        }
+        var row = el('button', 'btn sec small asg-person', '<span class="asg-av" aria-hidden="true">' + esc(personInitials(p.name)) + '</span><span class="asg-pn" data-no-tx>' + esc(p.name) + '</span><span class="asg-pm" data-no-tx>' + esc(p.email || '') + '</span>');
+        row.type = 'button';
+        row.setAttribute('aria-pressed', picked && picked.name === p.name ? 'true' : 'false');
+        row.addEventListener('click', function () {
+          picked = p;
+          inp.value = p.name;
+          people.querySelectorAll('.asg-person').forEach(function (x) { x.setAttribute('aria-pressed', String(x === row)); });
+          sync();
+          ok.focus();
+        });
+        people.append(row);
+      });
+      if (!(got.people || []).length) people.append(el('p', 'asg-none muted', esc(tx('No person matches'))));
+      said.hidden = got.jira !== 'error';
+      said.textContent = got.jira === 'error' ? tipT('Jira search failed: {0}', tx(got.jiraText || 'Jira did not answer')) : '';
+    };
+    var look = async function (q) {
+      var n = ++seq;
+      try {
+        var got = await api('GET', '/api/assignable?q=' + encodeURIComponent(q));
+        if (n === seq) paint(got);
+      } catch (e) {
+        if (n !== seq) return;
+        people.textContent = '';
+        said.hidden = false;
+        said.textContent = tx('People could not be loaded; type the name');
+      }
+    };
+    inp.addEventListener('input', function () {
+      if (picked && picked.name !== inp.value) picked = null;
+      sync();
+      clearTimeout(timer);
+      timer = setTimeout(function () { look(inp.value.trim()); }, 200);
+    });
+    sync();
     var set = function (on, focus) {
       form.hidden = !on;
       open.setAttribute('aria-expanded', on ? 'true' : 'false');
       if (on) ASG_OPEN[a.key] = 1; else delete ASG_OPEN[a.key];
       if (!on) return;
       asgPlace(box, open, form);
+      look(inp.value.trim());
       if (focus) inp.focus();
     };
     form.asgSet = set;
@@ -1366,6 +1476,7 @@ async function initActions() {
         if (!prior) { go(); return; }
         confirmDialog('Investigate again?', name + ' was investigated ' + dayhm(prior.startedAt) + ' (' + prior.mode + ', ' + usdText(prior.usd) + '). A new run costs about the same and starts from the earlier findings.', 'Investigate again').then(function (ok) { if (ok) go(); });
       });
+      dive.dataset.sub = prior ? tipT('Last run {0}. Asks before running again', dayhm(prior.startedAt)) : 'The investigator takes it within about two minutes';
       box.append(dive);
       assignControls(a, box, name);
       jiraControls(a, box, name);
@@ -1380,6 +1491,7 @@ async function initActions() {
         var week = asIcon(btn('Mute 1 w', 'sec'), ICON_BELL_OFF, 'Mute for 7 days');
         week.addEventListener('click', function () { queue({type: 'mute', target: a.key, key: a.key, hours: 168, label: 'Mute ' + name + ' for 1 week'}, week); });
         var known = asIcon(btn('Known noise', 'sec'), ICON_EYE_OFF, 'Known noise: mute for good, with a reason');
+        known.dataset.sub = 'Mute for good, with a reason';
         var form = el('div', 'reason');
         form.hidden = true;
         var inp = el('input');
@@ -1393,9 +1505,10 @@ async function initActions() {
       }
       if (a.triage !== 'handled') {
         var inProgress = a.triage === 'progress';
-        var takeTip = inProgress ? (me.jira ? 'Start progress: change the ticket or make yourself the owner; it stays In progress' : 'Start progress: make yourself the owner; it stays In progress')
-          : 'Start progress: the card goes In progress with you as owner' + (me.jira ? ', ticket optional' : '');
-        var take = asIcon(btn('Start progress', 'sec'), ICON_TAKE, takeTip);
+        var takeTip = inProgress ? (me.jira ? 'Change the ticket or make yourself the owner; the card stays In progress' : 'Make yourself the owner; the card stays In progress')
+          : me.jira ? 'Take it with a Jira ticket or a note: the card goes In progress with you as owner' : 'Take it with a note: the card goes In progress with you as owner';
+        var take = asIcon(btn(inProgress ? 'Change ticket or note' : me.jira ? 'Take with a ticket or note' : 'Take with a note', 'sec'), ICON_TAKE, takeTip);
+        take.dataset.sub = inProgress ? 'It stays In progress' : me.jira ? 'Like Take it, with a Jira ticket or a note' : 'Like Take it, with a note';
         var tform = el('div', 'reason');
         tform.hidden = true;
         var tin = el('input');
@@ -1405,7 +1518,7 @@ async function initActions() {
         var twhy = el('input');
         twhy.type = 'text'; twhy.maxLength = 300; twhy.id = 'take-why-' + box.dataset.i; twhy.placeholder = 'Note (optional, becomes the card note)';
         twhy.setAttribute('aria-label', 'Note for starting progress on ' + name);
-        var tok = btn('Start progress', 'small');
+        var tok = btn(inProgress ? 'Save' : 'Take it', 'small');
         if (me.jira) tform.append(tin);
         tform.append(twhy, tok);
         if (typeof ticketSuggest === 'function' && me.jira) ticketSuggest(tin);
@@ -1420,6 +1533,7 @@ async function initActions() {
         var others = A.filter(function (o) { return o !== a && o.triage !== 'handled' && (o.status === 'open' || (a.status === 'cleared' && stale.indexOf(o) >= 0)); });
         if (others.length) {
           var grp = asIcon(btn('Group', 'sec grp-btn'), ICON_GROUP, a.status === 'open' ? 'Group: merge this card under another open card, the one that explains it' : 'Group: merge this stopped card under an open card or another stopped one, the one that explains it');
+          grp.dataset.sub = 'Merge it under the card that explains it';
           var gform = el('div', 'reason');
           gform.hidden = true;
           var gok = btn('Group', 'small');
@@ -1448,14 +1562,15 @@ async function initActions() {
         dup.type = 'text'; dup.maxLength = 200; dup.id = 'dup-' + box.dataset.i; dup.placeholder = RES_PLACEHOLDER_DUP; dup.title = RES_TITLE_DUP; dup.hidden = true;
         dup.setAttribute('aria-label', 'The card ' + name + ' duplicates');
         var picked = 'fixed';
+        var rok = btn(RES_SUBMIT[picked], 'small res-go');
         var kinds = resKindPicker(picked, function (k) {
           picked = k;
+          rok.textContent = RES_SUBMIT[k];
           why.hidden = k === 'duplicate';
           dup.hidden = k !== 'duplicate';
           dup.removeAttribute('aria-invalid');
           (k === 'duplicate' ? dup : why).focus();
         });
-        var rok = btn('Resolve', 'small');
         rform.append(kinds, why, dup, rok);
         res.addEventListener('click', function () { rform.hidden = !rform.hidden; if (!rform.hidden) (picked === 'duplicate' ? dup : why).focus(); });
         rok.addEventListener('click', function () {
@@ -1568,6 +1683,9 @@ async function initActions() {
     if (who.ok) me = Object.assign(me, await who.json());
   } catch (e) {}
   ME_USER = me.user || '';
+  meReady = true;
+  ME_SLACK = !!me.slack;
+  if (typeof slackSections === 'function') slackSections();
   var autoBefore = ME_FEATURES['slack-autosend'];
   ME_FEATURES = me.features && typeof me.features === 'object' ? me.features : {};
   if (autoBefore !== ME_FEATURES['slack-autosend']) { bumpRender(); renderAnoms(); }

@@ -1,5 +1,7 @@
 const assert = require('assert');
-const {boot, wait, nameOf} = require('./skopax-ai-kit');
+const kit = require('./skopax-ai-kit');
+const {wait, nameOf} = kit;
+const boot = (template, opts) => kit.boot(template, Object.assign({hash: '#t=settings/ai-models'}, opts));
 
 const TEMPLATE = process.argv[2];
 const PHONE = '(max-width: 640px), (max-height: 500px) and (pointer: coarse)';

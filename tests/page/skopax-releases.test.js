@@ -131,7 +131,7 @@ async function releasesAndReportsOnTheirOwnTabs() {
   ], 'short titles built by the page: release name (else Deploy report) \u00b7 check window (saved time when it has no end) \u00b7 clean or N flagged');
   assert.ok(reps.every((d, i) => !d.querySelector(':scope > summary').textContent.includes(REPORTS[i].summary)), 'the stored one-line summary is not in the title');
   assert.ok(reps.every((d) => d.querySelector(':scope > summary').firstElementChild.className === 't'), 'the time stays at the left');
-  assert.strictEqual(reps[0].querySelector(':scope > summary .muted').textContent, '2 deploys \u00b7 1 issues \u00b7 Investigator \u00b7 $0.00', 'the muted part no longer repeats the window or the flagged count');
+  assert.strictEqual(reps[0].querySelector(':scope > summary .muted').textContent, '2 deploys \u00b7 1 issues \u00b7 Investigator', 'the muted part no longer repeats the window or the flagged count, and a signed-out reader sees no cost');
   assert.match(reps[0].querySelector('.drep-body').textContent, /restarts=3/, 'report content stays on the report card');
   assert.ok(!doc.querySelector('#tiles [data-id="deploys"]'), 'no Deployed services pill any more');
   const recent = doc.getElementById('rels-recent');
@@ -933,7 +933,7 @@ async function tabsAreLinks() {
   const selected = () => doc.querySelector('a.tab[data-tab][aria-current="page"]').dataset.tab;
 
   //then
-  assert.ok(tabs.length === 15 && tabs.every((t) => t.tagName === 'A'), 'every row is a real link, so copy-link and middle-click work');
+  assert.ok(tabs.length === 14 && tabs.every((t) => t.tagName === 'A'), 'every row is a real link, so copy-link and middle-click work');
   assert.deepStrictEqual(tabs.map((t) => t.getAttribute('href')), tabs.map((t) => '#t=' + t.dataset.tab), 'each one points at its own #t= path');
   assert.ok(tabs.every((t) => !t.hasAttribute('role') && !t.hasAttribute('type')), 'they are plain links: no tab role and no button type');
   assert.strictEqual(w.location.hash, '#t=anoms', 'a load without a hash writes the open tab in the address bar');
@@ -1016,7 +1016,7 @@ async function tabGroupsCarryTheHealthState() {
   //then
   assert.ok(!doc.getElementById('tabs'), 'the filters moved to the board toolbar');
   const rows = (grp) => [...doc.querySelectorAll('#snav .s-grp[data-grp="' + grp + '"] a.tab[data-tab]')].map((t) => t.dataset.tab);
-  assert.deepStrictEqual(['main', 'observe', 'activity', 'connect', 'more'].map(rows), [['anoms', 'reqs', 'chat', 'inv'], ['svcs', 'info', 'lat', 'rels', 'reps'], ['slack', 'hist', 'acts', 'costs'], ['integrations', 'tools', 'mcp'], ['slos', 'review', 'docs']], 'the sidebar groups the tabs: the Board group, then Observe (the old Metrics and Delivery), Activity, Connect and More');
+  assert.deepStrictEqual(['main', 'observe', 'activity', 'connect', 'more'].map(rows), [['anoms', 'reqs', 'chat', 'inv'], ['svcs', 'info', 'lat', 'rels', 'reps'], ['slack', 'hist', 'acts', 'costs'], ['tools', 'mcp'], ['slos', 'review', 'docs']], 'the sidebar groups the tabs: the Board group, then Observe (the old Metrics and Delivery), Activity, Connect and More');
   assert.ok(!doc.getElementById('toptabs') && !doc.getElementById('menu-metrics') && !doc.getElementById('tabs-metrics'), 'no top-bar menus any more');
   assert.deepStrictEqual(['hist', 'acts'].map((id) => tab(id).querySelector('.lbl').textContent), ['Events', 'History'], 'the action log is History, the anomaly events are Events');
   const rules = [...doc.styleSheets].flatMap((sh) => [...sh.cssRules]);
@@ -1027,7 +1027,7 @@ async function tabGroupsCarryTheHealthState() {
   const narrow = rules.filter((r) => r.cssRules && /max-width: 900px/.test(r.conditionText || (r.media && r.media.mediaText) || '')).flatMap((r) => [...r.cssRules]);
   assert.ok(narrow.some((r) => r.selectorText === '.layout' && r.style.getPropertyValue('grid-template-columns') === 'minmax(0px, 1fr)'), 'on a narrow content the main column takes the full width');
   assert.deepStrictEqual([...doc.querySelector('section.overview').children].map((c) => c.id), ['reco', 'meta'], 'the overview keeps the Skopax summary and the source pills');
-  assert.deepStrictEqual([...doc.querySelectorAll('#bf-main .qf-c')].map((b) => b.dataset.type), ['who:me'], 'Mine alone leads the toolbar, state and severity are menus');
+  assert.deepStrictEqual([...doc.querySelectorAll('#bf-main .qf-c')].map((b) => b.dataset.type), [], 'with nobody signed in there is no Mine chip, state and severity are menus');
   assert.strictEqual(tab('anoms').title, '1 critical', 'the Anomalies tab tooltip counts by severity');
   assert.ok(tab('svcs').classList.contains('hot') && tab('svcs').classList.contains('k-crit'), 'Services is coloured by its worst service: ' + tab('svcs').className);
   assert.strictEqual(doc.getElementById('count-svcs').textContent, '1/2');

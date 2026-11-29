@@ -686,14 +686,14 @@ class Tools:
             raise ToolError(off_text('investigator'))
         cap = int(self.b.settings.mcp_dive_cap or 0)
         if cap <= 0:
-            raise ToolError('investigations over MCP are switched off (Admin \u203a Investigator, MCP investigations per person per hour)')
+            raise ToolError('investigations over MCP are switched off (Settings \u203a Access \u203a MCP server, MCP investigations per person per hour)')
         for st in OPEN_STATES:
             for a in self.store.list_actions(st, QUEUE_SCAN):
                 if a.get('type') == 'dive' and a.get('key') == key:
                     return {'action': a, 'queued': False}, self.wait_of(args, 0)
         since = iso(utc_now() - dt.timedelta(seconds=HOUR_S))
         if self.store.count_actions('dive', since, source=MCP, by=user.name) >= cap:
-            raise ToolError(f'{cap} investigations over MCP an hour is your cap (Admin \u203a Investigator); try again later or use the page')
+            raise ToolError(f'{cap} investigations over MCP an hour is your cap (Settings \u203a Access \u203a MCP server); try again later or use the page')
         action = self.store.add_action({'type': 'dive', 'key': key, 'target': key, 'label': f'Investigate {title_of(card)}'[:300], 'requestedBy': user.name, 'source': MCP, 'via': MCP})
         self.store.add_activity(MCP, user.name, f'investigate queued · {key} · via MCP', key=key)
         self.b.kick()

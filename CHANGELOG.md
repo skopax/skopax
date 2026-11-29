@@ -2,6 +2,37 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.8.0 (2026-11-29)
+
+### Added
+
+- One Settings area with its own grouped menu (You, AI & Investigator, Slack & Chat, Cards & Tickets, Integrations, Access, Workspace). It replaces the Admin tabs, Preferences and the Features tab; every setting and feature switch has exactly one page, the search box opens any setting, old links redirect, and non-admins see only their own pages plus Integrations read-only.
+- Automatic Jira tasks, off by default (`jira.auto`, `JIRA_AUTO`, Settings > Cards & Tickets > Jira tasks). Every card that meets the rules gets exactly one Jira task by itself: the project (`jira.auto-project`), the lowest severity (`jira.auto-min-sev`), how long the card must stay open (`jira.auto-wait-minutes`), an optional wait for the investigator's findings, the services to include or skip, the issue type, a priority per severity, labels, an epic, an assignee, components and an hourly limit (`jira.auto-hourly-cap`), with the sprint and points of the existing Jira settings. It starts from the moment it is switched on and never tickets the existing backlog unless an admin asks for those cards with a confirm. A claim per card keeps several servers from filing two tasks, a refused or unsure create is never repeated and the card says why, and the task changes neither the status nor the owner of the card.
+- Real product logos on 25 built-in integrations (Simple Icons 16.37.0), with the other plug-ins keeping their glyph. The logo sources and licences are in `skopax/plugins/ICONS.md`.
+- Small flags in the language picker, with one split UK/US flag for English, and German, Spanish, French and Turkish across the whole app, including the login and logout pages. A page test fails when English is left on a translated page, and names, cards, tags and other text people typed are never translated.
+- The Board shows every column by default, with Undo on Mute and Known noise, a run record viewer in the drawer, a phone Filters sheet, and `GET /api/assignable` (operator and above) so the Assign panel lists Skopax people first.
+- A "Skip to content" link, and a folding Plug-ins group in the sidebar that keeps Activity and Settings on screen.
+
+### Changed
+
+- Undo is offered for Mute and Known noise, while Take and Resolve show an "Open card" link instead.
+- People who can only read see one "Read-only" or "Log in" line instead of rows of disabled buttons, and every way of asking the investigator follows the server's operator rule.
+- The investigator state is clearer: no AI key or no model is shown where you ask, the stopped state is announced once, and the source-health banner is one line.
+- One page header layout, phone tap targets of at least 44 px, scrolling chip rows, 2-up stat tiles on phone, and the app colour on the login and setup pages.
+- Integration panels: the instance name shows once, one primary button with "Turn on after saving" (ticked only after a good test, and an instance saved off says so with Test connection and Turn on buttons), the name rule up front, errors shown once and inline, and "Reset to default" next to its field.
+- The sidebar wordmark follows the theme, tables keep their scroll cues when the sidebar is folded, and History hides the Slack parts when Slack is off.
+
+- Built-in and example plug-ins declare `core` `<0.9`. Your own plug-ins whose range ends at `<0.8` are refused by 0.8.0 until it is raised; the plug-in contract did not change.
+
+### Security
+
+- Signed-out readers (read without login) no longer receive spend: dollar figures, today's spend, the budget cap, token usage and the text of a refused automatic Jira task are removed from every API answer and page they can reach, and a test walks every GET route to keep it that way.
+- Plug-in icons must be plain SVG shapes (parsed and checked against an allow-list). An icon that fails is not served and the plug-in still loads, with a notice saying why.
+
+### Fixed
+
+- A failed Helm chart push in the image workflow now prints what Helm said and is tried up to three times.
+
 ## 0.7.11 (2026-11-29)
 
 ### Added

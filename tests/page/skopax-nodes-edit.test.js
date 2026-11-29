@@ -80,9 +80,9 @@ async function anAdminEditsANodeInTheIntegrationsDrawerAndSavesThroughTheSameEnd
   assert.strictEqual(section.querySelectorAll('tr.node-row').length, 3);
   assert.ok(!section.querySelector('tr.node-row[data-node="local"] .node-edit'), 'a row with no instance has no Edit');
   assert.ok(section.querySelector('.node-add'), 'and the page has + Add node');
-  assert.strictEqual(doc.getElementById('tab-nodes').closest('[data-grp]').dataset.grp, 'connect', 'Nodes sits under Connect');
+  assert.strictEqual(doc.getElementById('tab-nodes').closest('[data-grp]').dataset.grp, 'plugins', 'Nodes sits in the Plug-ins group');
   const group = [...doc.getElementById('tab-nodes').closest('[data-grp]').querySelectorAll('a.tab')].map((a) => a.id);
-  assert.strictEqual(group[group.indexOf('tab-integrations') + 1], 'tab-nodes', 'right after Integrations');
+  assert.ok(group.indexOf('tab-nodes') >= 0, 'and is one of its rows');
 
   //when
   edits[1].click();

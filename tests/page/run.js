@@ -6,6 +6,8 @@ const path = require('path');
 const DIR = __dirname;
 const TEMPLATE = path.join(DIR, '..', '..', 'skopax', 'web', 'template.html');
 const LIMIT_MS = 300000;
+const IDLE_MS = 120000;
+const FAIL_GRACE_MS = 5000;
 const PAGE_TZ = process.env.SKOPAX_TEST_TZ || 'UTC';
 
 function noonShift() {
@@ -21,12 +23,22 @@ function runSuite(file) {
   return new Promise((resolve) => {
     const started = Date.now();
     const child = spawn(process.execPath, ['--require', path.join(DIR, 'clock.js'), path.join(DIR, file), TEMPLATE], {cwd: DIR, env: {...process.env, TZ: PAGE_TZ, PAGE_CLOCK_SHIFT_MS: String(SHIFT_MS)}});
-    let out = '';
-    child.stdout.on('data', (d) => { out += d; });
-    child.stderr.on('data', (d) => { out += d; });
-    const timer = setTimeout(() => { out += '\nFAIL timed out after ' + LIMIT_MS / 1000 + ' s'; child.kill('SIGKILL'); }, LIMIT_MS);
+    let out = '', grace = null, idle = null;
+    const stop = (why) => { out += '\nFAIL ' + why; child.kill('SIGKILL'); };
+    const quiet = () => { clearTimeout(idle); idle = setTimeout(() => stop('no output for ' + IDLE_MS / 1000 + ' s'), IDLE_MS); };
+    const heard = (d) => {
+      out += d;
+      quiet();
+      if (!grace && /^FAIL/m.test(out)) grace = setTimeout(() => stop('stopped 5 s after the first failure, a window or timer kept the process open'), FAIL_GRACE_MS);
+    };
+    child.stdout.on('data', heard);
+    child.stderr.on('data', heard);
+    quiet();
+    const timer = setTimeout(() => stop('timed out after ' + LIMIT_MS / 1000 + ' s'), LIMIT_MS);
     child.on('close', (code) => {
       clearTimeout(timer);
+      clearTimeout(grace);
+      clearTimeout(idle);
       const passed = (out.match(/^PASS /gm) || []).length;
       if (!passed && code === 0 && !/^FAIL/m.test(out)) out += '\nFAIL no checks ran';
       const failed = code !== 0 || /^FAIL/m.test(out);

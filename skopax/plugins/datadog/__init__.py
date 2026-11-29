@@ -83,7 +83,7 @@ PLUGIN = Plugin(
     ),
     id='datadog', name=NAME, version='0.1.0', category='alerts',
     description='A card for each Datadog monitor group in Alert or Warn, and read tools for monitors, metrics, logs and events.',
-    icon='icon.svg', author='Skopax', licence='AGPL-3.0-only', core='>=0.5,<0.8', edition='community', capabilities=Capabilities(hosts=API_HOSTS, secrets=('api-key', 'app-key')),
+    icon='icon.svg', author='Skopax', licence='AGPL-3.0-only', core='>=0.5,<0.9', edition='community', capabilities=Capabilities(hosts=API_HOSTS, secrets=('api-key', 'app-key')),
     fields=(Field('site', 'Site', 'choice', required=True, default=DEFAULT_SITE, choices=tuple(SITES), choice_labels=SITE_LABELS,
                   help='The Datadog site your organization is on. Skopax reads only the API of that site.'),
             Field('api-key', 'API key', 'secret', required=True, help='A Datadog API key of your organization.'),

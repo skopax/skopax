@@ -71,7 +71,7 @@ async function boot(over) {
     }});
   await wait(150);
   const t = {w: dom.window, doc: dom.window.document, errors, calls, flags, gates};
-  t.doc.getElementById('tab-integrations').click();
+  t.doc.defaultView.setOpen('integrations');
   await wait(120);
   return t;
 }

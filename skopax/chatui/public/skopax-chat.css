@@ -6,3 +6,9 @@ html.in-frame a[href="/"], html.in-frame button:has(a[href="/"]) { display: none
 html.in-frame #theme-toggle, html.in-frame #user-nav-button { display: none !important; }
 .skopax-attribution { position: fixed; left: 12px; bottom: 6px; z-index: 40; font: 11px/14px system-ui, sans-serif; opacity: .72; }
 .skopax-attribution a { color: inherit; }
+.alert.bg-blue-50.m-3 { background: transparent !important; border-color: transparent !important; padding: 4px 12px !important; }
+.alert.bg-blue-50.m-3 svg { display: none !important; }
+.alert.bg-blue-50.m-3 .ml-3 { margin-left: 0 !important; }
+.alert.bg-blue-50.m-3 p { color: hsl(var(--muted-foreground)) !important; font-size: 0.85rem !important; }
+.katex .katex-html { display: none; }
+.katex-display { display: block; margin: 0.8em 0; text-align: center; }

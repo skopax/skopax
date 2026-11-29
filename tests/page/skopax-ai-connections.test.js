@@ -65,8 +65,8 @@ async function aConnectionCardShowsItsModelsAndLastTest() {
   assert.ok(bare.doc.querySelector('#ai .aic-private-t') && !bare.doc.querySelector('#ai .aic-private .adm-row'), 'a server without the setting shows the state and no switch');
   const controls = [...doc.querySelectorAll('#ai .aic input, #ai .aic select, #ai .aic button, #ai .aic summary')];
   assert.deepStrictEqual(controls.filter((c) => !nameOf(doc, c)).map((c) => c.outerHTML.slice(0, 80)), [], 'every connection control has a name');
-  assert.strictEqual(doc.querySelectorAll('#panel-ai form').length, 0);
-  assert.deepStrictEqual([...doc.querySelectorAll('#panel-ai input[type="password"]')].map((i) => i.className), [...doc.querySelectorAll('#ai .aic-key-in')].map(() => 'aic-key-in'), 'only the connection key fields are password fields');
+  assert.strictEqual(doc.querySelectorAll('#sp-ai-providers form').length, 0);
+  assert.deepStrictEqual([...doc.querySelectorAll('#sp-ai-providers input[type="password"]')].map((i) => i.className), [...doc.querySelectorAll('#ai .aic-key-in')].map(() => 'aic-key-in'), 'only the connection key fields are password fields');
   assert.deepStrictEqual(errors.concat(bare.errors), []);
   dom.window.close();
   bare.dom.window.close();
@@ -227,7 +227,7 @@ async function anOlderRefreshNeverAppliesLast() {
   //given
   const {dom, w, doc, errors, srv} = await boot(TEMPLATE, {connections: two().connections});
   let release;
-  srv.items = srv.items.map((i) => i.key === 'self-review.hour' ? Object.assign({}, i, {value: '9'}) : i);
+  srv.items = srv.items.map((i) => i.key === 'investigate.provider' ? Object.assign({}, i, {value: 'openai'}) : i);
 
   //when
   srv.connHold = new Promise((r) => { release = r; });
@@ -244,19 +244,17 @@ async function anOlderRefreshNeverAppliesLast() {
   assert.strictEqual(w.AICONN.connections.filter((c) => c.name === 'local')[0].keySet, true, 'the older read does not overwrite the newer one');
   assert.strictEqual(card(doc, 'local').querySelector('.aic-keytag').textContent, 'key set');
   assert.strictEqual(card(doc, 'deepseek').querySelector('.aic-msg').textContent, 'Saved', 'the older save still ends with Saved');
-  assert.strictEqual(doc.querySelector('#admin .adm-row[data-key="self-review.hour"] .adm-in').value, '9', 'the Settings tab is drawn again from the fresh settings');
+  assert.strictEqual(doc.querySelector('#set-body .adm-row[data-key="investigate.provider"] .adm-in').value, 'openai', 'the page is drawn again from the fresh settings');
   assert.deepStrictEqual(errors, []);
   dom.window.close();
-  return 'a refresh that answers late never applies over a newer one, and a refresh redraws the Settings tab too';
+  return 'a refresh that answers late never applies over a newer one, and a refresh redraws the provider setting too';
 }
 
 async function aConnectionSaveKeepsUnsavedSettings() {
   //given
-  const {dom, w, doc, errors} = await boot(TEMPLATE, {hash: '#t=settings', connections: two().connections});
-  const hour = () => doc.querySelector('#admin .adm-row[data-key="self-review.hour"] .adm-in');
-  typeIn(w, hour(), '11');
-  w.pickTab('ai');
-  await wait(200);
+  const {dom, w, doc, errors} = await boot(TEMPLATE, {connections: two().connections});
+  const hour = () => doc.querySelector('#set-body .adm-row[data-key="investigate.provider"] .adm-in');
+  typeIn(w, hour(), 'openai');
 
   //when
   card(doc, 'deepseek').querySelector('.aic-save').click();
@@ -264,10 +262,10 @@ async function aConnectionSaveKeepsUnsavedSettings() {
 
   //then
   assert.strictEqual(card(doc, 'deepseek').querySelector('.aic-msg').textContent, 'Saved');
-  assert.strictEqual(hour().value, '11', 'a value typed on the Settings tab and not saved survives the redraw');
+  assert.strictEqual(hour().value, 'openai', 'a value typed on the page and not saved survives the redraw');
   assert.deepStrictEqual(errors, []);
   dom.window.close();
-  return 'saving a connection keeps what was typed and not saved on the Settings tab';
+  return 'saving a connection keeps what was typed and not saved on the page';
 }
 
 async function aSavedKeyIsNeverShownInTheInput() {

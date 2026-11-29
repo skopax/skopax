@@ -33,7 +33,7 @@ const tileOf = (el) => el.querySelector('.inst-tile');
 async function theIconChoiceSitsUnderThisWorkspaceWithLetterPickedAndSavesAsASetting() {
   //given
   let me = {instances: {current: {name: 'production', letter: 'P'}, links: []}};
-  const {w, doc, errors, calls} = await boot(TEMPLATE, '#t=workspaces', [links(), iconItem()], {instance: instance('letter'), me: () => me});
+  const {w, doc, errors, calls} = await boot(TEMPLATE, '#t=settings/workspace-others', [links(), iconItem()], {instance: instance('letter'), me: () => me});
 
   //then
   assert.ok(block(doc), 'the icon choice is on the Workspaces page');
@@ -62,13 +62,13 @@ async function theIconChoiceSitsUnderThisWorkspaceWithLetterPickedAndSavesAsASet
 
 async function companyPointsToAccessWhenNothingIsUploadedAndShowsTheIconWhenItIs() {
   //given
-  const bare = await boot(TEMPLATE, '#t=workspaces', [links(), iconItem('company')], {instance: instance('company')});
-  const set = await boot(TEMPLATE, '#t=workspaces', [links(), iconItem('company')], {instance: instance('company', PNG)});
+  const bare = await boot(TEMPLATE, '#t=settings/workspace-others', [links(), iconItem('company')], {instance: instance('company')});
+  const set = await boot(TEMPLATE, '#t=settings/workspace-others', [links(), iconItem('company')], {instance: instance('company', PNG)});
 
   //then
   assert.strictEqual(block(bare.doc).querySelector('.ws-icon-state span').textContent, 'No company icon uploaded yet, so the tile shows the letter.');
   assert.strictEqual(block(bare.doc).querySelector('.ws-icon-pv').textContent, 'P');
-  assert.strictEqual(block(set.doc).querySelector('.ws-icon-state').textContent, 'The icon uploaded for the single sign-on button under Access & sign-in.');
+  assert.strictEqual(block(set.doc).querySelector('.ws-icon-state').textContent, 'The icon uploaded for the single sign-on button under Settings > Access > Single sign-on.');
   assert.strictEqual(block(set.doc).querySelector('.ws-icon-pv img').getAttribute('src'), '/api/workspace-icon?v=' + PNG.version);
   assert.strictEqual(block(set.doc).querySelector('.ws-icon-pv img').getAttribute('alt'), '');
   assert.ok(!block(set.doc).querySelector('.ws-icon-go'));
@@ -78,11 +78,11 @@ async function companyPointsToAccessWhenNothingIsUploadedAndShowsTheIconWhenItIs
   await wait(50);
 
   //then
-  assert.ok(!bare.doc.getElementById('panel-access').hidden, 'the button opens Access & sign-in');
+  assert.ok(!bare.doc.getElementById('sp-access').hidden, 'the button opens Access');
   assert.deepStrictEqual([...bare.errors, ...set.errors], []);
   bare.w.close();
   set.w.close();
-  console.log('PASS Company icon points to Access & sign-in when nothing is uploaded and shows the icon when it is');
+  console.log('PASS Company icon points to Settings > Access when nothing is uploaded and shows the icon when it is');
 }
 
 async function anUploadIsCheckedSentRawShownAndRemoved() {
@@ -93,7 +93,7 @@ async function anUploadIsCheckedSentRawShownAndRemoved() {
     held = method === 'PUT' ? SVG : NONE;
     return {icon: {mode: 'upload', company: NONE, upload: held, max: 65536}};
   };
-  const {w, doc, errors, calls} = await boot(TEMPLATE, '#t=workspaces', [links(), iconItem('upload')], {instance: instance('upload'), route});
+  const {w, doc, errors, calls} = await boot(TEMPLATE, '#t=settings/workspace-others', [links(), iconItem('upload')], {instance: instance('upload'), route});
 
   //when
   pickFile(w, doc, 'big.png', 'image/png', 65537);
@@ -197,18 +197,18 @@ async function theIconChoiceReadsInEveryLanguage() {
   for (const lang of ['de', 'es', 'fr', 'tr']) {
     //given
     const texts = pack(TEMPLATE, lang);
-    const {w, doc, errors} = await boot(TEMPLATE, '#t=workspaces', [links(), iconItem('upload')], {instance: instance('upload'), lang});
-    const bare = await boot(TEMPLATE, '#t=workspaces', [links(), iconItem('company')], {instance: instance('company'), lang});
+    const {w, doc, errors} = await boot(TEMPLATE, '#t=settings/workspace-others', [links(), iconItem('upload')], {instance: instance('upload'), lang});
+    const bare = await boot(TEMPLATE, '#t=settings/workspace-others', [links(), iconItem('company')], {instance: instance('company'), lang});
 
     //then
     assert.strictEqual(block(doc).querySelector('.ws-h').textContent, texts['Workspace icon'], lang);
     assert.deepStrictEqual(modes(doc).map((m) => m[1]), ['Letter', 'Company icon', 'Upload'].map((k) => texts[k]), lang);
     assert.strictEqual(block(doc).querySelector('.ws-icon-state').textContent, texts['None uploaded, so the tile shows the letter.'], lang);
     assert.strictEqual(block(bare.doc).querySelector('.ws-icon-state span').textContent, texts['No company icon uploaded yet, so the tile shows the letter.'], lang);
-    assert.strictEqual(block(bare.doc).querySelector('.ws-icon-go').textContent, texts['Upload it under Access & sign-in'], lang);
+    assert.strictEqual(block(bare.doc).querySelector('.ws-icon-go').textContent, texts['Upload it under Settings > Access'], lang);
     const help = texts['PNG, WebP or SVG, at most {0} KiB, shown at {1} px. An SVG may hold only shapes, gradients, clip paths and masks: styles, text, scripts and links outside the file are refused.'];
     assert.strictEqual(block(doc).querySelector('.ws-icon-up > .adm-help:not(.ws-icon-state)').textContent, help.replace('{0}', '64').replace('{1}', '24'), lang + ' shows the upload rules translated');
-    for (const key of ['The icon uploaded for the single sign-on button under Access & sign-in.', 'Remove the workspace icon?', 'The workspace tile shows the letter until another image is uploaded.',
+    for (const key of ['The icon uploaded for the single sign-on button under Settings > Access > Single sign-on.', 'Remove the workspace icon?', 'The workspace tile shows the letter until another image is uploaded.',
       'PNG, WebP or SVG, at most {0} KiB, shown at {1} px. An SVG may hold only shapes, gradients, clip paths and masks: styles, text, scripts and links outside the file are refused.']) {
       assert.ok(texts[key] && texts[key] !== key, lang + ' carries ' + key);
     }

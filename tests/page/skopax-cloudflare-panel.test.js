@@ -254,8 +254,11 @@ async function certificatesAndStatusNeverClaimAReadThatDidNotHappen() {
   const text = (t, part) => rowsOf(t.doc.getElementById('panel-cf'), part)[0].textContent;
 
   //then
-  assert.strictEqual(text(a, 'certs'), 'No Cloudflare data yet. The cf check fills this on its next run.');
-  assert.strictEqual(text(a, 'components'), 'No Cloudflare data yet. The cf check fills this on its next run.');
+  const section = a.doc.getElementById('panel-cf');
+  assert.strictEqual(section.querySelector('table'), null, 'a check that has not run shows one line, not four empty tables');
+  assert.strictEqual(section.querySelector('[data-cf="empty"]').textContent, 'No Cloudflare data yet. The Cloudflare check fills this page on its next run.');
+  assert.ok(!/\bcf\b/.test(section.textContent), 'no internal check id in the copy');
+  assert.ok(section.firstElementChild.matches('[data-cf="intro"]') && /Health checks, the Cloudflare status page/.test(section.firstElementChild.textContent), 'the page opens with an intro line');
   assert.strictEqual(text(b, 'certs'), 'Cloudflare did not answer on the last check (error: zones: Cloudflare API zones HTTP 503).');
   assert.strictEqual(text(b, 'components'), 'Cloudflare did not answer on the last check (error: zones: Cloudflare API zones HTTP 503).');
   assert.deepStrictEqual(a.errors.concat(b.errors), []);

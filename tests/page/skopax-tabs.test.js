@@ -42,7 +42,7 @@ async function run(lang, hash, saved, meDelay) {
   //then
   assert.deepStrictEqual(lastWasSettings.out.slice(0, 3), ['early tab-anoms', 'after chat click tab-chat', 'after me tab-chat'], 'a tab picked while the login check loads is kept: ' + lastWasSettings.out.join(' | '));
   assert.deepStrictEqual(linkToChat.out.slice(0, 3), ['early tab-chat', 'after chat click tab-chat', 'after me tab-chat'], 'a link to another tab is not overridden by the last tab');
-  assert.ok(linkToSettings.out[0] === 'early tab-anoms' && /saved anoms/.test(linkToSettings.out[4]), 'Settings is never saved as the last tab: ' + linkToSettings.out.join(' | '));
+  assert.ok(linkToSettings.out[0] === 'early tab-settings' && /saved anoms/.test(linkToSettings.out[4]), 'Settings is never saved as the last tab: ' + linkToSettings.out.join(' | '));
   assert.deepStrictEqual(lastWasSettings.errors.concat(linkToChat.errors, linkToSettings.errors), []);
   console.log('PASS an admin whose last tab was Settings is not pulled back to it after clicking another tab or opening a link, and Settings is not remembered as the last tab');
 })().catch((e) => { console.error('FAIL', e.message); console.error(e); process.exit(1); });

@@ -1,5 +1,6 @@
 import contextvars
 import functools
+import gzip
 import hashlib
 import importlib.util
 import json
@@ -131,12 +132,41 @@ def route_path(scope) -> str:
 CSP = "style-src 'self' 'unsafe-inline'; font-src 'self' data:"
 
 
+STYLESHEET_OUT = re.compile(rb'<link\b[^>]*\bhref="https://cdn\.jsdelivr\.net/[^"]*"[^>]*>\s*')
+
+
+def without_outside_stylesheet(body: bytes, gzipped: bool) -> bytes:
+    try:
+        raw = gzip.decompress(body) if gzipped else body
+    except (OSError, EOFError, ValueError):
+        return body
+    page = STYLESHEET_OUT.sub(b'', raw)
+    if page == raw:
+        return body
+    return gzip.compress(page) if gzipped else page
+
+
 def with_csp(send):
+    held: list[dict] = []
+
     async def wrapped(message):
         if message['type'] == 'http.response.start':
             headers = list(message.get('headers') or [])
             if any(k.lower() == b'content-type' and v.lower().startswith(b'text/html') for k, v in headers):
-                message = {**message, 'headers': headers + [(b'content-security-policy', CSP.encode())]}
+                held.append({**message, 'headers': headers + [(b'content-security-policy', CSP.encode())]})
+                return
+        elif held and message['type'] == 'http.response.body':
+            held.append(message)
+            if message.get('more_body'):
+                return
+            start, body = held[0], b''.join(m.get('body') or b'' for m in held[1:])
+            held.clear()
+            page = without_outside_stylesheet(body, any(k.lower() == b'content-encoding' and v.lower() == b'gzip' for k, v in start['headers']))
+            if page != body:
+                start = {**start, 'headers': [(k, v) for k, v in start['headers'] if k.lower() != b'content-length'] + [(b'content-length', str(len(page)).encode())]}
+            await send(start)
+            await send({'type': 'http.response.body', 'body': page})
+            return
         await send(message)
     return wrapped
 

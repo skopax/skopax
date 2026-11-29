@@ -147,7 +147,7 @@ async function boot(template, opts) {
     bedrock: o.bedrock || null, bedrockFail: o.bedrockFail || 0, btest: bedrockTest(), blast: null, bhold: null};
   const keyStatus = {using: 'admin', admin: true, config: false, updatedBy: ADMIN_USER, updatedAt: iso(30), note: null};
   const dom = new JSDOM(pageHtml(template).replace('/*__SKOPAX_DATA__*/', JSON.stringify(state)), {
-    url: 'https://skopax.example.com/' + (o.hash || '#t=ai'), runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+    url: 'https://skopax.example.com/' + (o.hash || '#t=settings/ai-providers'), runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
       w.scrollTo = () => {};
       w.Element.prototype.scrollIntoView = function () {};

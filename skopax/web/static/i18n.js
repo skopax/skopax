@@ -4,11 +4,13 @@ var SKOPAX_LANGS = (function () {
   var browser = navigator.languages && navigator.languages.length ? [].slice.call(navigator.languages) : [navigator.language || 'en'];
   return (m ? [m[1]] : []).concat(browser).map(function (tag) { return String(tag || '').trim(); }).filter(Boolean);
 })();
+var I18N_PRODUCT = 'Skopax';
+var I18N_DOT = ' \u00b7 ';
 var I18N_NUM = /\d+(?:[.,:]\d+)*/g;
 var I18N_MONTHS = /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g;
 var I18N_DAYS = /\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/g;
 var I18N_ATTRS = ['title', 'placeholder', 'aria-label', 'data-tip'];
-var I18N_SKIP = 'script, style, textarea, pre, code, iframe, .keyline, .svc, .sig, .sdraft-t, .biz-txt, .biz-why, .req-ans, .review-body, .hbody, .live-rows, [data-no-tx]';
+var I18N_SKIP = 'script, style, textarea, pre, code, iframe, .keyline, .svc, .sig, .sdraft-t, .biz-txt, .biz-why, .req-ans, .review-body, .hbody, .live-rows, .acc-name, .int-name, .card-todo p, .sus li, [data-no-tx]';
 var I18N_RULES = {from: null, size: -1, list: []};
 var I18N_BAD = new Set();
 var I18N_TEXT = new WeakMap();
@@ -97,9 +99,29 @@ function txRule(core, pack) {
   }
   return null;
 }
+function txParts(core, pack) {
+  if (core.indexOf(I18N_DOT) < 1) return null;
+  var parts = core.split(I18N_DOT), changed = false;
+  var said = parts.map(function (part) {
+    var one = tx(part);
+    if (one !== part) changed = true;
+    return one;
+  });
+  return changed ? said.join(I18N_DOT) : null;
+}
+function txBrand() {
+  var name = typeof BRAND !== 'undefined' && BRAND && typeof BRAND.name === 'string' ? BRAND.name : '';
+  return name && name !== I18N_PRODUCT && I18N_PRODUCT.indexOf(name) < 0 ? name : '';
+}
 function tx(s, where) {
   var text = String(s == null ? '' : s), pack = txPack();
   if (!pack) return text;
+  var said = txPlain(text, where, pack), brand = txBrand();
+  if (said !== text || !brand || text.indexOf(brand) < 0) return said;
+  var core = text.trim(), plain = core.split(brand).join(I18N_PRODUCT), canon = txPlain(plain, where, pack);
+  return canon === plain ? text : text.replace(core, function () { return canon.split(I18N_PRODUCT).join(brand); });
+}
+function txPlain(text, where, pack) {
   var core = text.trim();
   if (!core) return text;
   var out = where === 'th' ? txIn(pack['@th'], core) : null;
@@ -107,6 +129,7 @@ function tx(s, where) {
   if (out === null) out = txTail(core, pack);
   if (out === null) out = txShape(core, pack);
   if (out === null) out = txRule(core, pack);
+  if (out === null) out = txParts(core, pack);
   return out === null ? text : text.replace(core, function () { return out; });
 }
 function txNode(node) {

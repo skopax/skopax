@@ -49,9 +49,9 @@ async function connectMcpShowsTheServerAsOffWhileItsSwitchIsOff() {
 
   //then
   assert.deepStrictEqual(shown.on, {pill: 'On', warn: false, note: 'Server address https://skopax.example.com/mcp'}, 'a switched-on, set-up server reads On with its address');
-  assert.deepStrictEqual(shown.off, {pill: 'Off', warn: true, note: 'The MCP server is turned off in Admin \u203a Features; it refuses every call until an admin turns it back on.'}, 'a switched-off server reads Off and says where to turn it on');
+  assert.deepStrictEqual(shown.off, {pill: 'Off', warn: true, note: 'The MCP server is turned off in Settings \u203a Access \u203a MCP server; it refuses every call until an admin turns it back on.'}, 'a switched-off server reads Off and says where to turn it on');
   assert.deepStrictEqual(shown.offUnset, shown.off, 'the switch is named first when both are missing');
-  assert.deepStrictEqual(shown.unset, {pill: 'Not set up yet', warn: true, note: 'MCP answers once single sign-on is set up and on (Admin \u203a Access & sign-in).'}, 'a server without single sign-on says single sign-on is what it waits for');
+  assert.deepStrictEqual(shown.unset, {pill: 'Not set up yet', warn: true, note: 'MCP answers once single sign-on is set up and on (Settings \u203a Access \u203a Single sign-on).'}, 'a server without single sign-on says single sign-on is what it waits for');
   console.log('PASS Connect MCP shows the server as Off while its switch is off, and On or Not set up yet otherwise, naming single sign-on as what it waits for');
 }
 

@@ -28,7 +28,7 @@ async function open(saved) {
 const cur = (doc) => [...doc.querySelectorAll('#side a.tab[data-tab][aria-current="page"]')].map((b) => b.id).join(',');
 (async () => {
   //given
-  const fresh = await open('prefs');
+  const fresh = await open('tools');
   const w = fresh.dom.window, doc = w.document;
   const before = cur(doc);
   const mark = doc.querySelector('a.s-mark');
@@ -38,15 +38,15 @@ const cur = (doc) => [...doc.querySelectorAll('#side a.tab[data-tab][aria-curren
   mark.dispatchEvent(ev);
   await wait(100);
   const modified = new w.MouseEvent('click', {bubbles: true, cancelable: true, button: 0, ctrlKey: true});
-  doc.getElementById('tab-prefs') && doc.getElementById('tab-prefs').click();
+  doc.getElementById('tab-tools') && doc.defaultView.setOpen('you-appearance');
   await wait(50);
   mark.dispatchEvent(modified);
 
   //then
-  assert.strictEqual(before, 'tab-prefs', 'a bare load reopens the remembered tab: ' + before);
+  assert.strictEqual(before, 'tab-tools', 'a bare load reopens the remembered tab: ' + before);
   assert.strictEqual(ev.defaultPrevented, true, 'the mark does not reload the page');
   assert.strictEqual(modified.defaultPrevented, false, 'a modified click keeps the browser default');
-  const second = await open('prefs');
+  const second = await open('tools');
   second.dom.window.document.querySelector('a.s-mark').dispatchEvent(new second.dom.window.MouseEvent('click', {bubbles: true, cancelable: true, button: 0}));
   await wait(100);
   assert.strictEqual(cur(second.dom.window.document), 'tab-anoms', 'the mark opens the main tab');

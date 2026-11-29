@@ -225,8 +225,8 @@ async function manageWorkspacesIsOnlyForAdmins() {
 
   //then
   assert.ok(doc.getElementById('inst-menu').hidden, 'the menu closes');
-  assert.ok(!doc.getElementById('panel-workspaces').hidden, 'Manage workspaces opens the Workspaces section');
-  assert.strictEqual(admin.w.location.hash, '#t=workspaces');
+  assert.ok(!doc.getElementById('sp-workspace-others').hidden, 'Manage workspaces opens the Workspaces section');
+  assert.strictEqual(admin.w.location.hash, '#t=settings/workspace-others');
   assert.deepStrictEqual(admin.errors.concat(viewer.errors), []);
   admin.dom.window.close(); viewer.dom.window.close();
   return 'admins get a separator and Manage workspaces, which opens the Workspaces section; viewers get neither';
@@ -301,7 +301,7 @@ async function aRefusedValueShowsOnlyItsNoteInAdmin() {
   //given
   const problem = 'The environment value is not used. Entry 1: ' + EVIL;
   const items = ADMIN_ITEMS.map((i) => i.key === 'core.workspace-links' ? Object.assign({}, i, {value: null, base: null, source: 'config', from: 'environment', problem}) : i);
-  const {dom, doc, errors} = await boot({me: {admin: true, userRole: 'admin'}, items, hash: '#t=workspaces'});
+  const {dom, doc, errors} = await boot({me: {admin: true, userRole: 'admin'}, items, hash: '#t=settings/workspace-others'});
   const row = doc.querySelector('#workspaces .adm-row[data-key="core.workspace-links"]');
 
   //then

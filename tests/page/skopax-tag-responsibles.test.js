@@ -29,7 +29,7 @@ async function boot(opts) {
   const owners = {developer: [{email: ALICE, name: 'Alice Moss'}], data: [], seo: [{email: 'gone@example.com', name: 'gone', stale: true}]};
   const hist = [];
   const dom = new JSDOM(html, {
-    url: 'https://skopax.example.com/' + (opts.hash || '#t=settings'), runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+    url: 'https://skopax.example.com/' + (opts.hash || '#t=settings/cards-tags'), runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
       w.scrollTo = () => {};
       w.Element.prototype.scrollIntoView = function () {};
@@ -75,7 +75,7 @@ async function boot(opts) {
 async function anAdminAddsAndRemovesResponsiblesOnTheCardTagsRows() {
   //given
   const {w, doc, errors, calls} = await boot();
-  const box = (tag) => doc.querySelector('#admin .adm-row[data-key="tags.' + tag + '.rules"] .adm-owners');
+  const box = (tag) => doc.querySelector('#set-body .adm-row[data-key="tags.' + tag + '.rules"] .adm-owners');
   const chips = (tag) => [...box(tag).querySelectorAll('.adm-owner .adm-owner-n')].map((n) => n.textContent);
   const pick0 = box('developer').querySelector('.adm-owner-pick');
   pick0.focus();
@@ -107,7 +107,7 @@ async function anAdminAddsAndRemovesResponsiblesOnTheCardTagsRows() {
   assert.deepStrictEqual(added, {chips: ['Alice Moss', 'Bob Reed'], said: 'Added'});
   assert.deepStrictEqual(removed, ['Bob Reed']);
   assert.deepStrictEqual(histRows, [['Responsibles of Developer', false], ['Responsibles of Developer', false]], 'Changes names the tag and offers no Revert');
-  assert.strictEqual(doc.querySelector('#admin .adm-row[data-key="tags.developer.rules"] .adm-save').disabled, true, 'the rules Save stays off');
+  assert.strictEqual(doc.querySelector('#set-body .adm-row[data-key="tags.developer.rules"] .adm-save').disabled, true, 'the rules Save stays off');
   assert.deepStrictEqual(errors, []);
   w.close();
   return 'Admin \u00b7 Card tags: each tag row lists its responsibles as chips, adds a person picked from the users and removes one with the cross, and each change is a Changes row without Revert';
@@ -116,7 +116,7 @@ async function anAdminAddsAndRemovesResponsiblesOnTheCardTagsRows() {
 async function anyAddressTypedAndEnteredIsAddedAndAnUnknownOneShowsTheSlackWarning() {
   //given
   const {w, doc, errors, calls} = await boot();
-  const box = () => doc.querySelector('#admin .adm-row[data-key="tags.data.rules"] .adm-owners');
+  const box = () => doc.querySelector('#set-body .adm-row[data-key="tags.data.rules"] .adm-owners');
   const pick = box().querySelector('.adm-owner-pick');
 
   //when
@@ -139,13 +139,13 @@ async function anyAddressTypedAndEnteredIsAddedAndAnUnknownOneShowsTheSlackWarni
 async function aReadOnlyListShowsChipsWithoutControlsAndTheScopeWarningShows() {
   //given
   const {w, doc, errors} = await boot({canEdit: false, scope: true});
-  const box = doc.querySelector('#admin .adm-row[data-key="tags.developer.rules"] .adm-owners');
-  const report = doc.querySelector('#admin .adm-row[data-key="tags.report-at"]');
+  const box = doc.querySelector('#set-body .adm-row[data-key="tags.developer.rules"] .adm-owners');
+  const report = doc.querySelector('#set-body .adm-row[data-key="tags.report-at"]');
 
   //then
   assert.deepStrictEqual([...box.querySelectorAll('.adm-owner-n')].map((n) => n.textContent), ['Alice Moss']);
   assert.strictEqual(box.querySelectorAll('button, select, input').length, 0, 'no add or remove control without edit rights');
-  const stale = doc.querySelector('#admin .adm-row[data-key="tags.seo.rules"] .adm-owner');
+  const stale = doc.querySelector('#set-body .adm-row[data-key="tags.seo.rules"] .adm-owner');
   assert.ok(stale.classList.contains('adm-owner-stale') && stale.title === 'No longer an active user', 'a removed or disabled person is struck through');
   assert.strictEqual(report.querySelector('.adm-problem').textContent, WARNING, 'the warning sits next to the report setting');
   assert.ok([...doc.querySelectorAll('.adm-notice-t')].some((n) => n.textContent === WARNING), 'the notices strip carries it too');
@@ -167,7 +167,7 @@ async function aSlackLinkOpensTheBoardOnOpenFilteredToTheTagWithARemovableChip()
   const first = {shown: shown(), pressed: chip().getAttribute('aria-checked'), note: doc.querySelector('#filter-note .fn-cur').textContent, hash: decodeURIComponent(w.location.hash)};
 
   //when
-  doc.getElementById('clear-type').click();
+  doc.querySelector('#bf-lists .fb-w[data-g="tags"] .fb-x').click();
   await wait(60);
   const cleared = {shown: shown().length, hash: decodeURIComponent(w.location.hash)};
   chip().click();
@@ -193,10 +193,10 @@ async function aSlackLinkOpensTheBoardOnOpenFilteredToTheTagWithARemovableChip()
 async function anAdminPicksATagColourFromTheSwatchesAndDefaultGoesBackToTheHash() {
   //given
   const {w, doc, errors, calls} = await boot();
-  const box = () => doc.querySelector('#admin .adm-row[data-key="tags.seo.rules"] .adm-owners');
+  const box = () => doc.querySelector('#set-body .adm-row[data-key="tags.seo.rules"] .adm-owners');
   const group = () => box().querySelector('.adm-tone[role="radiogroup"]');
   const checked = () => [...group().querySelectorAll('[role="radio"]')].filter((r) => r.getAttribute('aria-checked') === 'true').map((r) => r.getAttribute('aria-label'));
-  const name = () => doc.querySelector('#admin .adm-row[data-key="tags.seo.rules"] .adm-n b');
+  const name = () => doc.querySelector('#set-body .adm-row[data-key="tags.seo.rules"] .adm-n b');
   const tintBefore = name().classList.contains('th-' + w.tagHue('seo'));
   const first = {n: group().querySelectorAll('[role="radio"]').length, label: group().getAttribute('aria-label'), on: checked(), tab: [...group().querySelectorAll('[role="radio"]')].filter((r) => r.tabIndex === 0).length};
 

@@ -37,6 +37,8 @@ from skopax.auth import LOGIN_COOKIE, LOGIN_SECONDS, SESSION_COOKIE, bearer_toke
 from skopax import actions as page_actions
 from skopax.oncall import NOT_A_PERSON, NOT_PEOPLE, TOO_MANY, OnCalls
 from skopax import __version__, backfill, brand, causes, clock as clocks, costs, drafts, history, information, messages, redact as redaction, tags, toolusage
+from skopax import guestview, jiraauto, jiraautoroutes, pagetext
+from skopax.jiraauto import JiraAuto
 from skopax.jiralinks import JiraLinks
 from skopax.jirafields import ROLES as JIRA_FIELD_ROLES, JiraFields, dialog_view, field_choices
 from skopax.backlink import Backlinks
@@ -44,6 +46,7 @@ from skopax.kube import Kube
 from skopax import locales as core_locales
 from skopax import mcpserver
 from skopax import mutemarks
+from skopax.spend import without_budget, without_spend
 from skopax import tracing
 from skopax import tunables as tunable_defs
 from skopax import sections
@@ -313,7 +316,7 @@ def manifest_json() -> str:
 
 
 def fill_slots(text: str) -> str:
-    values = {'brand': html.escape(brand.product()), 'wordmark': brand.wordmark_html('dark'), 'mark': brand.mark_tile_html(), 'attribution_html': brand.footer_html(),
+    values = {'brand': html.escape(brand.product()), 'wordmark': brand.wordmark_html(), 'mark': brand.mark_tile_html(), 'attribution_html': brand.footer_html(),
               'attribution_tail_html': brand.footer_html(element_id=None)}
     return BRAND_SLOT.sub(lambda m: values[m[1]], text)
 
@@ -392,8 +395,8 @@ def ticket_jql(q: str, epic: bool = False, project: str = '') -> str | None:
 
 PAGE_STYLE = (
     '<style>body{font-family:system-ui,sans-serif;max-width:560px;margin:15vh auto;padding:0 16px;line-height:1.5;color:#0e1420;background:#f2f4f7}'
-    'a{color:#1d58d4}button{padding:9px 16px;font:inherit;color:#fff;background:#1d58d4;border:0;border-radius:6px;cursor:pointer}'
-    '@media (prefers-color-scheme:dark){body{color:#e6eaf0;background:#0a0d12}a{color:#79a6ff}button{background:#3a6fe0}}</style>'
+    'a{color:#0a5f7d}button{padding:9px 16px;font:inherit;font-weight:600;color:#fff;background:#0a5f7d;border:0;border-radius:6px;cursor:pointer}'
+    '@media (prefers-color-scheme:dark){body{color:#e6eaf0;background:#0a0d12}a{color:#5fd0f0}button{color:#08141a;background:#3cc8f0}}</style>'
 )
 
 
@@ -403,13 +406,13 @@ def page_head() -> str:
 
 
 def message_page(text: str, status_code: int, login: bool = True) -> HTMLResponse:
-    links = ([f'<a href="/login">{html.escape(msg("page.login_again"))}</a>'] if login else []) + [f'<a href="/">{html.escape(msg("page.back"))}</a>']
-    body = page_head() + f'<p>{html.escape(text)}</p><p>{" \u00b7 ".join(links)}</p>'
+    links = ([f'<a href="/login">{html.escape(pagetext.shown(msg("page.login_again")))}</a>'] if login else []) + [f'<a href="/">{html.escape(pagetext.shown(msg("page.back")))}</a>']
+    body = page_head() + f'<p>{html.escape(pagetext.shown(text))}</p><p>{" \u00b7 ".join(links)}</p>'
     return HTMLResponse(body, status_code=status_code)
 
 
 def logout_page() -> HTMLResponse:
-    body = page_head() + f'<p>{html.escape(msg("logout.title"))}</p><form method="post" action="/logout"><button type="submit">{html.escape(msg("logout.submit"))}</button></form>'
+    body = page_head() + f'<p>{html.escape(pagetext.shown(msg("logout.title")))}</p><form method="post" action="/logout"><button type="submit">{html.escape(pagetext.shown(msg("logout.submit")))}</button></form>'
     return HTMLResponse(body, headers={'Cache-Control': 'no-store'})
 
 
@@ -425,11 +428,13 @@ def same_origin(request: Request) -> bool:
 def render_login(error: str = '', email: str = '', next_page: str = '/', sso_link: bool = False, button: dict | None = None) -> str:
     target = safe_next(next_page)
     shown = button or ssobutton.button('', '', 'auto', None)
-    values = {key: html.escape(msg(f'login.{key}')) for key in LOGIN_FIELDS}
-    values |= {'error': f'<p class="error" role="alert">{html.escape(error)}</p>' if error else '',
+    shown = shown | {'text': pagetext.shown(shown['text'])} if shown.get('text') == msg('login.sso') else shown
+    values = {key: html.escape(pagetext.shown(msg(f'login.{key}'))) for key in LOGIN_FIELDS}
+    values |= {'error': f'<p class="error" role="alert">{html.escape(pagetext.shown(error))}</p>' if error else '',
                'wordmark': brand.wordmark_html(), 'emailvalue': html.escape(email, quote=True), 'nextvalue': html.escape(target, quote=True), 'footer': brand.footer_html(),
-               'sso': f'<p class="sso-or"><span>{html.escape(msg("login.or"))}</span></p><p class="sso">{ssobutton.button_html(shown, "/login/sso?next=" + quote(target, safe=""))}</p>' if sso_link else ''}
-    return LOGIN_SLOT.sub(lambda m: values.get(m.group(1), ''), LOGIN_PAGE.read_text(encoding='utf-8'))
+               'sso': f'<p class="sso-or"><span>{html.escape(pagetext.shown(msg("login.or")))}</span></p><p class="sso">{ssobutton.button_html(shown, "/login/sso?next=" + quote(target, safe=""))}</p>' if sso_link else ''}
+    page = LOGIN_PAGE.read_text(encoding='utf-8').replace('<html lang="en">', f'<html lang="{pagetext.current()}">', 1)
+    return LOGIN_SLOT.sub(lambda m: values.get(m.group(1), ''), page)
 
 
 def ip_keys(request: Request) -> tuple[str, ...]:
@@ -818,6 +823,20 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     jira_links = JiraLinks(store, jira, settings.jira_links, notes, base_url, settings.jira_developer_field)
     backlinks = Backlinks(store, jira, base_url, mode=lambda: settings.jira_backlink, projects=live_projects,
                           pool=lambda: ThreadPoolExecutor(max_workers=1, thread_name_prefix='skopax-jira-backlink'))
+
+    def investigating() -> str | None:
+        return investigator.mode if investigator.enabled else None
+
+    jira_auto = JiraAuto(store, jira, lambda: settings, base_url, backlinks=backlinks, investigating=investigating, clock=clock)
+
+    def watch_settings(current: Settings) -> None:
+        for listener in (watch_sso, lambda seen: jira_auto.observe(seen)):
+            try:
+                listener(current)
+            except Exception as e:
+                log.warning('a settings listener failed: %s', kind(e))
+
+    live.watch = watch_settings
     assigner = Assigner(store, slack, settings, base_url, notes, notices, posts=card_posts, by_name=slack_people.email_of)
     auto_pool: list[ThreadPoolExecutor] = []
     auto_guard = threading.Lock()
@@ -1251,7 +1270,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             socket_state['started'] = True
             log.info('slack listener on, %s mode', listen_mode)
         elif listen_mode != 'off':
-            log.warning('slack.listen is %s but the Slack listener stays off: it needs the Slack app and bot tokens (Connect \u203a Integrations \u203a Slack) and an enabled investigator', listen_mode)
+            log.warning('slack.listen is %s but the Slack listener stays off: it needs the Slack app and bot tokens (Settings \u203a Integrations \u203a Slack) and an enabled investigator', listen_mode)
 
     async def open_socket_once_loaded() -> None:
         while instances.age() is None:
@@ -1523,6 +1542,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         Job(costalert.RUN, costalert.PERIOD, costalert.OFFSET, cost_alert.run_once, lambda: cost_alert.scheduled),
         Job(weekdigest.RUN, weekdigest.PERIOD, weekdigest.OFFSET, week_digest.run_once, lambda: week_digest.scheduled),
         Job(followup.RUN, followup.PERIOD, followup.OFFSET, follow_ups.run_once, lambda: follow_ups.enabled),
+        Job(jiraauto.RUN, jiraauto.PERIOD, jiraauto.OFFSET, jira_auto.run_once, lambda: jira_auto.enabled),
         Job('notice-mail', noticemail.PERIOD, noticemail.OFFSET, notice_mail.run_once, notice_mail.ready),
         Job(semantic_indexer.NAME, semantic_indexer.PERIOD, semantic_indexer.OFFSET, embed_indexer.run_once, embed_indexer.active, background=True),
     ]
@@ -2002,6 +2022,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     app.state.jira_links = jira_links
     app.state.jira_fields = jira_fields
     app.state.backlinks = backlinks
+    app.state.jira_auto = jira_auto
     app.state.state_notes = notes
     app.state.enricher = enricher
     app.state.settle = settle
@@ -2153,8 +2174,27 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             resolved = request.state.resolved_user
         return resolved[1]
 
+    def guest_body(body: bytes) -> bytes:
+        try:
+            return json.dumps(guestview.for_guest(json.loads(body)), ensure_ascii=False).encode()
+        except ValueError:
+            return b'null'
+
+    @app.middleware('http')
+    async def guest_view(request: Request, call_next) -> Response:
+        resp = await call_next(request)
+        if request.method != 'GET' or resp.status_code != 200 or 'json' not in resp.headers.get('content-type', '').lower():
+            return resp
+        body = b''.join([chunk async for chunk in resp.body_iterator])
+        if any(marker in body for marker in guestview.MARKERS) and not await run_in_threadpool(signed_reader, request, request.headers.get('authorization')):
+            body = await run_in_threadpool(guest_body, body)
+        out = Response(content=body, status_code=resp.status_code)
+        out.raw_headers = [(k, v) for k, v in resp.raw_headers if k.lower() != b'content-length'] + [(b'content-length', str(len(body)).encode())]
+        return out
+
     @app.middleware('http')
     async def slide_session(request: Request, call_next) -> Response:
+        pagetext.use(request.headers.get('cookie', ''), request.headers.get('accept-language', ''))
         note_forwarded(request)
         cookie = request.cookies.get(SESSION_COOKIE)
         user = await resolve_user(request)
@@ -2353,15 +2393,19 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         return {'status': 'UP'}
 
     @app.get('/', response_class=HTMLResponse)
-    def page() -> str:
-        return render_page({**information.page_state(store.load(), time.time()), 'archiveHours': settings.archive_hours, 'plugins': plugin_tiles(store.server_runs()['passes'])}, runtime.page_scripts())
+    def page(request: Request, authorization: Annotated[str | None, Header()] = None) -> str:
+        shown = {**information.page_state(store.load(), time.time()), 'archiveHours': settings.archive_hours, 'plugins': plugin_tiles(store.server_runs()['passes'])}
+        return render_page(shown if signed_reader(request, authorization) else guestview.for_guest(shown), runtime.page_scripts())
 
     @app.get('/c/{num}')
     def card_page(num: int) -> RedirectResponse:
         return RedirectResponse(f'/#c={num}', status_code=status.HTTP_302_FOUND)
 
     @app.get('/api/cards/{num}')
-    def get_card(num: int) -> dict:
+    def get_card(request: Request, num: int, authorization: Annotated[str | None, Header()] = None) -> dict:
+        return spend_for(request, authorization, card_page(num))
+
+    def card_page(num: int) -> dict:
         key = store.key_of_number(num)
         if key is None:
             raise HTTPException(status_code=404, detail=f'no card #{num}')
@@ -2823,10 +2867,11 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         return {**information.page_state(store.load(), time.time()), 'archiveHours': settings.archive_hours}
 
     @app.get('/api/history/cards')
-    def get_closed_cards(days: Annotated[int, Query(ge=1, le=history.CLOSED_DAYS_MAX)] = 7, start: Annotated[str | None, Query(alias='from', max_length=30)] = None,
+    def get_closed_cards(request: Request, days: Annotated[int, Query(ge=1, le=history.CLOSED_DAYS_MAX)] = 7, start: Annotated[str | None, Query(alias='from', max_length=30)] = None,
                          end: Annotated[str | None, Query(alias='to', max_length=30)] = None, q: Annotated[str | None, Query(max_length=history.TEXT_QUERY_LIMIT)] = None,
                          outcome: Annotated[str | None, Query(max_length=20)] = None, page: Annotated[int, Query(ge=0, le=1000)] = 0,
-                         size: Annotated[int, Query(ge=1, le=history.CLOSED_PAGE_MAX)] = 50) -> dict:
+                         size: Annotated[int, Query(ge=1, le=history.CLOSED_PAGE_MAX)] = 50,
+                         authorization: Annotated[str | None, Header()] = None) -> dict:
         if outcome and outcome not in history.OUTCOME_TEXT:
             raise HTTPException(status_code=422, detail='outcome is one of ' + ', '.join(history.OUTCOME_TEXT))
         now = utc_now()
@@ -2840,7 +2885,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         if lo > hi:
             raise HTTPException(status_code=422, detail='from is after to')
         rows, total = store.closed_cards(iso(lo), iso(hi), q, outcome, page, size)
-        return {'from': iso(lo), 'to': iso(hi), 'page': page, 'size': size, 'total': total, 'items': rows, 'outcomes': history.OUTCOME_TEXT}
+        return spend_for(request, authorization, {'from': iso(lo), 'to': iso(hi), 'page': page, 'size': size, 'total': total, 'items': rows, 'outcomes': history.OUTCOME_TEXT})
 
     search_throttle = Throttle(db, limit=SEARCH_PER_MINUTE, window_seconds=SEARCH_WINDOW_S)
 
@@ -2893,7 +2938,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             found = app.state.semantic_searcher.search(semantic_search.SearchContext.ui(role), text, index_kinds, limit)
         except semantic_search.SearchUnavailable:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, msg('db.unavailable')) from None
-        return {'semantic': found.semantic, 'note': found.note, 'rebuilding': found.rebuilding, 'items': semantic_shape.items_of(found)}
+        return spend_for(request, authorization, {'semantic': found.semantic, 'note': found.note, 'rebuilding': found.rebuilding, 'items': semantic_shape.items_of(found)})
 
     @app.get('/api/rev')
     def get_rev() -> dict:
@@ -2910,8 +2955,9 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         runs = store.server_runs()
         reach = store.last_probe() if settings.probe else None
         shown = reach if reach is None or admin_viewer(request, authorization) else public_reach(reach)
-        return server_info() | runs | {'plugins': plugin_tiles(runs['passes']), 'tz': settings.timezone, 'version': __version__, 'product': brand.DEFAULT_NAME, 'displayName': brand.product(),
-                                       'reach': shown}
+        info = server_info()
+        return info | runs | {'plugins': plugin_tiles(runs['passes']), 'tz': settings.timezone, 'version': __version__, 'product': brand.DEFAULT_NAME, 'displayName': brand.product(),
+                              'reach': shown} | {'investigate': spend_for(request, authorization, info['investigate'], ('',))}
 
     @app.post('/api/probe', dependencies=writer)
     def post_probe(request: Request) -> dict:
@@ -2968,7 +3014,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, 'before is not a timestamp') from None
         if (before is not None or seen) and (guard is None or (seen and before is None)):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, 'before needs guard=objected, and seen needs before')
-        return unshot(store.list_investigations(key, limit, page=True, chats=chats or guard is not None, held=held, objected=guard == 'objected', before=before, seen=seen or ()), reads_access(request, authorization))
+        return spend_for(request, authorization, unshot(store.list_investigations(key, limit, page=True, chats=chats or guard is not None, held=held, objected=guard == 'objected', before=before, seen=seen or ()), reads_access(request, authorization)))
 
     @app.get('/api/card-history')
     def get_card_history(request: Request, key: Annotated[str, Query(min_length=1, max_length=400)], limit: Annotated[int, Query(ge=1, le=CARD_HISTORY_MAX)] = 100,
@@ -2980,15 +3026,15 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         if not card or not information.is_card(card):
             raise HTTPException(status.HTTP_404_NOT_FOUND, f'no card {key[:80]}')
         admin = reads_access(request, authorization)
-        return {'key': key, 'actions': [a for a in store.card_actions(key, limit) if a.get('source') != 'chat'],
-                'activity': unshot(store.card_activity(key, limit, () if admin else (ACCESS_KIND,)), admin)}
+        return spend_for(request, authorization, {'key': key, 'actions': [a for a in store.card_actions(key, limit) if a.get('source') != 'chat'],
+                                                  'activity': unshot(store.card_activity(key, limit, () if admin else (ACCESS_KIND,)), admin)})
 
     @app.get('/api/card-runs')
     def get_card_runs(request: Request, authorization: Annotated[str | None, Header()] = None) -> dict:
         found = store.card_runs(a.get('key') for a in store.load().get('anomalies') or [])
         if reads_access(request, authorization):
             return found
-        return {k: v | ({'latest': unshot([v['latest']], False)[0]} if isinstance(v.get('latest'), dict) else {}) for k, v in found.items()}
+        return spend_for(request, authorization, {k: v | ({'latest': unshot([v['latest']], False)[0]} if isinstance(v.get('latest'), dict) else {}) for k, v in found.items()})
 
     def tagging(key: str, fields: dict, by: str, line: str) -> dict:
         rev, card = store.set_tagging(key, fields)
@@ -3166,6 +3212,26 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             log.warning('jira people search failed: %s', kind(e))
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, 'Jira did not answer') from None
 
+    @app.get('/api/assignable')
+    def get_assignable(q: Annotated[str, Query(max_length=80)], by: Annotated[str, Depends(require_operator)]) -> dict:
+        wanted = q.strip().casefold()
+        own = [{'name': name or email.split('@')[0], 'email': email, 'source': 'skopax'} for email, name in active_people().items()]
+        own = sorted((p for p in own if not wanted or wanted in p['name'].casefold() or wanted in p['email'].casefold()), key=lambda p: p['name'].casefold())[:PEOPLE_HITS]
+        out = {'people': own, 'jira': 'off' if not jira.enabled else 'idle', 'jiraText': ''}
+        if not jira.enabled or len(wanted) < PEOPLE_MIN:
+            return out
+        try:
+            found = people_of(jira.people(q.strip(), PEOPLE_HITS * 2))
+        except NoAccess as e:
+            log.warning('jira people search refused: %s', kind(e))
+            return out | {'jira': 'error', 'jiraText': text_of(e)}
+        except Exception as e:
+            log.warning('jira people search failed: %s', kind(e))
+            return out | {'jira': 'error', 'jiraText': 'Jira did not answer'}
+        held = {p['email'].casefold() for p in own}
+        extra = [{**p, 'source': 'jira'} for p in found if not p['email'] or p['email'].casefold() not in held]
+        return out | {'people': own + extra[:PEOPLE_HITS], 'jira': 'ok'}
+
     @app.post('/api/tags')
     def post_tags(body: TagIn, by: Annotated[str, Depends(require_operator)]) -> dict:
         refuse_information(body.key)
@@ -3222,7 +3288,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         try:
             entry, change = live.set(key, value, by)
         except KeyError:
-            raise HTTPException(status_code=404, detail=f'no setting named {key} on the admin page') from None
+            raise HTTPException(status_code=404, detail=f'no setting named {key} in Settings') from None
         except TunableInvalid as e:
             raise HTTPException(status_code=422, detail=e.text) from None
         if key in (SLACK_CHANNEL_KEY, 'slack.dm-chats'):
@@ -3913,6 +3979,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         items += [{'id': f'route-gave-up:{r["id"]}', 'level': 'warn', 'text': msg('routes.gave_up_one' if r['tries'] == 1 else 'routes.gave_up', plugin=r['plugin'], route=r['route'], count=r['count'], tries=r['tries'], reason=r['reason'])}
                   for r in routes.gave_up()]
         items += [{'id': f'plugin:{found.id}', 'level': 'warn', 'text': found.reason} for found in registry.loaded() if found.state == 'broken']
+        items += [{'id': f'plugin-icon:{found.id}', 'level': 'warn', 'text': found.note} for found in registry.loaded() if found.state == 'ok' and found.note]
         packs = runtime.org_packs()
         items += [{'id': f'org-pack:{p.id}', 'level': 'warn', 'text': msg('orgpack.ignored', name=p.name, used=packs[0].name)} for p in packs[1:]]
         items += [{'id': f'locale:{found.id}:{lang}', 'level': 'warn', 'text': msg('notices.locale_dropped_one' if count == 1 else 'notices.locale_dropped', lang=lang, plugin=found.plugin.name, count=count)}
@@ -3975,14 +4042,14 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             except InvalidKey:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, msg(prefix + 'invalid')) from None
             store.add_activity(ADMIN_KIND, by, msg(prefix + 'set'))
-            log.info('%s API key set in Admin by %s', key.label, by)
+            log.info('%s API key set in Settings by %s', key.label, by)
             return found
 
         @app.delete(path, status_code=status.HTTP_204_NO_CONTENT)
         def delete_admin_ai_key(by: Annotated[str, Depends(require_admin)]) -> Response:
             if key.clear(by):
                 store.add_activity(ADMIN_KIND, by, msg(prefix + 'cleared'))
-                log.info('%s API key cleared in Admin by %s', key.label, by)
+                log.info('%s API key cleared in Settings by %s', key.label, by)
             return Response(status_code=status.HTTP_204_NO_CONTENT)
 
         @app.post(path + '/test')
@@ -4013,14 +4080,14 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         except compat_ai.Refused as e:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, e.text) from None
         store.add_activity(ADMIN_KIND, by, msg('compat.set', name=name))
-        log.info('OpenAI-compatible AI connection %s saved in Admin by %s', name, by)
+        log.info('OpenAI-compatible AI connection %s saved in Settings by %s', name, by)
         return found
 
     @app.delete('/api/admin/ai-connections/{name}', status_code=status.HTTP_204_NO_CONTENT)
     def delete_admin_ai_connection(name: str, by: Annotated[str, Depends(require_admin)]) -> Response:
         if ai_connections.delete(name, by):
             store.add_activity(ADMIN_KIND, by, msg('compat.cleared', name=name))
-            log.info('OpenAI-compatible AI connection %s removed in Admin by %s', name, by)
+            log.info('OpenAI-compatible AI connection %s removed in Settings by %s', name, by)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @app.post('/api/admin/ai-connections/{name}/test')
@@ -4055,14 +4122,14 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         except compat_ai.Refused as e:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, e.text) from None
         store.add_activity(ADMIN_KIND, by, msg('vertex.set', name=name))
-        log.info('Vertex AI connection %s saved in Admin by %s', name, by)
+        log.info('Vertex AI connection %s saved in Settings by %s', name, by)
         return found
 
     @app.delete('/api/admin/ai-vertex/{name}', status_code=status.HTTP_204_NO_CONTENT)
     def delete_admin_ai_vertex(name: str, by: Annotated[str, Depends(require_admin)]) -> Response:
         if vertex_connections.delete(name, by):
             store.add_activity(ADMIN_KIND, by, msg('vertex.cleared', name=name))
-            log.info('Vertex AI connection %s removed in Admin by %s', name, by)
+            log.info('Vertex AI connection %s removed in Settings by %s', name, by)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @app.post('/api/admin/ai-vertex/{name}/test')
@@ -4097,14 +4164,14 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         except compat_ai.Refused as e:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, e.text) from None
         store.add_activity(ADMIN_KIND, by, msg('bedrock.set', name=name))
-        log.info('Amazon Bedrock connection %s saved in Admin by %s', name, by)
+        log.info('Amazon Bedrock connection %s saved in Settings by %s', name, by)
         return found
 
     @app.delete('/api/admin/ai-bedrock/{name}', status_code=status.HTTP_204_NO_CONTENT)
     def delete_admin_ai_bedrock(name: str, by: Annotated[str, Depends(require_admin)]) -> Response:
         if bedrock_connections.delete(name, by):
             store.add_activity(ADMIN_KIND, by, msg('bedrock.cleared', name=name))
-            log.info('Amazon Bedrock connection %s removed in Admin by %s', name, by)
+            log.info('Amazon Bedrock connection %s removed in Settings by %s', name, by)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @app.post('/api/admin/ai-bedrock/{name}/test')
@@ -4539,6 +4606,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
 
     mcptools_routes.mount(app, mcptools_deps, require_admin)
     promqlroutes.mount(app, custom_checks, require_admin, lambda by, text: store.add_activity(ADMIN_KIND, by, text), lambda: scheduler.nudge(CUSTOM_CHECKS), reader=require_login)
+    jiraautoroutes.mount(app, jira_auto, require_admin, lambda by, text: store.add_activity(ADMIN_KIND, by, text))
     sloroutes.mount(app, slos, require_admin, lambda by, text: store.add_activity(ADMIN_KIND, by, text), lambda: scheduler.nudge(SLO_PASS), reader=require_login)
 
     @app.get('/api/jira/search')
@@ -4585,14 +4653,14 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         return field_choices(found, role)
 
     @app.get('/api/requests')
-    def get_requests(limit: Annotated[int, Query(ge=1, le=200)] = 100) -> list[dict]:
-        return store.requests(limit)
+    def get_requests(request: Request, limit: Annotated[int, Query(ge=1, le=200)] = 100, authorization: Annotated[str | None, Header()] = None) -> list[dict]:
+        return spend_for(request, authorization, store.requests(limit))
 
     @app.get('/api/investigations/{run_id}')
     def get_investigation(request: Request, run_id: str, authorization: Annotated[str | None, Header()] = None) -> dict:
         run = store.investigation(run_id)
         if not reads_access(request, authorization):
-            return public_run(run)
+            return spend_for(request, authorization, public_run(run))
         return run | store.run_guard_parts(run_id) if run.get('trigger') == 'chat' and run.get('outcome') in HELD_OUTCOMES else run
 
     def settle_held(run_id: str, by: str, release: bool) -> dict:
@@ -4637,15 +4705,15 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             return {'ok': False, 'summary': msg('proposal.failed'), 'outcome': 'failed'}
 
     @app.get('/api/investigator/status')
-    def get_investigator_status() -> dict:
+    def get_investigator_status(request: Request, authorization: Annotated[str | None, Header()] = None) -> dict:
         board = investigator.board(time.time())
         since = iso(utc_now() - dt.timedelta(seconds=ASK_WINDOW_S))
         board['limits'].update(perPersonCap=settings.slack_user_ask_cap, pageAsks=sum(store.count_actions('ask', since, source=s) for s in PAGE_ASK_SOURCES), pageAskCap=settings.page_ask_cap)
-        return board
+        return spend_for(request, authorization, board, ('limits',))
 
     @app.get('/api/investigator/usage')
-    def get_investigator_usage(days: Annotated[int, Query(ge=1, le=30)] = 7) -> dict:
-        return store.investigation_usage(iso(utc_now() - dt.timedelta(days=days)))
+    def get_investigator_usage(request: Request, days: Annotated[int, Query(ge=1, le=30)] = 7, authorization: Annotated[str | None, Header()] = None) -> dict:
+        return spend_for(request, authorization, store.investigation_usage(iso(utc_now() - dt.timedelta(days=days))))
 
     @app.get('/api/tool-usage')
     def get_tool_usage(days: Annotated[int, Query(ge=1, le=30)] = 7) -> dict:
@@ -4682,6 +4750,18 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             return acting(request, authorization).role == 'admin'
         except HTTPException:
             return False
+
+    def signed_reader(request: Request, authorization: str | None) -> bool:
+        try:
+            acting(request, authorization)
+        except HTTPException:
+            return False
+        return True
+
+    def spend_for(request: Request, authorization: str | None, body, budget: tuple[str, ...] = ()):
+        if signed_reader(request, authorization):
+            return body
+        return without_budget(body, budget) if budget else without_spend(body)
 
     @app.get('/api/activity')
     def get_activity(request: Request, since: str | None = None, limit: Annotated[int, Query(ge=1, le=500)] = 100,
@@ -4813,8 +4893,9 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         return {'rev': store.note(body.key, body.text)}
 
     @app.get('/api/actions')
-    def get_actions(action_status: Annotated[ActionStatus | None, Query(alias='status')] = None, limit: Annotated[int, Query(ge=1, le=500)] = 100) -> list[dict]:
-        return [a for a in store.list_actions(action_status, limit) if a.get('source') != 'chat']
+    def get_actions(request: Request, action_status: Annotated[ActionStatus | None, Query(alias='status')] = None, limit: Annotated[int, Query(ge=1, le=500)] = 100,
+                    authorization: Annotated[str | None, Header()] = None) -> list[dict]:
+        return spend_for(request, authorization, [a for a in store.list_actions(action_status, limit) if a.get('source') != 'chat'])
 
     @app.post('/api/actions', status_code=status.HTTP_201_CREATED)
     def post_action(body: ActionIn, by: Annotated[str, Depends(require_operator)]) -> dict:
@@ -4844,9 +4925,9 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             if not question:
                 raise HTTPException(status_code=422, detail='an ask needs the question in text')
             if len(question) > settings.chat_max_chars:
-                raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail=f'a question is at most {settings.chat_max_chars} characters (Admin \u203a Investigator, Chat message length)')
+                raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail=f'a question is at most {settings.chat_max_chars} characters (Settings \u203a AI & Investigator \u203a Spend & reports, Chat message length)')
             if sum(store.count_actions('ask', iso(utc_now() - dt.timedelta(seconds=ASK_WINDOW_S)), source=s) for s in PAGE_ASK_SOURCES) >= settings.page_ask_cap:
-                raise HTTPException(status_code=429, detail=f'{settings.page_ask_cap} asks an hour is the cap (Admin \u203a Investigator, Page asks per hour); try again later')
+                raise HTTPException(status_code=429, detail=f'{settings.page_ask_cap} asks an hour is the cap (Settings \u203a AI & Investigator \u203a Spend & reports, Page asks per hour); try again later')
             action['cards'] = [k for k in dict.fromkeys(body.cards or []) if k]
             for k in action['cards']:
                 refuse_information(k)
@@ -4871,7 +4952,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             if any(a.get('type') == 'assess' and a.get('reportId') == report_id for st in ('requested', 'processing') for a in store.list_actions(st, 500)):
                 raise HTTPException(status_code=409, detail='an assessment of this report is already queued or running')
             if store.count_actions('assess', iso(utc_now() - dt.timedelta(seconds=ASK_WINDOW_S)), source='page') >= settings.page_ask_cap:
-                raise HTTPException(status_code=429, detail=f'{settings.page_ask_cap} re-assessments an hour is the cap (Admin \u203a Investigator, Page asks per hour); try again later')
+                raise HTTPException(status_code=429, detail=f'{settings.page_ask_cap} re-assessments an hour is the cap (Settings \u203a AI & Investigator \u203a Spend & reports, Page asks per hour); try again later')
             action.update({'reportId': report_id, 'key': f'report:{report_id}', 'target': f'report:{report_id}', 'source': 'page',
                            'label': f"Re-assess deploy report: {report.get('summary') or report_id}"[:300]})
         if body.type not in page_actions.INSTANT:
@@ -4944,8 +5025,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         return {'rev': rev, 'slackDraft': draft, 'autoSend': armed}
 
     @app.get('/api/deploy-reports')
-    def get_deploy_reports(limit: Annotated[int, Query(ge=1, le=200)] = 30) -> list[dict]:
-        return store.list_deploy_reports(limit)
+    def get_deploy_reports(request: Request, limit: Annotated[int, Query(ge=1, le=200)] = 30, authorization: Annotated[str | None, Header()] = None) -> list[dict]:
+        return spend_for(request, authorization, store.list_deploy_reports(limit))
 
     @app.post('/api/deploy-reports', status_code=status.HTTP_201_CREATED, dependencies=writer)
     def post_deploy_report(body: DeployReportIn) -> dict:

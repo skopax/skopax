@@ -197,7 +197,7 @@ function invHtml(a) {
   var r = INV[a.key];
   if (!r) return '';
   var head = r.mode === 'shadow' ? 'Investigator (shadow)' : 'Investigator';
-  var meta = r.outcome === 'running' ? dayhm(r.startedAt) + ' · running' : dayhm(r.startedAt) + ' · ' + (r.toolCalls || 0) + ' tool calls · ' + usdText(r.usd) + (r.outcome && r.outcome !== 'done' ? ' · ' + r.outcome : '');
+  var meta = r.outcome === 'running' ? dayhm(r.startedAt) + ' · running' : dayhm(r.startedAt) + ' · ' + (r.toolCalls || 0) + ' tool calls' + (spendOn() ? ' · ' + usdText(r.usd) : '') + (r.outcome && r.outcome !== 'done' ? ' · ' + r.outcome : '');
   var props = r.mode === 'shadow' ? (r.writes || []).filter(function (w) { return w.key === a.key; }).map(function (w) {
     return '<li>Would have: ' + esc(w.tool) + ' ' + esc(w.summary) + '</li>';
   }).join('') : '';
@@ -209,6 +209,44 @@ function invHtml(a) {
     (props ? '<ul>' + props + '</ul>' : '') + flags);
 }
 function invOperator() { return typeof window.__boardLock === 'function' && !window.__boardLock(); }
+var INV_WHY = {key: 'No AI key: add one in Settings', model: 'The AI model is not known: pick one in Settings', off: 'The investigator is off: an admin turns it on in Settings', switched: 'The AI investigator is switched off'};
+function invProblem() {
+  var i = INV_INFO;
+  return i && i.mode && i.mode !== 'off' && (i.problem === 'key' || i.problem === 'model') ? i.problem : '';
+}
+function invAiReason() {
+  if (ME_FEATURES.investigator === false) return typeof ME_OFF.investigator === 'string' && ME_OFF.investigator ? ME_OFF.investigator : INV_WHY.switched;
+  var i = INV_INFO;
+  if (!i) return '';
+  if (!i.mode || i.mode === 'off') return INV_WHY.off;
+  return INV_WHY[invProblem()] || '';
+}
+window.__skopaxAiReason = invAiReason;
+function roleLocked() { return typeof window.__skopaxRoleLock === 'function' && !!window.__skopaxRoleLock(); }
+function invAiNotes() {
+  var why = roleLocked() ? '' : invAiReason();
+  document.querySelectorAll('[data-ai-why]').forEach(function (n) {
+    n.textContent = why ? tx(why) + (n.dataset.aiWhy === 'chat' ? '. ' + tx('Messages you send now wait until it is fixed.') : '') : '';
+    n.hidden = !why;
+  });
+  document.querySelectorAll('.req-ask-or').forEach(function (n) { n.hidden = !!why || roleLocked(); });
+}
+function invMenuClose() {
+  var btn = document.getElementById('inv-btn'), pop = document.getElementById('inv-pop');
+  if (!btn || !pop) return;
+  pop.hidden = true;
+  btn.setAttribute('aria-expanded', 'false');
+}
+function invMenuOpen() {
+  var btn = document.getElementById('inv-btn'), pop = document.getElementById('inv-pop');
+  if (!btn || !pop || btn.hidden) return false;
+  pop.hidden = false;
+  btn.setAttribute('aria-expanded', 'true');
+  if (window.__skopaxTipHide) window.__skopaxTipHide();
+  btn.focus();
+  return true;
+}
+window.__skopaxOpenInvMenu = invMenuOpen;
 var PROP_HEADS = {done: 'Confirmed', failed: 'Failed', timeout: 'Timed out', declined: 'Declined'};
 var PROP_MARKS = {failed: 'bad', timeout: 'warn', declined: 'warn'};
 function propOutcome(res) {
@@ -263,7 +301,7 @@ function podToggle(b) {
   clearTimeout(+b.dataset.timer);
   delete b.dataset.confirm;
   b.disabled = true;
-  window.__skopaxApi('PUT', '/api/investigate', {stopped: stop}).then(function (info) { INV_INFO = info; b.disabled = false; renderPodRuns(); liveness(); }, function () { b.disabled = false; b.textContent = 'Not saved, try again'; });
+  window.__skopaxApi('PUT', '/api/investigate', {stopped: stop}).then(function (info) { INV_INFO = info; b.disabled = false; renderPodRuns(); liveness(); if (typeof loadInvestigator === 'function') loadInvestigator(); }, function () { b.disabled = false; b.textContent = 'Not saved, try again'; });
 }
 function askDialog() {
   var wrap = document.getElementById('ask-wrap'), text = document.getElementById('ask-text'), list = document.getElementById('ask-cards'), err = document.getElementById('ask-err');
@@ -280,7 +318,7 @@ function askDialog() {
     wrap.hidden = true;
     delete wrap.dataset.open;
     yes.disabled = false;
-    yes.textContent = 'Ask in chat';
+    yes.textContent = 'Ask';
     yes.removeEventListener('click', onYes); no.removeEventListener('click', onNo); wrap.removeEventListener('click', onWrap); document.removeEventListener('keydown', onKey);
   }
   function onNo() { close(); }
@@ -298,7 +336,7 @@ function askDialog() {
       if (x && x.id) location.hash = '#t=chat/thread/' + encodeURIComponent(x.id);
     }, function (e) {
       yes.disabled = false;
-      yes.textContent = 'Ask in chat';
+      yes.textContent = 'Ask';
       err.textContent = chatAskError(e);
       err.hidden = false;
     });
@@ -320,14 +358,25 @@ function renderInvMenu() {
   var i = INV_INFO || {};
   var on = !!(i.mode && i.mode !== 'off'), switched = ME_FEATURES.investigator === false, chatOff = !(ME_CHAT && ME_FEATURES.chat !== false);
   btn.hidden = !on;
-  if (!on) { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); return; }
+  if (!on) {
+    pop.hidden = true;
+    btn.setAttribute('aria-expanded', 'false');
+    if (window.__skopaxGate) window.__skopaxGate();
+    invAiNotes();
+    return;
+  }
   ask.hidden = chatOff;
   if (chat) chat.hidden = chatOff;
-  invBtnText(btn, 'Investigator · ' + usdText(i.spentToday) + ' / ' + usdText(i.cap) + (i.stopped ? ' · stopped' : ''));
-  btn.title = (i.stopped ? 'Investigator stopped' : 'Investigator') + ' · spent today ' + usdText(i.spentToday) + ' of the ' + usdText(i.cap) + ' daily cap · ask it a question, stop or resume it';
+  var gone = invProblem();
+  invBtnText(btn, gone ? 'Investigator \u00b7 ' + (gone === 'key' ? 'no key' : 'no model') : 'Investigator' + (spendOn() ? ' \u00b7 ' + usdText(i.spentToday) + ' / ' + usdText(i.cap) : '') + (i.stopped ? ' \u00b7 stopped' : ''));
+  btn.title = (i.stopped ? 'Investigator stopped' : 'Investigator') + (spendOn() ? ' · spent today ' + usdText(i.spentToday) + ' of the ' + usdText(i.cap) + ' daily cap' : '') + ' · ask it a question, stop or resume it';
   btn.classList.toggle('stopped', !!i.stopped);
-  state.textContent = esc(i.mode) + ' · ' + usdText(i.spentToday) + ' of ' + usdText(i.cap) + ' today' + (i.stopped ? ' · stopped by ' + esc(i.stopped.by) + ' ' + esc(dayhm(i.stopped.at)) : i.lastRun ? ' · last run ' + esc(dayhm(i.lastRun)) : '');
-  btn.classList.toggle('off', switched);
+  state.textContent = esc(i.mode) + (spendOn() ? ' · ' + usdText(i.spentToday) + ' of ' + usdText(i.cap) + ' today' : '') + (i.stopped ? ' · stopped by ' + esc(i.stopped.by) + ' ' + esc(dayhm(i.stopped.at)) : i.lastRun ? ' · last run ' + esc(dayhm(i.lastRun)) : '');
+  btn.classList.toggle('off', switched || !!gone);
+  if (gone) {
+    btn.title = state.textContent = tx(INV_WHY[gone]);
+    state.classList.add('warn');
+  } else state.classList.remove('warn');
   if (switched) {
     btn.classList.remove('stopped');
     invBtnText(btn, 'Investigator \u00b7 off');
@@ -336,12 +385,12 @@ function renderInvMenu() {
   if (!stop.dataset.confirm) stop.textContent = i.stopped ? 'Resume' : 'Stop investigator';
   stop.dataset.tip = stop.title = i.stopped ? 'Let the investigator run again' : 'Stops new runs at once; a running one ends after its current turn';
   ask.dataset.tip = ask.title = 'Opens a private chat with one question and the cards you pick';
-  if (chat) chat.dataset.tip = chat.title = 'Opens Chat: talk with the investigator in a private chat';
+  if (chat) chat.dataset.tip = chat.title = 'Opens the Chat page: talk with the investigator in a private chat';
   if (!btn.dataset.bound) {
     btn.dataset.bound = '1';
-    function close() { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
-    btn.addEventListener('click', function () { pop.hidden = !pop.hidden; btn.setAttribute('aria-expanded', pop.hidden ? 'false' : 'true'); if (window.__skopaxTipHide) window.__skopaxTipHide(); });
-    document.addEventListener('click', function (e) { if (!pop.hidden && !e.target.closest('#inv-menu')) close(); });
+    var close = invMenuClose;
+    btn.addEventListener('click', function () { if (pop.hidden) invMenuOpen(); else close(); });
+    document.addEventListener('click', function (e) { if (!pop.hidden && !e.target.closest('#inv-menu') && !e.target.closest('[data-inv-open]')) close(); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
     ask.addEventListener('click', function () {
       if (ask.getAttribute('aria-disabled') === 'true') return;
@@ -357,10 +406,11 @@ function renderInvMenu() {
     document.getElementById('inv-more').addEventListener('click', close);
   }
   if (window.__skopaxGate) window.__skopaxGate();
+  invAiNotes();
 }
 function podUsageLine() {
   var u = INV_USAGE;
-  var head = u && u.runs ? esc('Usage · 7 d · ' + u.runs + ' runs · ' + usdText(u.usd) + (u.cacheShare != null ? ' · cache ' + Math.round(u.cacheShare * 100) + ' %' : '')) : '';
+  var head = u && u.runs && spendOn() ? esc('Usage · 7 d · ' + u.runs + ' runs · ' + usdText(u.usd) + (u.cacheShare != null ? ' · cache ' + Math.round(u.cacheShare * 100) + ' %' : '')) : '';
   if (!head && !COSTS_OP) return null;
   var usage = el('p', 'pod-usage', head + (head && COSTS_OP ? ' · ' : '') + (COSTS_OP ? '<a class="costs-link" href="#t=costs">Open Costs ›</a>' : ''));
   var go = usage.querySelector('a');
@@ -530,32 +580,41 @@ function renderPodRuns() {
   var i = INV_INFO || {};
   var guardFocus = !!(document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('pod-guard-only'));
   ctl.innerHTML = '';
-  var line = el('span', 'pod-state', i.mode ? esc(i.mode) + ' · ' + usdText(i.spentToday) + ' of ' + usdText(i.cap) + ' today' + (i.stopped ? ' · Stopped by ' + esc(i.stopped.by) + ' ' + esc(dayhm(i.stopped.at)) : '') : 'not set up');
+  var line = el('span', 'pod-state', i.mode ? esc(i.mode) + (spendOn() ? ' · ' + usdText(i.spentToday) + ' of ' + usdText(i.cap) + ' today' : '') + (i.stopped ? ' · Stopped by ' + esc(i.stopped.by) + ' ' + esc(dayhm(i.stopped.at)) : '') : 'not set up');
   ctl.append(line);
   var usage = podUsageLine();
   if (usage) ctl.append(usage);
+  var why = invAiReason();
+  if (why && !roleLocked()) ctl.append(el('span', 'pod-why', esc(tx(why))));
+  var ro = el('p', 'ro-line');
+  ro.dataset.roNote = 'inv';
+  ro.hidden = true;
+  ctl.append(ro);
+  var acts = el('div', 'pod-acts'), filt = el('div', 'pod-filter');
   if (i.mode && i.mode !== 'off') {
     var b = el('button', 'btn sec small op-btn admin-only');
     b.type = 'button';
     b.textContent = i.stopped ? 'Resume' : 'Stop investigator';
     b.dataset.tip = b.title = i.stopped ? 'Let the investigator run again' : 'Stops new runs at once; a running one ends after its current turn';
     b.addEventListener('click', function () { podToggle(b); });
-    ctl.append(b);
-    var ask = el('button', 'btn small op-btn');
+    acts.append(b);
+    var ask = el('button', 'btn small op-btn ai-btn');
     ask.type = 'button';
     ask.id = 'ask-btn';
-    ask.textContent = 'Ask the investigator';
+    ask.textContent = 'Ask AI';
     ask.dataset.tip = ask.title = 'Opens a private chat with one question and the cards you pick';
     ask.addEventListener('click', function () { if (ask.getAttribute('aria-disabled') !== 'true') askDialog(); });
-    ctl.append(ask);
+    acts.append(ask);
   }
+  if (acts.children.length) ctl.append(acts);
   var shown = podShownRows(), heldRows = shown.filter(function (r) { return r && r.outcome === 'held'; });
   if (guardAdmin()) {
     var gt = podGuardToggle();
-    ctl.append(gt);
-    if (guardFocus) gt.focus();
-    if (heldRows.length) ctl.append(podHeldBadge(heldRows[0].id, heldRows.length));
+    filt.append(gt);
+    if (heldRows.length) filt.append(podHeldBadge(heldRows[0].id, heldRows.length));
   }
+  if (filt.children.length) ctl.append(filt);
+  if (guardFocus && gt) gt.focus();
   var keep = heldProposal(), back = null;
   list.innerHTML = '';
   var rn = document.getElementById('hist-runs-n');
@@ -572,7 +631,7 @@ function renderPodRuns() {
     var answer = r.outcome === 'held' ? heldHtml(r, !r._stale) : (priv ? '' : r.recap ? '<p class="' + (r.ask ? 'answer' : 'recap') + '">' + linkify(r.recap).replace(/\n/g, '<br>') + '</p>' : '<p class="muted">' + (r.outcome === 'running' ? 'Working on it…' : 'No answer text.') + '</p>') +
       (GUARD_SAID[r.id] ? heldSaidHtml(r.id, 'p') : '');
     d.innerHTML = '<summary class="chev"><span class="when"><b>' + esc(dayhm(r.startedAt)) + '</b></span><span class="st ' + (POD_OUT[r.outcome] || 'k-muted') + '">' + esc(r.outcome || '') + '</span><span class="tag plain">' + esc(r.mode) + '</span>' +
-      '<span class="hw">' + what + '</span><span class="muted">' + usdText(r.usd) + '</span>' + (n ? '<span class="tag plain shots-n">' + n + ' screenshot' + (n === 1 ? '' : 's') + '</span>' : '') + '</summary>' +
+      '<span class="hw">' + what + '</span>' + (spendOn() ? '<span class="muted">' + usdText(r.usd) + '</span>' : '') + (n ? '<span class="tag plain shots-n">' + n + ' screenshot' + (n === 1 ? '' : 's') + '</span>' : '') + '</summary>' +
       '<div class="hbody">' + answer + guardLineHtml(r) + proposalHtml(r) + shotsHtml(r) + '<p class="hmeta">' + (r.toolCalls || 0) + ' tool calls \u00b7 <a class="record" href="/api/investigations/' + encodeURIComponent(r.id) + '" target="_blank" rel="noopener" data-json="Run record" title="The full run record: tool calls, writes, usage">Run record</a></p></div>';
     d.addEventListener('toggle', function () { if (d.open) { POD_OPEN[r.id] = 1; guardLoad(r); } else delete POD_OPEN[r.id]; });
     if (d.open) guardLoad(r);

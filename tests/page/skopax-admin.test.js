@@ -93,42 +93,20 @@ async function boot(admin, hash, history, extra) {
   return {w: dom.window, doc: dom.window.document, errors, calls};
 }
 
-const row = (doc, key) => doc.querySelector('#admin .adm-row[data-key="' + key + '"]');
-const airow = (doc, key) => doc.querySelector('#ai-rows .adm-row[data-key="' + key + '"]');
+const row = (doc, key) => doc.querySelector('#set-body .adm-row[data-key="' + key + '"]');
+const airow = (doc, key) => doc.querySelector('#set-body .adm-row[data-key="' + key + '"]');
 
-async function theAdminTabIsHiddenForEveryoneElse() {
+async function anAdminSeesTheSettingsByPageAndSavesResetsAndReverts() {
   //given
-  const {w, doc, errors, calls} = await boot(false, '#t=settings');
+  const {w, doc, errors, calls} = await boot(true, '#t=settings/workspace-this');
 
   //then
-  const tab = doc.getElementById('tab-settings');
-  assert.ok(doc.getElementById('side-admin').hidden, 'no Admin row in the sidebar');
-  assert.strictEqual(tab.getAttribute('aria-disabled'), 'true', 'the admin Settings tab is greyed out without the role');
-  assert.strictEqual(tab.title, 'Admins only: needs the admin role');
-  tab.click();
-  assert.ok(doc.getElementById('panel-settings').hidden, 'a click does nothing');
-  assert.strictEqual(doc.getElementById('panel-settings').hidden, true);
-  assert.ok(!doc.getElementById('panel-anoms').hidden, 'a link to the Admin tab opens Anomalies instead');
-  assert.deepStrictEqual(calls, [], 'nothing asks the admin API');
-  assert.deepStrictEqual(errors, []);
-  w.close();
-  console.log('PASS without the admin role the sidebar has no Admin row, the admin Settings tab is greyed out with the role in its tooltip, a click or a link opens nothing, and the admin API is never called');
-}
-
-async function anAdminSeesTheSettingsByGroupAndSavesResetsAndReverts() {
-  //given
-  const {w, doc, errors, calls} = await boot(true, '#t=settings');
-
-  //then
-  assert.ok(!doc.getElementById('panel-settings').hidden && !doc.getElementById('tab-settings').hasAttribute('aria-disabled'), 'a link opens Admin \u00b7 General once the role is known');
-  assert.deepStrictEqual([...doc.querySelectorAll('#adm-nav .tab')].map((t) => t.querySelector('.lbl').textContent), ['Settings', 'Access & sign-in', 'Workspaces', 'Features', 'Investigator', 'Changes']);
-  assert.ok(doc.getElementById('side-admin').hidden && !doc.getElementById('um-admin').hidden && doc.getElementById('user-btn').getAttribute('aria-current') === 'page', 'the Admin item shows in the user menu and the user button is current');
-  assert.ok(!doc.querySelector('#panel-anoms [data-tab="settings"]'), 'not on the board');
-  assert.ok(doc.getElementById('reco').hidden, 'no summary on the General page');
-  assert.ok(doc.getElementById('live').hidden && doc.getElementById('live').parentNode.classList.contains('no-live'), 'no Activity feed on the General page');
+  assert.ok(!doc.getElementById('panel-settings').hidden, 'a link opens the page once the role is known');
+  assert.ok(!doc.getElementById('um-admin').hidden && doc.getElementById('user-btn').getAttribute('aria-current') === 'page', 'the account menu offers Settings and the button is current');
+  assert.ok(doc.getElementById('reco').hidden, 'no summary on a settings page');
+  assert.ok(doc.getElementById('live').hidden && doc.getElementById('live').parentNode.classList.contains('no-live'), 'no Activity feed on a settings page');
   assert.strictEqual(doc.querySelector('#panel-settings .q'), null, 'no help icon');
-  assert.deepStrictEqual([...doc.querySelectorAll('#admin .adm-grp h3')].map((h) => h.textContent), ['Page scan', 'Monitor rules', 'Small talk'], 'General keeps every group but the Investigator one');
-  assert.strictEqual(doc.getElementById('count-settings').textContent, '0');
+  assert.ok([...doc.querySelectorAll('#set-body .adm-row')].map((r) => r.dataset.key).includes('pagescan.hours'), 'the settings no page owns land on This workspace');
   const tips = [...row(doc, 'monitor.umami-rules').querySelectorAll('.adm-rules .adm-rule-q')];
   assert.deepStrictEqual(tips.map((q) => q.title), ['Warning when redirects fall below this share.', 'Warning when one product type falls below this share.'], 'every threshold has a ? that says what it is for');
   assert.ok(tips[0].getAttribute('aria-label').startsWith('What redirect_warn is for: ') && tips[0].tabIndex === 0);
@@ -147,18 +125,14 @@ async function anAdminSeesTheSettingsByGroupAndSavesResetsAndReverts() {
   assert.deepStrictEqual(calls.filter((c) => c[0] === 'PUT').map((c) => c[2]), [{key: 'monitor.umami-rules', value: '{"type_warn":0.3}'}]);
   assert.ok(row(doc, 'monitor.umami-rules').textContent.includes('default 0.4'));
   assert.strictEqual(row(doc, 'monitor.umami-rules').querySelector('.adm-msg').textContent, 'Saved, live within 15 s on every pod');
-  assert.strictEqual(doc.getElementById('count-settings').textContent, '1');
 
   //when
-  doc.getElementById('tab-ai').click();
-  await wait(60);
+  doc.defaultView.setOpen('ai-spend');
+  await wait(200);
 
   //then
-  assert.ok(airow(doc, 'investigate.daily-usd').querySelector('.tag.k-act').textContent.startsWith('Set by dora.lane'), 'the Investigator settings sit on Admin \u00b7 Investigator');
+  assert.ok(airow(doc, 'investigate.daily-usd').querySelector('.tag.k-act').textContent.startsWith('Set by dora.lane'), 'the spend limit sits on Spend & reports');
   assert.ok(airow(doc, 'investigate.daily-usd').querySelector('.adm-reset'));
-  assert.strictEqual(airow(doc, 'investigate.model').querySelector('.tag.plain').textContent, 'default');
-  assert.ok(!airow(doc, 'investigate.model').textContent.includes('after restart'));
-  assert.ok(airow(doc, 'investigate.model').querySelector('.adm-save').disabled, 'Save waits for a change');
 
   //when
   const usd = airow(doc, 'investigate.daily-usd');
@@ -171,16 +145,21 @@ async function anAdminSeesTheSettingsByGroupAndSavesResetsAndReverts() {
   assert.strictEqual(airow(doc, 'investigate.daily-usd').querySelector('.adm-msg').textContent, 'Daily limit ($) must be between 0 and 500');
 
   //when
+  doc.defaultView.setOpen('ai-models');
+  await wait(200);
   const model = airow(doc, 'investigate.model');
+  const kept = model.querySelector('.tag.plain').textContent;
   model.querySelector('select').value = 'claude-sonnet-5-5';
   model.querySelector('select').dispatchEvent(new w.Event('input'));
   model.querySelector('.adm-save').click();
   await wait(40);
 
   //then
-  assert.deepStrictEqual(calls.filter((c) => c[0] === 'PUT').map((c) => c[2]).slice(-2), [{key: 'investigate.daily-usd', value: '900'}, {key: 'investigate.model', value: 'claude-sonnet-5-5'}]);
+  assert.strictEqual(kept, 'default');
+  assert.deepStrictEqual(calls.filter((c) => c[0] === 'PUT').map((c) => c[2]).slice(-1), [{key: 'investigate.model', value: 'claude-sonnet-5-5'}]);
   assert.strictEqual(airow(doc, 'investigate.model').querySelector('.adm-msg').textContent, 'Saved, live within 15 s on every pod');
-  assert.strictEqual(doc.getElementById('count-settings').textContent, '1', 'General counts only its own settings');
+  doc.defaultView.setOpen('ai-spend');
+  await wait(200);
 
   //when
   airow(doc, 'investigate.daily-usd').querySelector('.adm-reset').click();
@@ -191,7 +170,7 @@ async function anAdminSeesTheSettingsByGroupAndSavesResetsAndReverts() {
   assert.strictEqual(airow(doc, 'investigate.daily-usd').querySelector('.tag.plain').textContent, 'default');
 
   //when
-  doc.getElementById('tab-changes').click();
+  doc.defaultView.setOpen('workspace-changes');
   await wait(60);
   const revert = doc.querySelector('#changes .adm-hist tbody tr .adm-revert');
   revert.click();
@@ -201,16 +180,6 @@ async function anAdminSeesTheSettingsByGroupAndSavesResetsAndReverts() {
   assert.deepStrictEqual(calls.filter((c) => c[0] === 'PUT').map((c) => c[2]).slice(-1), [{key: 'investigate.daily-usd', value: '40'}], 'Revert on Changes puts back the value before that change');
   assert.strictEqual(doc.getElementById('adm-ch-msg').textContent, 'Reverted Daily limit ($)');
 
-  //when
-  doc.getElementById('tab-settings').click();
-  await wait(40);
-  const find = doc.getElementById('adm-find');
-  find.value = 'batch';
-  find.dispatchEvent(new w.Event('input'));
-
-  //then
-  assert.deepStrictEqual([...doc.querySelectorAll('#admin .adm-row')].filter((r) => !r.hidden).map((r) => r.dataset.key), ['pagescan.hours']);
-  assert.deepStrictEqual([...doc.querySelectorAll('#admin .adm-grp')].filter((g) => !g.hidden).map((g) => g.dataset.group), ['Page scan']);
   doc.getElementById('tab-anoms').click();
   assert.ok(!doc.getElementById('reco').hidden, 'the summary comes back on other tabs');
   assert.ok(!doc.getElementById('live').hidden && !doc.getElementById('live').parentNode.classList.contains('no-live'), 'and so does the Activity feed');
@@ -219,28 +188,19 @@ async function anAdminSeesTheSettingsByGroupAndSavesResetsAndReverts() {
   console.log('PASS Admin \u00b7 General sits in its own group with no summary or help icon; an admin sees the settings by group with where each value comes from, saves with checks, edits a rule table, resets on Investigator, reverts from Changes and finds a setting');
 }
 
-async function settingsStartFoldedAndChangesShowTenAtATime() {
+async function changesShowTenAtATimeWithLongValuesCut() {
   //given
   const longRules = JSON.stringify({redirect_warn: 0.5, type_warn: 0.4, note: 'x'.repeat(300)});
   const many = Array.from({length: 35}, (_, i) => ({id: 'm' + i, seq: 100 - i, key: 'investigate.daily-usd', old: String(20 + i), new: String(21 + i), by: 'dora.lane@example.com', at: iso(60 + i)}));
   many[0] = {id: 'm0', seq: 100, key: 'monitor.umami-rules', old: null, new: longRules, by: 'dora.lane@example.com', at: iso(60)};
-  const {w, doc, errors, calls} = await boot(true, '#t=settings', many);
-  const groups = () => [...doc.querySelectorAll('#admin details.adm-grp')];
-
-  //then
-  assert.ok(groups().length >= 3 && groups().every((d) => !d.open), 'every settings group starts folded: ' + groups().map((d) => d.dataset.group + '=' + d.open).join(', '));
-  assert.ok(!doc.querySelector('#admin details.adm-hist-grp'), 'Changes is not a fold of General any more');
+  const {w, doc, errors, calls} = await boot(true, '#t=settings/workspace-changes', many);
 
   //when
-  const rulesGrp = groups().find((d) => d.dataset.group === 'Monitor rules');
-  rulesGrp.open = true;
-  await wait(20);
-  doc.getElementById('tab-changes').click();
   await wait(60);
   const rows = () => doc.querySelectorAll('#changes .adm-hist tbody tr');
 
   //then
-  assert.ok(!doc.getElementById('panel-changes').hidden, 'Changes is its own admin section');
+  assert.ok(!doc.getElementById('sp-workspace-changes').hidden, 'Changes is its own page');
   assert.ok(/^35 changes/.test(doc.querySelector('#changes .adm-head').textContent), 'its head counts the changes');
   assert.ok(calls.some((c) => c[1] === '/api/admin/history?limit=200'), 'the page asks for the latest 200 changes');
   assert.strictEqual(rows().length, 10, 'the newest 10 show first');
@@ -261,39 +221,21 @@ async function settingsStartFoldedAndChangesShowTenAtATime() {
   //when
   doc.querySelector('#changes .adm-more').click();
   await wait(20);
-  doc.getElementById('tab-settings').click();
-  await wait(40);
-  const find = doc.getElementById('adm-find');
-  find.value = 'batch every';
-  find.dispatchEvent(new w.Event('input', {bubbles: true}));
-  await wait(20);
-  const searched = groups().filter((d) => !d.hidden).map((d) => d.dataset.group + '=' + d.open);
-  find.value = '';
-  find.dispatchEvent(new w.Event('input', {bubbles: true}));
-  await wait(20);
 
   //then
   assert.strictEqual(rows().length, 35, 'all changes listed');
   assert.ok(!doc.querySelector('#changes .adm-more'), 'no more button once everything shows');
-  assert.deepStrictEqual(searched, ['Page scan=true'], 'a search opens the matching group');
-  assert.deepStrictEqual(groups().map((d) => d.dataset.group + '=' + d.open).filter((x) => /^(Monitor rules|Page scan)=/.test(x)), ['Page scan=false', 'Monitor rules=true'], 'clearing it folds the group back and keeps the one the reader opened');
   assert.deepStrictEqual(errors, []);
   w.close();
 
-  //when
-  const again = await boot(true, '#t=settings', many);
-
-  //then
-  assert.ok([...again.doc.querySelectorAll('#admin details.adm-grp')].every((d) => !d.open), 'a reload folds everything again');
-  again.w.close();
-  console.log('PASS General starts with every group folded, Changes is its own section that lists 10 changes and 20 more per click with long values cut, a search opens and then refolds groups, and a reload folds everything again');
+  console.log('PASS Changes is its own page that lists 10 changes and 20 more per click with long values cut');
 }
 
 async function aChoiceWithNamedValuesShowsTheNamesAndSavesTheValue() {
   //given
   const postSev = {key: 'slack.post-sev', group: 'Slack', label: 'Post immediately from', help: 'Cards at or above this severity post at once', kind: 'choice', live: true, value: 'warn', base: 'warn', default: 'warn',
     source: 'default', by: null, at: null, choices: ['crit', 'warn', 'info', 'off'], choiceLabels: {crit: 'Critical', warn: 'Warning', info: 'Info', off: 'Off'}};
-  const {w, doc, errors, calls} = await boot(true, '#t=settings', null, [postSev]);
+  const {w, doc, errors, calls} = await boot(true, '#t=settings/slack-slack', null, [postSev]);
   const select = () => row(doc, 'slack.post-sev').querySelector('select');
 
   //then
@@ -314,7 +256,7 @@ async function aChoiceWithNamedValuesShowsTheNamesAndSavesTheValue() {
 
   //given
   const fromOld = Object.assign({}, postSev, {value: 'off', source: 'admin', by: 'alice@example.com', at: iso(60), oldSwitch: 'slack.crit-now'});
-  const old = await boot(true, '#t=settings', null, [fromOld]);
+  const old = await boot(true, '#t=settings/slack-slack', null, [fromOld]);
   const oldRow = row(old.doc, 'slack.post-sev');
 
   //then
@@ -335,10 +277,10 @@ async function aChoiceWithNamedValuesShowsTheNamesAndSavesTheValue() {
   //given
   const hist = [{id: 'h2', seq: 2, key: 'slack.crit-now', old: 'false', new: null, by: 'dora.lane@example.com', at: iso(1), legacy: true},
     {id: 'h1', seq: 1, key: 'slack.post-sev', old: 'off', new: 'info', by: 'dora.lane@example.com', at: iso(1)}];
-  const changes = await boot(true, '#t=settings', hist, [postSev]);
+  const changes = await boot(true, '#t=settings/slack-slack', hist, [postSev]);
 
   //when
-  changes.doc.getElementById('tab-changes').click();
+  changes.doc.defaultView.setOpen('workspace-changes');
   await wait(60);
 
   //then
@@ -354,10 +296,10 @@ async function aHistoryRowOfTheOldWorkspacesKeyShowsTheNewLabel() {
   const links = {key: 'core.workspace-links', group: 'Workspaces', label: 'Other workspaces', help: 'x', kind: 'text', live: true, value: '', base: '', default: '', source: 'default', by: null, at: null, limit: 1000};
   const hist = [{id: 'w2', seq: 2, key: 'core.workspace-links', old: null, new: 'eu=https://eu.example.com', by: 'dora.lane@example.com', at: iso(1)},
     {id: 'w1', seq: 1, key: 'core.instance-links', current: 'core.workspace-links', old: null, new: 'staging=https://staging.example.com', by: 'dora.lane@example.com', at: iso(2)}];
-  const t = await boot(true, '#t=settings', hist, [links]);
+  const t = await boot(true, '#t=settings/workspace-others', hist, [links]);
 
   //when
-  t.doc.getElementById('tab-changes').click();
+  t.doc.defaultView.setOpen('workspace-changes');
   await wait(60);
 
   //then
@@ -369,9 +311,8 @@ async function aHistoryRowOfTheOldWorkspacesKeyShowsTheNewLabel() {
 }
 
 (async () => {
-  await theAdminTabIsHiddenForEveryoneElse();
   await aChoiceWithNamedValuesShowsTheNamesAndSavesTheValue();
-  await anAdminSeesTheSettingsByGroupAndSavesResetsAndReverts();
-  await settingsStartFoldedAndChangesShowTenAtATime();
+  await anAdminSeesTheSettingsByPageAndSavesResetsAndReverts();
+  await changesShowTenAtATimeWithLongValuesCut();
   await aHistoryRowOfTheOldWorkspacesKeyShowsTheNewLabel();
 })().catch((e) => { console.error('FAIL', e.message); console.error(e); process.exit(1); });

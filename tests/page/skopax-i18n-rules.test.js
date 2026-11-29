@@ -416,7 +416,7 @@ async function aRegionalTagIsKeptInTheLanguageCookie() {
   //then
   assert.ok(/(?:^|;\s*)skopax_lang=pt-BR(?:;|$)/.test(regional.doc.cookie), 'the language choice keeps a regional tag: ' + regional.doc.cookie);
   assert.ok(!/skopax_lang=/.test(bad.doc.cookie), 'a malformed tag is not stored: ' + bad.doc.cookie);
-  const offered = [...bad.doc.querySelectorAll('#panel-prefs [data-ap="lang"] [data-v], #panel-prefs [data-ap="lang"] option')].map((n) => n.dataset.v || n.value);
+  const offered = [...bad.doc.querySelectorAll('#pf-ap [data-ap="lang"] [data-v], #pf-ap [data-ap="lang"] option')].map((n) => n.dataset.v || n.value);
   assert.ok(offered.includes('pt-BR') && !offered.includes('pt_BR'), 'a pack under a malformed tag is not offered: ' + offered.join(','));
   assert.deepStrictEqual(regional.errors.concat(bad.errors), []);
   regional.w.close(); bad.w.close();

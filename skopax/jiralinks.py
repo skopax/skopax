@@ -111,6 +111,9 @@ class JiraLinks:
                     continue
                 if card.get('triage') == 'progress' and card.get('ticket') == key:
                     continue
+                auto = card.get('jiraAuto') if isinstance(card.get('jiraAuto'), dict) else {}
+                if (auto.get('state') == 'done' and auto.get('issue') == key) or auto.get('state') == 'claimed':
+                    continue
                 picked = card.get('owner') if card.get('assigned') else None
                 self.store.triage(card_key, 'progress', ticket=key, owner=None if picked else owner, owner_name=None if picked else owner, by=SWEEP_BY)
                 shown = picked or owner

@@ -2437,7 +2437,7 @@ class Toolbox:
         if self.store.skip_auto_send(kind, doc_id, iso(utc_now())):
             where = f'report {doc_id}' if kind == 'report' else doc_id
             self.store.add_activity('slack', 'auto', f'Slack post skipped: auto-send is off \u00b7 {where}', **({'reportId': doc_id} if kind == 'report' else {'key': doc_id}))
-        return 'not posted: Slack auto-send is off (Admin > Features); a person can still use Send to Slack'
+        return 'not posted: Slack auto-send is off (Settings \u203a Slack & Chat \u203a Slack); a person can still use Send to Slack'
 
     def _report(self) -> str:
         if not self.report_id:

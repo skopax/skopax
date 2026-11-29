@@ -133,9 +133,9 @@ async function boot(opts) {
     }});
   await wait(150);
   const t = {w: dom.window, doc: dom.window.document, errors, calls, flags, db, close: () => dom.window.close()};
-  if (!opts.url) t.doc.getElementById('tab-access').click();
+  if (!opts.url) t.doc.defaultView.setOpen('access-people');
   await wait(150);
-  if (opts.tab) t.doc.querySelector('#access [role=tab][data-sec="' + opts.tab + '"]').click();
+  if (opts.tab) { t.doc.defaultView.setOpen('access-' + opts.tab); await wait(150); }
   return t;
 }
 
@@ -144,43 +144,38 @@ const change = (el) => el.dispatchEvent(new el.ownerDocument.defaultView.Event('
 const key = (el, k) => el.dispatchEvent(new el.ownerDocument.defaultView.KeyboardEvent('keydown', {key: k, bubbles: true}));
 const rowOf = (doc, email) => [...doc.querySelectorAll('#access .acc-user')].filter((r) => r.dataset.email === email)[0];
 const tokenOf = (doc, id) => [...doc.querySelectorAll('#access .acc-token')].filter((r) => r.dataset.id === id)[0];
-const nav = (doc) => Object.fromEntries([...doc.querySelectorAll('#access .acc-nav-b')].map((b) => [b.dataset.sec, [b.querySelector('.acc-nav-n').textContent, !b.querySelector('.acc-dot').hidden, b.title]]));
 const visible = (doc) => [...doc.querySelectorAll('#access .acc-user')].filter((r) => !r.hidden).map((r) => r.dataset.email);
 const card = (doc) => doc.querySelector('#access .sso-card');
 const field = (doc, name) => [...doc.querySelectorAll('#access .sso-f')].filter((f) => f.dataset.field === name)[0];
 const preview = (doc) => { const b = card(doc).querySelector('.sso-preview .sso-pv'), i = b.querySelector('.sso-pv-ico'); return [b.className, i ? i.style.backgroundImage : null, b.querySelector('.sso-pv-txt').textContent]; };
 
-async function theSectionsComeInOrderWithANavThatCountsAndFlags() {
+async function theSectionsComeInOrderAndTheMcpPillReads() {
   //given
   const t = await boot();
 
   //then
   const order = [...t.doc.querySelectorAll('#access .acc-main > .acc-part')].map((p) => p.id);
   assert.deepStrictEqual(order, ['acc-people', 'acc-sso', 'acc-tokens', 'acc-mcp']);
-  assert.deepStrictEqual(nav(t.doc), {people: ['6', false, ''], sso: ['On', false, ''], tokens: ['3', true, '1 expiring within 7 days or expired'], mcp: ['On', false, '']});
-  assert.strictEqual(t.doc.querySelector('#acc-mcp .acc-mcp-pill').textContent, 'On');
   t.close();
 
   //given
   const s = await boot({sso: ssoView({active: false, problem: 'Single sign-on needs the client secret (sso.client-secret).'}), tokens: tokens().slice(0, 1)});
 
   //then
-  assert.deepStrictEqual(nav(s.doc), {people: ['6', false, ''], sso: ['Needs attention', true, 'Single sign-on is on but needs setup'], tokens: ['1', false, ''],
-    mcp: ['Off', true, 'The MCP server is switched on, but single sign-on is not on']});
 
   //given
   const bare = (value) => ({value, source: 'default', from: null});
   const unset = await boot({sso: ssoView({active: false, values: Object.assign({}, ssoView().values, {issuer: bare(''), 'client-id': bare('skopax')}), secret: {set: false, from: null, unreadable: false}})});
 
   //then
-  assert.deepStrictEqual([nav(unset.doc).sso, nav(unset.doc).mcp], [['Not set up', false, ''], ['Off', false, '']], 'an install without SSO set up gets no warning for MCP being on by default');
   unset.close();
 
   //when
-  s.doc.querySelector('#access .acc-nav-b[data-sec="tokens"]').click();
+  s.doc.defaultView.setOpen('access-tokens');
+  await wait(100);
 
   //then
-  assert.strictEqual(s.doc.activeElement, s.doc.querySelector('#access .acc-nav-b[data-sec="tokens"]'), 'the tab keeps focus and shows its section');
+  assert.strictEqual(s.w.SET_PAGE, 'access-tokens', 'the tab opens its page');
   assert.ok(!s.doc.getElementById('acc-tokens').hidden && s.doc.getElementById('acc-people').hidden);
   assert.deepStrictEqual(s.errors, []);
   s.close();
@@ -402,12 +397,11 @@ async function tokensShowExpiryChipsAndCreateWithAnExpiry() {
   const secret = t.doc.querySelector('#access .acc-secret');
   assert.ok(/You will not see this token after you leave this tab/.test(secret.textContent), 'the once-only line');
   assert.strictEqual(t.doc.activeElement.textContent, 'Copy', 'focus lands on Copy');
-  assert.deepStrictEqual(nav(t.doc).tokens.slice(0, 2), ['4', true]);
 
   //when
   t.doc.getElementById('tab-anoms').click();
   await wait(60);
-  t.doc.getElementById('tab-access').click();
+  t.doc.defaultView.setOpen('access-people');
   await wait(150);
 
   //then
@@ -421,7 +415,6 @@ async function tokensShowExpiryChipsAndCreateWithAnExpiry() {
   //then
   const past = tokenOf(p.doc, 'd4e5f6a7').querySelector('.acc-exp');
   assert.ok(past.classList.contains('k-crit') && /^Expired /.test(past.textContent), 'a past expiry is a red chip');
-  assert.deepStrictEqual(nav(p.doc).tokens.slice(0, 2), ['1', true]);
   p.close();
   return 'tokens show Never, a warn chip within 7 days and a red chip once expired, Create token sends expiresDays, and the secret is shown once';
 }
@@ -466,7 +459,6 @@ async function eachSectionLoadsAndFailsOnItsOwn() {
   assert.strictEqual(visible(t.doc).length, 6, 'people still show');
   assert.ok(/API tokens did not load\./.test(t.doc.querySelector('#acc-tokens .acc-failed').textContent));
   assert.ok(card(t.doc), 'single sign-on still shows');
-  assert.deepStrictEqual(nav(t.doc).tokens, ['', true, 'API tokens did not load']);
 
   //when
   t.flags.hook = async (method, p, body, h) => { if (method === 'GET' && p === '/api/admin/tokens') { await wait(60); return h.ok(tokens()); } return null; };
@@ -789,73 +781,38 @@ async function anUploadedIconPicksCompanyAndRemoveGoesBackToAuto() {
 }
 
 const shownPanels = (doc) => [...doc.querySelectorAll('#access .acc-part')].filter((p) => !p.hidden).map((p) => p.id);
-const tabState = (doc) => [...doc.querySelectorAll('#access [role=tab]')].map((b) => [b.dataset.sec, b.getAttribute('aria-selected'), b.tabIndex]);
-const tabOf = (doc, sec) => doc.querySelector('#access [role=tab][data-sec="' + sec + '"]');
 
-async function theSectionsAreTabsThatShowOnePanelAtATime() {
+async function eachAccessPageShowsOnlyItsOwnSectionAndKeepsItAcrossASave() {
   //given
   const t = await boot();
-  const list = t.doc.querySelector('#access .acc-nav');
 
   //then
-  assert.strictEqual(list.getAttribute('role'), 'tablist');
-  assert.strictEqual(list.getAttribute('aria-label'), 'Access sections');
-  assert.deepStrictEqual(tabState(t.doc), [['people', 'true', 0], ['sso', 'false', -1], ['tokens', 'false', -1], ['mcp', 'false', -1]]);
-  assert.deepStrictEqual([...t.doc.querySelectorAll('#access .acc-part')].map((p) => [p.getAttribute('role'), p.getAttribute('aria-labelledby'), tabOf(t.doc, p.id.slice(4)).getAttribute('aria-controls') === p.id]),
-    [['tabpanel', 'acc-tab-people', true], ['tabpanel', 'acc-tab-sso', true], ['tabpanel', 'acc-tab-tokens', true], ['tabpanel', 'acc-tab-mcp', true]]);
-  assert.deepStrictEqual(shownPanels(t.doc), ['acc-people'], 'People is the default and the only panel shown');
-  assert.strictEqual(t.w.location.hash, '#t=access');
+  assert.deepStrictEqual([...t.doc.querySelectorAll('#access .acc-part')].map((p) => p.id), ['acc-people', 'acc-sso', 'acc-tokens', 'acc-mcp']);
+  assert.ok(!t.doc.querySelector('#access .acc-nav, #access [role=tab]'), 'the old inner tab strip is gone');
+  assert.deepStrictEqual(shownPanels(t.doc), ['acc-people'], 'People is the default and the only section shown');
+  assert.strictEqual(t.w.location.hash, '#t=settings/access-people');
 
   //when
-  tabOf(t.doc, 'tokens').click();
+  t.doc.defaultView.setOpen('access-tokens');
+  await wait(100);
 
   //then
   assert.deepStrictEqual(shownPanels(t.doc), ['acc-tokens']);
-  assert.deepStrictEqual(tabState(t.doc).map((x) => x[1]), ['false', 'false', 'true', 'false']);
-  assert.strictEqual(t.doc.activeElement, tabOf(t.doc, 'tokens'), 'focus stays on the tab');
-  assert.strictEqual(t.w.location.hash, '#t=access/tokens', 'the tab is in the address');
-  assert.deepStrictEqual(nav(t.doc).tokens.slice(0, 2), ['3', true], 'the tab keeps its count and its attention dot');
+  assert.strictEqual(t.w.location.hash, '#t=settings/access-tokens', 'the page is in the address');
 
   //when
-  tabOf(t.doc, 'people').click();
+  t.doc.defaultView.setOpen('access-people');
+  await wait(100);
   const sel = rowOf(t.doc, 'chloe@example.com').querySelector('select.acc-role');
   sel.value = 'operator';
   change(sel);
   await wait(100);
 
   //then
-  assert.deepStrictEqual(shownPanels(t.doc), ['acc-people'], 'a save that redraws the lists keeps the chosen tab');
-  assert.strictEqual(t.w.location.hash, '#t=access');
+  assert.deepStrictEqual(shownPanels(t.doc), ['acc-people'], 'a save that redraws the lists keeps the page');
   assert.deepStrictEqual(t.errors, []);
   t.close();
-  return 'Access & sign-in shows one section at a time as real tabs, People first, with counts and dots kept and the chosen tab in the address';
-}
-
-async function theTabsMoveWithTheArrowKeys() {
-  //given
-  const t = await boot();
-  tabOf(t.doc, 'people').focus();
-
-  //when
-  key(t.doc.activeElement, 'ArrowRight');
-  const right = [t.doc.activeElement.dataset.sec, shownPanels(t.doc)];
-  key(t.doc.activeElement, 'ArrowLeft');
-  key(t.doc.activeElement, 'ArrowLeft');
-  const wrapped = [t.doc.activeElement.dataset.sec, shownPanels(t.doc)];
-  key(t.doc.activeElement, 'Home');
-  const home = t.doc.activeElement.dataset.sec;
-  key(t.doc.activeElement, 'End');
-  const end = [t.doc.activeElement.dataset.sec, t.w.location.hash];
-
-  //then
-  assert.deepStrictEqual(right, ['sso', ['acc-sso']]);
-  assert.deepStrictEqual(wrapped, ['mcp', ['acc-mcp']], 'Left from the first tab wraps to the last');
-  assert.strictEqual(home, 'people');
-  assert.deepStrictEqual(end, ['mcp', '#t=access/mcp']);
-  assert.deepStrictEqual(tabState(t.doc).map((x) => x[2]), [-1, -1, -1, 0], 'only the selected tab is in the tab order');
-  assert.deepStrictEqual(t.errors, []);
-  t.close();
-  return 'the Access tabs follow the tab pattern: Left and Right wrap, Home and End jump, and only the selected tab takes Tab focus';
+  return 'each Access section is its own Settings page and shows alone';
 }
 
 async function aLinkOpensTheNamedTab() {
@@ -865,7 +822,7 @@ async function aLinkOpensTheNamedTab() {
 
   //then
   assert.deepStrictEqual(shownPanels(t.doc), ['acc-sso'], 'a reload or a link opens the tab in the address');
-  assert.strictEqual(t.w.location.hash, '#t=access/sso');
+  assert.strictEqual(t.w.location.hash, '#t=settings/access-sso');
 
   //when
   t.w.location.hash = '#t=access/mcp';
@@ -888,7 +845,7 @@ async function aLinkOpensTheNamedTab() {
 
   //then
   assert.deepStrictEqual(shownPanels(odd.doc), ['acc-people'], 'an unknown section falls back to People');
-  assert.strictEqual(odd.w.location.hash, '#t=access');
+  assert.strictEqual(odd.w.location.hash, '#t=settings/access-people');
   assert.deepStrictEqual(odd.errors, []);
   odd.close();
 
@@ -896,30 +853,16 @@ async function aLinkOpensTheNamedTab() {
   const found = await boot();
 
   //when
-  found.w.ADMIN_REVEAL = {tab: 'access', key: 'mcp.scope'};
-  found.w.loadAccess();
-  await wait(150);
+  found.w.setFind('mcp.scope', 'MCP scope');
+  await wait(250);
 
   //then
   assert.deepStrictEqual(shownPanels(found.doc), ['acc-mcp'], 'a search hit on an MCP setting opens the MCP tab');
   assert.strictEqual(found.doc.activeElement, found.doc.querySelector('#acc-mcp .adm-row[data-key="mcp.scope"]'));
-  assert.strictEqual(found.w.location.hash, '#t=access/mcp');
+  assert.strictEqual(found.w.location.hash, '#t=settings/access-mcp');
   assert.deepStrictEqual(found.errors, []);
   found.close();
   return 'a link or reload to #t=access/<section> opens that tab, an unknown one opens People, and a search hit opens the tab that holds it';
-}
-
-async function theTabsStayOnNarrowScreens() {
-  //given
-  const css = require('fs').readFileSync(TEMPLATE, 'utf8');
-
-  //when
-  const hidden = css.match(/(^|[\s,}])\.acc-nav\s*(,[^{]*)?\{[^}]*display:\s*none/gm) || [];
-
-  //then
-  assert.ok(/\.acc-nav \{[^}]*display: flex/.test(css), 'the tab list rule is found');
-  assert.deepStrictEqual(hidden, [], 'no screen width hides the tabs, or a phone could never leave People');
-  return 'the Access tabs are never hidden by a narrow-screen rule';
 }
 
 async function anAdminRenamesAPersonFromTheRow() {
@@ -1447,9 +1390,9 @@ async function aHostileNameInTheResetTitleIsText() {
 }
 
 (async () => {
-  const cases = [theSectionsComeInOrderWithANavThatCountsAndFlags, peopleShowAvatarMethodsAndLastSignIn, searchAndRoleFilterNarrowThePeople, theLastAdminKeepsRoleAndSignInWithTheReason, theLastPasswordAdminKeepsRoleAndSignInWithTheReason, aRowMenuStaysOpenWhileItsButtonIsInView,
+  const cases = [theSectionsComeInOrderAndTheMcpPillReads, peopleShowAvatarMethodsAndLastSignIn, searchAndRoleFilterNarrowThePeople, theLastAdminKeepsRoleAndSignInWithTheReason, theLastPasswordAdminKeepsRoleAndSignInWithTheReason, aRowMenuStaysOpenWhileItsButtonIsInView,
     theRowMenuWorksByKeyboard, focusStaysOnTheControlAfterASaveRedraws, tokensShowExpiryChipsAndCreateWithAnExpiry, revokeAsksFirst, eachSectionLoadsAndFailsOnItsOwn, chipsEditTheAllowedDomains, aDomainTypedButNotAddedIsSavedAndSurvivesARepaint, theMcpAndLastKnownRoleFieldsSaveWithTheirCard, aRefusedRoleFieldOnTheSsoCardKeepsItsReason,
     theCardGroupsItsFieldsAndShowsItsStatus, thePreviewFollowsUnsavedEdits, unsavedButtonEditsSurviveASaveOfAnotherField, theCompanyIconUploadsAndRemoves, anUploadedIconPicksCompanyAndRemoveGoesBackToAuto,
-    theSectionsAreTabsThatShowOnePanelAtATime, theTabsMoveWithTheArrowKeys, aLinkOpensTheNamedTab, theTabsStayOnNarrowScreens, anAdminRenamesAPersonFromTheRow, renamingYourselfAsAdminUpdatesTheSidebar, aPersonRenamesThemselvesFromTheUserMenu, aSecondSaveWaitsForTheFirst, aHostileNameIsShownAsText, theRowMenuHasNoChangeRole, resetPasswordOpensAProperDialog, submittingTheResetDialogSendsTheSameRequestAndSaysPasswordSet, aRefusedPasswordShowsInlineAndKeepsTheDialogOpen, anEmptyPasswordIsNotSent, escapeAndCancelCloseTheDialogAndGiveFocusBack, clickingTheBackdropClosesTheDialogLikeCancel, generateFillsAShownPasswordCopiesItAndSendsIt, theGeneratorDrawsFromCryptoWithRejectionSampling, copyHidesAgainWhenTheFieldIsCleared, copyWithoutTheClipboardSelectsTheText, setAPasswordForAnSsoPersonHasItsOwnTitleAndNote, aHostileNameInTheResetTitleIsText];
+    eachAccessPageShowsOnlyItsOwnSectionAndKeepsItAcrossASave, aLinkOpensTheNamedTab, anAdminRenamesAPersonFromTheRow, renamingYourselfAsAdminUpdatesTheSidebar, aPersonRenamesThemselvesFromTheUserMenu, aSecondSaveWaitsForTheFirst, aHostileNameIsShownAsText, theRowMenuHasNoChangeRole, resetPasswordOpensAProperDialog, submittingTheResetDialogSendsTheSameRequestAndSaysPasswordSet, aRefusedPasswordShowsInlineAndKeepsTheDialogOpen, anEmptyPasswordIsNotSent, escapeAndCancelCloseTheDialogAndGiveFocusBack, clickingTheBackdropClosesTheDialogLikeCancel, generateFillsAShownPasswordCopiesItAndSendsIt, theGeneratorDrawsFromCryptoWithRejectionSampling, copyHidesAgainWhenTheFieldIsCleared, copyWithoutTheClipboardSelectsTheText, setAPasswordForAnSsoPersonHasItsOwnTitleAndNote, aHostileNameInTheResetTitleIsText];
   for (const c of cases) console.log('PASS ' + await c());
 })().catch((e) => { console.error('FAIL', e.message); console.error(e); process.exit(1); });

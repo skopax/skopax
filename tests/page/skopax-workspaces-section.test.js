@@ -15,19 +15,19 @@ const addRow = async (w, doc, name, url) => {
 
 async function instancesAreTheirOwnAdminSectionWithTheDeploymentNameAndTheListRows() {
   //given
-  const {w, doc, errors} = await boot(TEMPLATE, '#t=workspaces', [links({value: 'staging=' + STAGING + ', eu=https://eu.example.com/board', base: '', source: 'admin', by: 'nina.white@example.com', at: new Date().toISOString()})]);
+  const {w, doc, errors} = await boot(TEMPLATE, '#t=settings/workspace-others', [links({value: 'staging=' + STAGING + ', eu=https://eu.example.com/board', base: '', source: 'admin', by: 'nina.white@example.com', at: new Date().toISOString()})]);
 
   //then
-  assert.ok(!doc.getElementById('panel-workspaces').hidden, 'the Workspaces panel is shown');
-  assert.strictEqual(doc.querySelector('#tab-workspaces .lbl').textContent, 'Workspaces');
-  assert.ok(doc.querySelector('#panel-workspaces .panel-note').textContent.includes('Other workspaces of Skopax, such as staging, that the switcher at the top of the sidebar opens; they share nothing with this one.'));
+  assert.ok(!doc.getElementById('sp-workspace-others').hidden, 'the Other workspaces page is shown');
+  assert.strictEqual(doc.getElementById('set-tab-workspace-others').textContent, 'Other workspaces');
+  assert.ok(doc.getElementById('set-note').textContent.includes('Other workspaces of Skopax, such as staging, that the switcher at the top of the sidebar opens; they share nothing with this one.'));
   assert.strictEqual(doc.querySelector('#workspaces .ws-me-n b').textContent, 'production');
   assert.ok(doc.querySelector('#workspaces .ws-me-n .tag').textContent.includes('environment'), 'the environment name shows where it comes from, read only');
   assert.ok(!doc.querySelector('#workspaces .ws-me input'), 'and has nothing to type into');
   assert.deepStrictEqual(vals(doc), [['staging', STAGING], ['eu', 'https://eu.example.com/board']]);
   assert.strictEqual(rowsOf(doc)[0].querySelector('.ws-open').getAttribute('href'), STAGING);
   assert.strictEqual(rowsOf(doc)[0].querySelector('.ws-open').getAttribute('rel'), 'noopener noreferrer');
-  assert.strictEqual(doc.querySelectorAll('#admin .adm-row[data-key="core.workspace-links"]').length, 0, 'and it is gone from General');
+  assert.strictEqual(doc.querySelectorAll('#sp-workspace-this .adm-row[data-key="core.workspace-links"]').length, 0, 'and it is not on This workspace');
   assert.deepStrictEqual(errors, []);
   w.close();
   console.log('PASS Other workspaces is its own Admin section with the workspace name and the list as rows');
@@ -35,8 +35,8 @@ async function instancesAreTheirOwnAdminSectionWithTheDeploymentNameAndTheListRo
 
 async function theWorkspaceNameHelpNamesTheWorkspaceLabelVariable() {
   //given
-  const named = await boot(TEMPLATE, '#t=workspaces', [links()]);
-  const bare = await boot(TEMPLATE, '#t=workspaces', [links()], {instance: {name: 'shop.example.com', label: '', from: ''}});
+  const named = await boot(TEMPLATE, '#t=settings/workspace-others', [links()]);
+  const bare = await boot(TEMPLATE, '#t=settings/workspace-others', [links()], {instance: {name: 'shop.example.com', label: '', from: ''}});
 
   //when
   const help = (doc) => doc.querySelector('#workspaces .ws-me .adm-help').textContent;
@@ -60,7 +60,7 @@ async function theWorkspaceNameHelpNamesTheWorkspaceLabelVariable() {
 
 async function addingValidatingReorderingAndRemovingRowsSendsTheSameNameEqualsUrlText() {
   //given
-  const {w, doc, errors, calls} = await boot(TEMPLATE, '#t=workspaces', [links({value: 'staging=' + STAGING, base: 'staging=' + STAGING, source: 'config', from: 'environment'})]);
+  const {w, doc, errors, calls} = await boot(TEMPLATE, '#t=settings/workspace-others', [links({value: 'staging=' + STAGING, base: 'staging=' + STAGING, source: 'config', from: 'environment'})]);
   const save = () => doc.querySelector('#workspaces .ws-save');
   assert.ok(save().disabled, 'nothing changed, nothing to save');
 
@@ -124,7 +124,7 @@ async function addingValidatingReorderingAndRemovingRowsSendsTheSameNameEqualsUr
 async function moreThanTenInstancesIsRefusedAndAddStops() {
   //given
   const ten = Array.from({length: 10}, (_, n) => 'n' + n + '=https://n' + n + '.example.com').join(', ');
-  const {w, doc, errors} = await boot(TEMPLATE, '#t=workspaces', [links({value: ten, base: '', source: 'admin'})]);
+  const {w, doc, errors} = await boot(TEMPLATE, '#t=settings/workspace-others', [links({value: ten, base: '', source: 'admin'})]);
 
   //then
   assert.ok(doc.querySelector('#workspaces .ws-add').disabled, 'ten rows is the most');
@@ -136,7 +136,7 @@ async function moreThanTenInstancesIsRefusedAndAddStops() {
 
 async function aListFromTheServiceConfigurationIsEditableDirectlyAndNamesItsRealSource() {
   //given
-  const {w, doc, errors, calls} = await boot(TEMPLATE, '#t=workspaces', [links({value: 'staging=' + STAGING, base: 'staging=' + STAGING, source: 'config', from: 'config file'})]);
+  const {w, doc, errors, calls} = await boot(TEMPLATE, '#t=settings/workspace-others', [links({value: 'staging=' + STAGING, base: 'staging=' + STAGING, source: 'config', from: 'config file'})]);
 
   //then
   const tag = doc.querySelector('#workspaces .ws-src .tag');
@@ -154,7 +154,7 @@ async function aListFromTheServiceConfigurationIsEditableDirectlyAndNamesItsReal
 async function aCommaOnlyListIsNotUnsavedAtLoadAndTheCountRuleStopsTheEleventhRow() {
   //given
   const docs = 'staging=https://staging.example.com,eu=https://eu.example.com';
-  const {w, doc, errors} = await boot(TEMPLATE, '#t=workspaces', [links({value: docs, base: docs, source: 'admin'})]);
+  const {w, doc, errors} = await boot(TEMPLATE, '#t=settings/workspace-others', [links({value: docs, base: docs, source: 'admin'})]);
 
   //then
   assert.ok(doc.querySelector('#workspaces .ws-save').disabled, 'the docs example with no spaces is not unsaved at load');
@@ -163,7 +163,7 @@ async function aCommaOnlyListIsNotUnsavedAtLoadAndTheCountRuleStopsTheEleventhRo
 
   //given
   const ten = Array.from({length: 10}, (_, n) => 'n' + n + '=https://n' + n + '.example.com').join(', ');
-  const full = await boot(TEMPLATE, '#t=workspaces', [links({value: ten, base: ten, source: 'admin'})]);
+  const full = await boot(TEMPLATE, '#t=settings/workspace-others', [links({value: ten, base: ten, source: 'admin'})]);
 
   //when
   const rows = [...full.doc.querySelectorAll('#workspaces .ws-row')];
@@ -183,7 +183,7 @@ async function aCommaOnlyListIsNotUnsavedAtLoadAndTheCountRuleStopsTheEleventhRo
 
 async function aRevertFromChangesRefreshesTheDraftAndRemovingTheLastRowFocusesAdd() {
   //given
-  const {w, doc, errors} = await boot(TEMPLATE, '#t=workspaces', [links({value: 'staging=' + STAGING, base: '', source: 'admin'})]);
+  const {w, doc, errors} = await boot(TEMPLATE, '#t=settings/workspace-others', [links({value: 'staging=' + STAGING, base: '', source: 'admin'})]);
   await addRow(w, doc, 'eu', 'https://eu.example.com');
 
   //when
@@ -205,7 +205,7 @@ async function aRevertFromChangesRefreshesTheDraftAndRemovingTheLastRowFocusesAd
 
 async function theLimitsTheResetTitleAndTheAtMostSentenceReadInGerman() {
   //given
-  const {w, doc, errors} = await boot(TEMPLATE, '#t=workspaces', [links({value: 'x=https://x.example.com', base: 'staging=' + STAGING, source: 'admin', by: 'nina.white@example.com', at: new Date().toISOString()})], {lang: 'de'});
+  const {w, doc, errors} = await boot(TEMPLATE, '#t=settings/workspace-others', [links({value: 'x=https://x.example.com', base: 'staging=' + STAGING, source: 'admin', by: 'nina.white@example.com', at: new Date().toISOString()})], {lang: 'de'});
   const p = pack(TEMPLATE, 'de');
 
   //then
@@ -219,7 +219,7 @@ async function theLimitsTheResetTitleAndTheAtMostSentenceReadInGerman() {
 
 async function resetGoesBackToTheConfigurationList() {
   //given
-  const {w, doc, errors, calls} = await boot(TEMPLATE, '#t=workspaces', [links({value: 'x=https://x.example.com', base: 'staging=' + STAGING, source: 'admin', by: 'nina.white@example.com', at: new Date().toISOString()})]);
+  const {w, doc, errors, calls} = await boot(TEMPLATE, '#t=settings/workspace-others', [links({value: 'x=https://x.example.com', base: 'staging=' + STAGING, source: 'admin', by: 'nina.white@example.com', at: new Date().toISOString()})]);
 
   //when
   doc.querySelector('#workspaces .ws-reset').click();
@@ -235,7 +235,7 @@ async function resetGoesBackToTheConfigurationList() {
 
 async function aRefusedSaveShowsTheServerReasonAndKeepsTheRows() {
   //given
-  const {w, doc, errors} = await boot(TEMPLATE, '#t=workspaces', [links({value: '', base: '', source: 'default'})], {refuse: () => 'Other workspaces, entry 1: nope'});
+  const {w, doc, errors} = await boot(TEMPLATE, '#t=settings/workspace-others', [links({value: '', base: '', source: 'default'})], {refuse: () => 'Other workspaces, entry 1: nope'});
   await addRow(w, doc, 'eu', 'https://eu.example.com');
 
   //when
@@ -253,8 +253,8 @@ async function aRefusedSaveShowsTheServerReasonAndKeepsTheRows() {
 async function theSectionIsTranslatedAndKeyboardReachable() {
   for (const lang of ['de', 'es', 'fr', 'tr']) {
     //given
-    const en = await boot(TEMPLATE, '#t=workspaces', [links({value: 'staging=' + STAGING, base: '', source: 'admin'})]);
-    const {w, doc, errors} = await boot(TEMPLATE, '#t=workspaces', [links({value: 'staging=' + STAGING, base: '', source: 'admin'})], {lang});
+    const en = await boot(TEMPLATE, '#t=settings/workspace-others', [links({value: 'staging=' + STAGING, base: '', source: 'admin'})]);
+    const {w, doc, errors} = await boot(TEMPLATE, '#t=settings/workspace-others', [links({value: 'staging=' + STAGING, base: '', source: 'admin'})], {lang});
 
     //then
     const words = (d, sel, attr) => [...d.querySelectorAll(sel)].map((e) => attr ? e.getAttribute(attr) : e.textContent);
@@ -262,8 +262,8 @@ async function theSectionIsTranslatedAndKeyboardReachable() {
       assert.notDeepStrictEqual(words(doc, sel, attr), words(en.doc, sel, attr), lang + ' translates ' + sel);
     }
     assert.strictEqual(doc.querySelector('#workspaces .ws-name').getAttribute('aria-label'), pack(TEMPLATE, lang)['Name'], lang + ' translates the name field');
-    assert.notStrictEqual(doc.querySelector('#panel-workspaces .panel-note').textContent, en.doc.querySelector('#panel-workspaces .panel-note').textContent, lang + ' translates the sentence');
-    assert.strictEqual(doc.querySelector('#tab-workspaces .lbl').textContent, pack(TEMPLATE, lang)['Workspaces'], lang + ' translates the tab');
+    assert.notStrictEqual(doc.getElementById('set-note').textContent, en.doc.getElementById('set-note').textContent, lang + ' translates the sentence');
+    assert.strictEqual(doc.getElementById('set-tab-workspace-others').textContent, pack(TEMPLATE, lang)['Other workspaces'], lang + ' translates the page name');
     assert.deepStrictEqual(errors, []);
     w.close();
     en.w.close();

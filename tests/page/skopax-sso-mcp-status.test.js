@@ -105,7 +105,7 @@ async function boot(opts) {
 }
 
 async function openAccess(t) {
-  t.doc.getElementById('tab-access').click();
+  t.doc.defaultView.setOpen('access-people');
   await wait(150);
 }
 

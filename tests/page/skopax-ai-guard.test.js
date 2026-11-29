@@ -1,5 +1,7 @@
 const assert = require('assert');
-const {boot, settings, uses, wait, MODELS, GROUPS} = require('./skopax-ai-kit');
+const kit = require('./skopax-ai-kit');
+const {settings, uses, wait, MODELS, GROUPS} = kit;
+const boot = (template, opts) => kit.boot(template, Object.assign({hash: '#t=settings/ai-guard'}, opts));
 
 const TEMPLATE = process.argv[2];
 const SEES = 'The guard model reads questions, answers and the tool results behind them. If it runs on another provider, that provider receives this text.';
@@ -36,8 +38,8 @@ async function start(model, on, extra, opts) {
   return boot(TEMPLATE, Object.assign({items, rows: uses(items).concat([guardRow(model, extra)])}, opts || {}));
 }
 
-const rowOf = (doc) => doc.querySelector('#ai-rows .aiu-row[data-use="guard"]');
-const switchOf = (doc, key) => rowOf(doc).querySelector('.aiu-guard .adm-row[data-key="' + key + '"] input.adm-sw');
+const rowOf = (doc) => doc.querySelector('#ai-guard-rows .aiu-row[data-use="guard"]');
+const switchOf = (doc, key) => doc.querySelector('#ai-guard-rows .aiu-guard-wide .adm-row[data-key="' + key + '"] input.adm-sw');
 
 async function theGuardRowIsOffByDefaultAndItsSwitchesWaitForAModel() {
   //given
@@ -46,7 +48,7 @@ async function theGuardRowIsOffByDefaultAndItsSwitchesWaitForAModel() {
   //when
   const row = rowOf(doc), sel = doc.getElementById('aiu-guard-model');
   const notes = (sel.getAttribute('aria-describedby') || '').split(' ').map((id) => doc.getElementById(id)).filter(Boolean).map((n) => n.textContent);
-  const offs = SWITCHES.map((k) => row.querySelector('.adm-row[data-key="' + k + '"] .adm-off-why'));
+  const offs = SWITCHES.map((k) => doc.querySelector('#ai-guard-rows .aiu-guard-wide .adm-row[data-key="' + k + '"] .adm-off-why'));
 
   //then
   assert.ok(row, 'Who does what has a Guard row');
@@ -60,7 +62,7 @@ async function theGuardRowIsOffByDefaultAndItsSwitchesWaitForAModel() {
   assert.ok(notes.indexOf(SEES) >= 0, 'the note on what the guard sees is tied to the model select');
   assert.strictEqual(row.querySelector('.aiu-guard-sees').textContent, SEES);
   assert.ok(!row.classList.contains('aiu-bad') && !row.querySelector('.aiu-problem'), 'an unset guard is not a problem');
-  assert.deepStrictEqual([...doc.querySelectorAll('#ai-rows .ai-grp:not(.aiu) .adm-row')].map((r) => r.dataset.key).filter((k) => /guard/.test(k)), [], 'the guard keys are not listed again below the table');
+  assert.deepStrictEqual([...doc.querySelectorAll('#ai-guard-rows .ai-grp:not(.aiu) .adm-row')].map((r) => r.dataset.key).filter((k) => /guard/.test(k)), [], 'the guard keys are not listed again below the table');
   assert.deepStrictEqual(errors, []);
   dom.window.close();
   return 'the Guard row is off by default: model None, no provider, nothing sent, both switches greyed out with the reason, and the note on what the guard sees';
@@ -97,7 +99,7 @@ async function pickingAModelOpensTheSwitchesAndClearingItClosesThemAgain() {
     ['PUT', '/api/admin/settings', {key: 'guard.check-answers', value: 'true'}], ['DELETE', '/api/admin/settings?key=investigate.guard-model', undefined]], 'each change is an Admin setting write');
   assert.ok(saved, 'the switch stays on after its save');
   assert.deepStrictEqual(SWITCHES.map((k) => switchOf(doc, k).disabled), [true, false], 'after the model is cleared the off check is greyed out again, the on one can still be turned off');
-  assert.strictEqual(row.querySelector('.adm-row[data-key="guard.check-answers"] .adm-problem').textContent, NO_MODEL, 'the on check says it does nothing without a model');
+  assert.strictEqual(doc.querySelector('#ai-guard-rows .aiu-guard-wide .adm-row[data-key="guard.check-answers"] .adm-problem').textContent, NO_MODEL, 'the on check says it does nothing without a model');
   assert.ok(row.classList.contains('aiu-bad'), 'and the row is marked');
   assert.deepStrictEqual(errors, []);
   dom.window.close();
@@ -149,7 +151,7 @@ async function theGuardTextsAreTranslated() {
 
   //when
   const said = packs.map((p) => [rowOf(p.doc).querySelector('.aiu-guard-sees').textContent, rowOf(p.doc).querySelector('.aiu-cost .aiu-price').textContent, rowOf(p.doc).querySelector('.aiu-co .aiu-v').textContent,
-    rowOf(p.doc).querySelector('.adm-off-why').textContent]);
+    p.doc.querySelector('#ai-guard-rows .aiu-guard-wide .adm-off-why').textContent]);
 
   //then
   said.forEach((s) => assert.ok(s[0] !== SEES && s[1] !== 'Guard off' && s[2] !== 'Nothing is sent' && s[3] !== NEEDS, 'every pack translates the guard texts: ' + s.join(' | ')));
@@ -165,14 +167,14 @@ async function theGuardRowOffersModeAndOnHoldAndWarnsInWatchOnly() {
   const watch = await start(MODELS[0], {'guard.check-answers': true}, {}, {modes: modeItems('watch', 'review')});
 
   //when
-  const picked = (b, key) => { const sel = rowOf(b.doc).querySelector('.aiu-guard .adm-row[data-key="' + key + '"] select'); return sel && sel.options[sel.selectedIndex].textContent; };
+  const picked = (b, key) => { const sel = b.doc.querySelector('#ai-guard-rows .aiu-guard-wide .adm-row[data-key="' + key + '"] select'); return sel && sel.options[sel.selectedIndex].textContent; };
 
   //then
   assert.deepStrictEqual([picked(enforce, 'guard.mode'), picked(enforce, 'guard.on-hold')], ['Enforce', 'Fix automatically'], 'both selects sit on the Guard row with plain labels');
   assert.deepStrictEqual([picked(watch, 'guard.mode'), picked(watch, 'guard.on-hold')], ['Watch only', 'Send to an admin']);
-  assert.ok(!rowOf(enforce.doc).querySelector('.aiu-guard-watch'), 'no warning while it enforces');
-  assert.strictEqual(rowOf(watch.doc).querySelector('.aiu-guard-watch').textContent, WATCH, 'watch only says plainly that it protects nothing');
-  assert.deepStrictEqual([...watch.doc.querySelectorAll('#ai-rows .ai-grp:not(.aiu) .adm-row')].map((r) => r.dataset.key).filter((k) => /guard/.test(k)), [], 'the new keys are not listed again below the table');
+  assert.ok(!enforce.doc.querySelector('.aiu-guard-watch'), 'no warning while it enforces');
+  assert.strictEqual(watch.doc.querySelector('.aiu-guard-watch').textContent, WATCH, 'watch only says plainly that it protects nothing');
+  assert.deepStrictEqual([...watch.doc.querySelectorAll('#ai-guard-rows .ai-grp:not(.aiu) .adm-row')].map((r) => r.dataset.key).filter((k) => /guard/.test(k)), [], 'the new keys are not listed again below the table');
   assert.deepStrictEqual(enforce.errors.concat(watch.errors), []);
   enforce.dom.window.close();
   watch.dom.window.close();

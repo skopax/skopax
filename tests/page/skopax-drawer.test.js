@@ -75,7 +75,7 @@ async function boot(opts) {
       };
     }});
   await wait(150);
-  dom.window.document.getElementById('tab-integrations').click();
+  dom.window.document.defaultView.setOpen('integrations');
   await wait(120);
   return {w: dom.window, doc: dom.window.document, errors, calls, flags};
 }
@@ -140,7 +140,7 @@ async function theHeaderShowsTheIconNameModeAndDescriptionAndTheFooterHoldsTheAc
 
   //then
   assert.deepStrictEqual(head, ['/plugins/shop/icon.svg', 'Shop', 'Add instance', 'Reads the shop.']);
-  assert.deepStrictEqual(order, ['int-test', 'int-cancel', 'int-save', 'int-save-on'], 'Test connection first, then Cancel and the saves');
+  assert.deepStrictEqual(order, ['int-test', 'int-save'], 'Test connection first, then the one primary, with no Cancel or second Save');
   assert.ok(last && !heading, 'the footer closes the form and the old in-form heading is gone');
   assert.ok(!editSub, 'an existing instance shows no Add instance');
   const footBottom = /\.int-foot \{[^}]*position: sticky;[^}]*bottom: -(\d+)px;[^}]*margin: 0 -(\d+)px;/.exec(css), panelPad = /\.int-panel \{[^}]*padding: (\d+)px (\d+)px;[^}]*overflow-y: auto;/.exec(css);

@@ -18,15 +18,17 @@ function admUnit(i, input) {
   var tag = '<span class="adm-unit">' + esc(u) + '</span>';
   return '<span class="adm-num' + (u === '$' ? ' pre' : '') + '">' + (u === '$' ? tag + input : input + tag) + '</span>';
 }
-function admMeta(i) {
-  return '<div class="adm-m">' + adminSource(i) + (i.live ? '' : '<span class="tag k-warn" title="Read when the service starts: saved now, used after the next restart">after restart</span>') +
-    (i.source === 'admin' ? '<button type="button" class="btn sec small adm-reset" title="' + esc('Drop the value set here and go back to ' + (i.base ? i.base : 'the default')) + '">Reset</button>' : '') + '</div>';
+function admResetBtn(i, label) {
+  return i.source === 'admin' ? '<button type="button" class="btn sec small adm-reset" title="' + esc('Drop the value set here and go back to ' + (i.base ? i.base : 'the default')) + '">' + (label || 'Reset to default') + '</button>' : '';
+}
+function admMeta(i, reset) {
+  return '<div class="adm-m">' + adminSource(i) + (i.live ? '' : '<span class="tag k-warn" title="Read when the service starts: saved now, used after the next restart">after restart</span>') + (reset ? admResetBtn(i, 'Reset') : '') + '</div>';
 }
 function admRowHtml(i) {
   var name = typeof i.shortLabel === 'string' && i.shortLabel ? esc(i.shortLabel) + '<span class="sr">' + esc(i.label.slice(i.shortLabel.length)) + '</span>' : esc(i.label);
-  return '<div class="adm-l"><div class="adm-n"><b id="' + esc(adminId(i.key) + '-l') + '">' + name + '</b>' + admDot(i) + '</div>' +
+  return '<div class="adm-l"><div class="adm-n"><b id="' + esc(adminId(i.key) + '-l') + '"' + (/^tags\./.test(i.key) && !tagBuiltin(i.key.split('.')[1]) ? ' data-no-tx' : '') + '>' + name + '</b>' + admDot(i) + '</div>' +
     admHelp(i.help) + '<code class="adm-key">' + esc(i.key) + '</code></div>' +
-    '<div class="adm-c">' + adminControl(i) + (i.pluginTerms && i.pluginTerms.length ? '<p class="adm-help adm-plugin-terms">' + esc(tx('Also tagged by plug-ins (fixed, added to yours):')) + ' ' + i.pluginTerms.map(function (t) { return '<code>' + esc(t) + '</code>'; }).join(' ') + '</p>' : '') +
+    '<div class="adm-c"><div class="adm-ctl">' + adminControl(i) + admResetBtn(i) + '</div>' + (i.pluginTerms && i.pluginTerms.length ? '<p class="adm-help adm-plugin-terms">' + esc(tx('Also tagged by plug-ins (fixed, added to yours):')) + ' ' + i.pluginTerms.map(function (t) { return '<code>' + esc(t) + '</code>'; }).join(' ') + '</p>' : '') +
     '<div class="adm-acts"><button type="button" class="btn small adm-save" disabled>Save</button><span class="adm-msg" role="status"></span></div></div>' + admMeta(i);
 }
 var ADM_FOLD_AT = 160, ADM_FOLD_SEQ = 0;

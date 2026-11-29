@@ -517,7 +517,7 @@ def test_the_upgrade_note_for_0_6_0_names_the_one_time_model_step():
     # then
     assert 'AGPL-3.0-only' in note
     assert 'one-time upgrade step' in note and '`upgrade`' in note and 'Changes' in note
-    assert 'OpenAI-compatible' in note and 'Admin > Investigator' in note and 'Admin > AI' not in note
+    assert 'OpenAI-compatible' in note and 'Settings > AI & Investigator' in note and 'Admin > AI' not in note
     assert '`<0.6`' in note and 'Apache-2.0 with the DCO' in note
     assert 'Available in questions, Everyone by default' in note
     assert 'Free GAQL queries' in note and 'conversion value' in note

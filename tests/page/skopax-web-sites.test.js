@@ -20,7 +20,7 @@ async function boot(items, pack) {
   const state = {rev: 1, updatedAt: iso(0), sweptIso: iso(1), nextIso: new Date(Date.now() + 3600000).toISOString(), sources: {prom: 'ok'}, summary: {level: 'ok', headline: 'x', points: [], at: iso(1)},
     anomalies: [], services: [], history: [], logTop: [], routes: [], cloudflare: {checks: [], edge: [], certs: []}, pmm: [], deploys: []};
   const dom = new JSDOM(pageHtml(TEMPLATE).replace('/*__SKOPAX_DATA__*/', JSON.stringify(state)), {
-    url: 'https://skopax.example.com/#t=ai', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+    url: 'https://skopax.example.com/#t=settings/ai-behaviour', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
       w.scrollTo = () => {};
       if (pack) { w.SKOPAX_I18N = pack; w.document.cookie = 'skopax_lang=' + Object.keys(pack)[0] + '; path=/'; }
@@ -47,7 +47,7 @@ async function boot(items, pack) {
   return {w: dom.window, doc: dom.window.document, errors};
 }
 
-const row = (doc, key) => doc.querySelector('#ai-rows .adm-row[data-key="' + key + '"]');
+const row = (doc, key) => doc.querySelector('#set-body .adm-row[data-key="' + key + '"]');
 const chips = (r) => [...r.querySelectorAll('.adm-chip')];
 
 async function theWebSitesSettingShowsTheBuiltInListWithYourDomainFirstAndMarksTheOnesYouLeftOut() {
@@ -142,7 +142,7 @@ async function theWebSitesSettingUsesTheChipEditorAndKeepsTheBuiltInListAndDashR
 
 const OWN_ITEMS = {kind: 'own-site', separator: ',', pattern: '(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}', flags: 'i', strip: '', why: 'not a host name such as example.com; leave out https://, any path and any port', loose: true};
 const ownRow = (from, hosts, value) => entry('core.own-sites', 'Your websites', {kind: 'list', value, items: OWN_ITEMS, ownFrom: from, ownHosts: hosts});
-const fromNote = (doc) => doc.querySelector('#ai-rows .adm-row[data-key="core.own-sites"] .adm-own-from');
+const fromNote = (doc) => doc.querySelector('#set-body .adm-row[data-key="core.own-sites"] .adm-own-from');
 
 async function yourWebsitesShowsWhichSourceIsInUseAndTakesHostsWithCommasOrSpaces() {
   //given

@@ -15,7 +15,7 @@ Behind it, alerts and errors are grouped into one card per problem, so the team 
 
 The name comes from the Greek *skopos*, "lookout": the one who stands on a high place, scans the horizon and calls out what is coming.
 
-Status: 0.7.11 is the current release; 0.1.0 was the first stable one. Since 0.1.0, settings and the plug-in contract follow semantic versioning: before 1.0, no breaking change ships without a note in [CHANGELOG.md](CHANGELOG.md).
+Status: 0.8.0 is the current release; 0.1.0 was the first stable one. Since 0.1.0, settings and the plug-in contract follow semantic versioning: before 1.0, no breaking change ships without a note in [CHANGELOG.md](CHANGELOG.md).
 
 ## What it looks like
 
@@ -55,7 +55,7 @@ Search by meaning finds earlier incidents, deploys, pages and log error patterns
 
 ## Plug-ins: connect what you already run
 
-Everything Skopax watches comes through plug-ins, and more than 30 of them ship in the image. Most are ready to switch on in Connect > Integrations; Spring Cloud Config and Vault are set up with `SPRING_CONFIG_URL` and `VAULT_ADDR` instead (see [Configuration](docs/configuration.md#settings-sources)):
+Everything Skopax watches comes through plug-ins, and more than 30 of them ship in the image. Most are ready to switch on in Settings > Integrations; Spring Cloud Config and Vault are set up with `SPRING_CONFIG_URL` and `VAULT_ADDR` instead (see [Configuration](docs/configuration.md#settings-sources)):
 
 <a href="docs/images/plugins-dark.png#gh-dark-mode-only"><img width="420" src="docs/images/plugins-dark.png#gh-dark-mode-only" alt="Connect, Integrations: the plug-ins from GitLab, GitHub, Jira and Slack to Kubernetes with two instances, Cloudflare, Google Ads and an MCP server, each with its switch and health"></a><a href="docs/images/plugins-light.png#gh-light-mode-only"><img width="420" src="docs/images/plugins-light.png#gh-light-mode-only" alt="Connect, Integrations: the plug-ins from GitLab, GitHub, Jira and Slack to Kubernetes with two instances, Cloudflare, Google Ads and an MCP server, each with its switch and health"></a>
 
@@ -73,8 +73,8 @@ Everything Skopax watches comes through plug-ins, and more than 30 of them ship 
 - **Any MCP server.** Connect an outside MCP server and pick which of its tools the investigator may use. The catalog has ready entries for Atlassian, Notion, GitHub and Google Drive.
 - **Several of each.** Every plug-in can have more than one instance, such as two Prometheus servers or a Kubernetes cluster per region, each with its own checks and thresholds.
 - **SLOs.** Set a target per service and see the error budget left and how fast it burns, from the Prometheus you already run, on one page; a fast burn opens a High card and a slow burn a Warning card. See [SLOs](docs/plugins.md#slos).
-- **Shape it without code.** Admin switches whole features on and off, turns single checks on or off per instance, sets their thresholds, and changes branding and language. Settings can also come from a file or a settings source, so an install can be configured as code.
-- **Write your own.** A plug-in is a small Python package against a documented contract: checks that make cards, tools for the investigator, settings and an Admin form, all from one definition. Ship it in your own image built `FROM` Skopax. Start from `examples/hello-plugin`, or from the fuller `examples/couchbase-plugin`, `examples/managed-redis-plugin` and `examples/batch-jobs-plugin`. See [Integrations](docs/plugins.md) and [Extending Skopax](docs/extending.md).
+- **Shape it without code.** Settings switches whole features on and off, turns single checks on or off per instance, sets their thresholds, and changes branding and language. Settings can also come from a file or a settings source, so an install can be configured as code.
+- **Write your own.** A plug-in is a small Python package against a documented contract: checks that make cards, tools for the investigator, settings and a Settings form, all from one definition. Ship it in your own image built `FROM` Skopax. Start from `examples/hello-plugin`, or from the fuller `examples/couchbase-plugin`, `examples/managed-redis-plugin` and `examples/batch-jobs-plugin`. See [Integrations](docs/plugins.md) and [Extending Skopax](docs/extending.md).
 
 ## AI costs: see them, tune them, cap them
 
@@ -83,13 +83,13 @@ The investigator calls the AI providers you pick, Anthropic, OpenAI, Claude on V
 <a href="docs/images/costs-dark.png#gh-dark-mode-only"><img width="420" src="docs/images/costs-dark.png#gh-dark-mode-only" alt="The Skopax Costs page for the last 7 days: 2.31 dollars today of a 10 dollar daily cap, 19.71 dollars over the week, averages per Slack ask and per investigator run, a 79 percent cache hit share, spend per day stacked by source and the by-source table with models"></a><a href="docs/images/costs-light.png#gh-light-mode-only"><img width="420" src="docs/images/costs-light.png#gh-light-mode-only" alt="The Skopax Costs page for the last 7 days: 2.31 dollars today of a 10 dollar daily cap, 19.71 dollars over the week, averages per Slack ask and per investigator run, a 79 percent cache hit share, spend per day stacked by source and the by-source table with models"></a>
 
 - **See it.** The Costs page, under Activity, shows the spend per source: investigator runs, page asks, Slack asks, deploy assessments, small talk, page scans and self-reviews. It also shows the spend per hour for today and per day over 7 or 30 days, the average cost of a Slack ask and of an investigator run, the models used and the cache hit share.
-- **Tune it.** Admin > Investigator sets the model and thinking effort for cards, Slack, Chat and the topic gate separately, so the cheap checks can stay on a small model. Prompts are cached between calls, and the Costs page shows how much of each prompt came from the cache.
+- **Tune it.** Settings > AI & Investigator > Models sets the model and thinking effort for cards, Slack, Chat and the topic gate separately, so the cheap checks can stay on a small model. Prompts are cached between calls, and the Costs page shows how much of each prompt came from the cache.
 - **Cap it.** A daily dollar limit is shared by the investigator and the self-review: once it is reached they stop until the next day, and 0 stops them. Page and Slack asks have hourly caps, for everyone together and per person. Chat messages have a cap per person per day, and MCP investigations a cap per person per hour. Each card run, assessment and Slack ask has its own tool-call budget, and web searches and page reads per run are limited too. A warning card that clears and comes back keeps its earlier finding for a set number of hours instead of being investigated again.
 - **Stop it.** Set the investigator's mode to off or shadow, or press Stop investigator to halt a run at once.
 
 ## Quickstart
 
-Skopax ships as a ready image, so there is nothing to clone or build: `ghcr.io/skopax/skopax:0.7.11`, built for `linux/amd64` and `linux/arm64`. Docker Hub has a mirror of each release, `docker.io/skopax/skopax`; release candidates are published to GHCR only. [Operations](docs/operations.md#the-image) has more on the image. To host it on Railway, follow [Run on Railway](docs/railway.md).
+Skopax ships as a ready image, so there is nothing to clone or build: `ghcr.io/skopax/skopax:0.8.0`, built for `linux/amd64` and `linux/arm64`. Docker Hub has a mirror of each release, `docker.io/skopax/skopax`; release candidates are published to GHCR only. [Operations](docs/operations.md#the-image) has more on the image. To host it on Railway, follow [Run on Railway](docs/railway.md).
 
 Run it with a MongoDB of your own. The first line makes the secret key once:
 
@@ -100,7 +100,7 @@ Run it with a MongoDB of your own. The first line makes the secret key once:
       -e MONGO_URI=mongodb://skopax-mongo:27017/skopax \
       -e SKOPAX_BASE_URL=http://localhost:8080 \
       -e SKOPAX_SECRET_KEY="$SKOPAX_SECRET_KEY" \
-      ghcr.io/skopax/skopax:0.7.11
+      ghcr.io/skopax/skopax:0.8.0
 
 Then open http://localhost:8080. Keep that key, for example in your password manager (`echo "$SKOPAX_SECRET_KEY"` prints it), and pass the same value on every start. With another key, Skopax cannot open the integration secrets sealed with the old one, so each has to be entered again, and everyone has to sign in again (see [Settings](docs/configuration.md#settings)).
 
@@ -121,7 +121,7 @@ Save this as `compose.yml` in an empty folder:
           interval: 10s
           retries: 10
       skopax:
-        image: ghcr.io/skopax/skopax:0.7.11
+        image: ghcr.io/skopax/skopax:0.8.0
         restart: unless-stopped
         ports:
           - "127.0.0.1:8080:8080"
@@ -166,7 +166,7 @@ A new install has no accounts, so every page sends you to `/setup`.
 - Read the setup code from the container logs: `docker logs skopax`. Look for `Skopax setup: open ... and enter the code XXXX-XXXX`. Enter the code, an email, a name and a password (12 to 256 characters) to create the first admin.
 - Or skip the form: set `SKOPAX_ADMIN_EMAIL` and `SKOPAX_ADMIN_PASSWORD` in the environment before the first start. That account is created as an admin. Do this when nobody opens a browser, for example in a script or a CI job: until a first admin exists, every API route answers 503, even with the bootstrap token `SKOPAX_TOKEN`.
 
-Admins add more people, change roles, manage API tokens and set up single sign-on in Admin > Access & sign-in (see [Sign in with SSO](docs/sign-in.md#sign-in-with-sso)).
+Admins add more people, change roles, manage API tokens and set up single sign-on in Settings > Access (see [Sign in with SSO](docs/sign-in.md#sign-in-with-sso)).
 
 Next, add a first integration: [Add Prometheus](docs/setup.md#add-prometheus) walks through it, and [Run the demo](docs/setup.md#run-the-demo) starts a Prometheus to try it on.
 
@@ -174,11 +174,11 @@ Next, add a first integration: [Add Prometheus](docs/setup.md#add-prometheus) wa
 
 The full guide is in [docs/](docs/README.md):
 
-- [Setup](docs/setup.md): the page, Admin, the first integration and the demo.
+- [Setup](docs/setup.md): the page, Settings, the first integration and the demo.
 - [Configuration](docs/configuration.md): settings, the config file and settings sources, branding and languages.
 - [Sign-in](docs/sign-in.md): single sign-on, roles, local accounts and the MCP server.
 - [Integrations](docs/plugins.md): the plug-ins that ship with Skopax, their instances and outside MCP servers.
-- [Custom checks](docs/custom-checks.md): PromQL and ES|QL checks written in Connect > Integrations, without a plug-in, and the presets for Couchbase, managed Redis and CSP reports.
+- [Custom checks](docs/custom-checks.md): PromQL and ES|QL checks written in Settings > Integrations, without a plug-in, and the presets for Couchbase, managed Redis and CSP reports.
 - [Extending Skopax](docs/extending.md): writing a plug-in, starting from the example in `examples/hello-plugin`, with three fuller examples next to it: `examples/couchbase-plugin`, `examples/managed-redis-plugin` and `examples/batch-jobs-plugin`.
 - [Operations](docs/operations.md): the image, logs, agent mode, the probe, proxies and recovery.
 - [Run on Railway](docs/railway.md): Skopax and MongoDB in a Railway project, and what a one-click template needs.

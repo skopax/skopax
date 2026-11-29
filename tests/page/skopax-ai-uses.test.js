@@ -1,5 +1,7 @@
 const assert = require('assert');
-const {boot, settings, nameOf, wait, GROUPS, MODELS} = require('./skopax-ai-kit');
+const kit = require('./skopax-ai-kit');
+const {settings, nameOf, wait, GROUPS, MODELS} = kit;
+const boot = (template, opts) => kit.boot(template, Object.assign({hash: '#t=settings/ai-models'}, opts));
 
 const TEMPLATE = process.argv[2];
 const EVIL = '<img src=x onerror=alert(1)>';
@@ -49,7 +51,7 @@ async function rowsRenderEveryUseWithPriceCostAndCompany() {
   assert.ok(rowOf(doc, 'card').querySelector('.aiu-effort .adm-row[data-key="investigate.effort"] select'), 'the effort row sits in its use row');
   assert.ok(rowOf(doc, 'gate').querySelector('.aiu-effort .adm-row[data-key="investigate.gate-effort"]'));
   assert.ok(!rowOf(doc, 'critical').querySelector('.aiu-effort .adm-row') && !rowOf(doc, 'review').querySelector('.aiu-effort .adm-row'), 'a use without an effort has none');
-  assert.deepStrictEqual(settingsLeft, ['investigate.provider', 'investigate.rooms'], 'the model and effort rows the table covers, and the Private AI addresses switch shown with the connections, are not drawn twice');
+  assert.deepStrictEqual(settingsLeft, [], 'the model and effort rows the table covers are not drawn twice, and no other page owns a row here');
   assert.strictEqual(doc.querySelectorAll('#ai-rows .adm-pair').length, 0);
   assert.strictEqual(doc.querySelectorAll('#ai-rows .adm-model-summary').length, 1, 'one Which model runs line');
   assert.strictEqual(summary.textContent, 'Which model runs: Critical cards claude-opus-5-5 \u00b7 High cards deepseek/deepseek-chat \u00b7 Warning and Info cards claude-opus-5-5', 'the line says what the uses table says');
@@ -174,7 +176,7 @@ async function aPaletteJumpFocusesTheModelSelect() {
   const {dom, w, doc, errors} = await boot(TEMPLATE);
 
   //when
-  w.ADMIN_REVEAL = {tab: 'ai', key: 'investigate.model'};
+  w.SET_REVEAL = {page: 'ai-models', key: 'investigate.model'};
   await w.loadAi();
   await wait(30);
 
@@ -189,24 +191,24 @@ async function aPaletteJumpFocusesTheModelSelect() {
 
 async function settingsHasNoCoveredRow() {
   //given
-  const {dom, w, doc, errors} = await boot(TEMPLATE, {hash: '#t=settings'});
+  const {dom, w, doc, errors} = await boot(TEMPLATE, {hash: '#t=settings/ai-review'});
 
   //when
-  const keys = () => [...doc.querySelectorAll('#admin .adm-row')].map((r) => r.dataset.key);
+  const keys = () => [...doc.querySelectorAll('#sp-ai-review .adm-row')].map((r) => r.dataset.key);
   const first = keys();
-  w.pickTab('ai');
+  w.setOpen('ai-models');
   await wait(200);
-  w.pickTab('settings');
+  w.setOpen('ai-review');
   await wait(200);
 
   //then
-  assert.ok(first.indexOf('self-review.hour') >= 0, 'Settings is drawn');
-  assert.ok(first.indexOf('self-review.model') < 0, 'a model the uses table covers is not drawn in Settings');
-  assert.ok(keys().indexOf('self-review.model') < 0 && keys().indexOf('self-review.hour') >= 0, 'nor after a visit to the Investigator page');
+  assert.ok(first.indexOf('self-review.hour') >= 0, 'Self-review is drawn');
+  assert.ok(first.indexOf('self-review.model') < 0, 'a model the uses table covers is not drawn on Self-review');
+  assert.ok(keys().indexOf('self-review.model') < 0 && keys().indexOf('self-review.hour') >= 0, 'nor after a visit to Models');
   assert.ok(rowOf(doc, 'review'));
   assert.deepStrictEqual(errors, []);
   dom.window.close();
-  return 'a model setting the uses table covers is drawn only in the table, not again in Settings';
+  return 'a model setting the uses table covers is drawn only in the table, not again on Self-review';
 }
 
 async function aFailedUsesReadSaysSo() {
@@ -263,8 +265,8 @@ async function signingOutClearsTheTableState() {
   w.setAdminAccess(false);
   const left = [Object.keys(w.AIU_EDIT), Object.keys(w.AIU_PENDING), Object.keys(w.AIU_SAID)];
   w.setAdminAccess(true);
-  await w.loadAi();
-  await wait(30);
+  w.setOpen('ai-models');
+  await wait(200);
 
   //then
   assert.deepStrictEqual(left, [[], [], []], 'unsaved picks, pending saves and messages are dropped');
@@ -275,7 +277,7 @@ async function signingOutClearsTheTableState() {
   return 'losing admin access drops the unsaved picks, pending saves and messages of the table';
 }
 
-async function aFindForACoveredKeyOutsideTheInvestigatorFocusesItsSelect() {
+async function aFindForACoveredKeyOutsideModelsFocusesItsSelect() {
   //given
   const {dom, w, doc, errors} = await boot(TEMPLATE, {hash: '#t=settings'});
 
@@ -285,12 +287,12 @@ async function aFindForACoveredKeyOutsideTheInvestigatorFocusesItsSelect() {
 
   //then
   assert.strictEqual(found, true);
-  assert.ok(!doc.getElementById('panel-ai').hidden, 'the Investigator page opens');
+  assert.ok(!doc.getElementById('sp-ai-models').hidden, 'the Models page opens');
   assert.strictEqual(doc.activeElement, doc.getElementById('aiu-review-model'), 'with the focus on the self-review model select');
   assert.ok(rowOf(doc, 'review').classList.contains('adm-hit'));
   assert.deepStrictEqual(errors, []);
   dom.window.close();
-  return 'finding a covered setting of another group opens the Investigator page on its table row';
+  return 'finding a covered setting of another group opens the Models page on its table row';
 }
 
 async function theRowTagsAndSummaryAreTranslated() {
@@ -450,7 +452,7 @@ async function phoneWidthShowsOneCardPerUse() {
   console.log('PASS ' + await aFailedUsesReadSaysSo());
   console.log('PASS ' + await aFailedPaintNeverLocksLaterSaves());
   console.log('PASS ' + await signingOutClearsTheTableState());
-  console.log('PASS ' + await aFindForACoveredKeyOutsideTheInvestigatorFocusesItsSelect());
+  console.log('PASS ' + await aFindForACoveredKeyOutsideModelsFocusesItsSelect());
   console.log('PASS ' + await theRowTagsAndSummaryAreTranslated());
   console.log('PASS ' + await aProblemRowShowsItsProblem());
   console.log('PASS ' + await aCheapModelOnCardRowsShowsTheFitWarning());

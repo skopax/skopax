@@ -40,7 +40,7 @@ async function boot(opts) {
     anomalies: [], services: [], history: [], logTop: [], routes: [], cloudflare: {checks: [], edge: [], certs: []}, pmm: [], deploys: []};
   const srv = {features: opts.features || features(), items: settings(), hold: null, gates: {}, stale: null, slow: null};
   const dom = new JSDOM(pageHtml(TEMPLATE).replace('/*__SKOPAX_DATA__*/', JSON.stringify(state)), {
-    url: 'https://skopax.example.com/' + (opts.hash || '#t=features'), runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+    url: 'https://skopax.example.com/' + (opts.hash || '#t=settings/ai-overview'), runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
       w.scrollTo = () => {};
       w.Element.prototype.scrollIntoView = function () {};
@@ -58,7 +58,7 @@ async function boot(opts) {
             if (id === 'mcp' && body.on) return bad(409, REFUSED);
             if (body.on && srv.features.find((f) => f.id === id).locked) return bad(409, LOCKED);
             srv.features = srv.features.map((f) => f.id === id ? Object.assign({}, f, {on: body.on && !f.locked, stored: body.on}) : f);
-            if (id === 'investigator') srv.features = srv.features.map((f) => f.id === 'chat' ? Object.assign({}, f, {needs: body.on ? [] : ['Needs the AI investigator: it is off or not set up (Admin \u203a Features).']}) : f);
+            if (id === 'investigator') srv.features = srv.features.map((f) => f.id === 'chat' ? Object.assign({}, f, {needs: body.on ? [] : ['Needs the AI investigator: it is off or not set up (Settings \u203a AI & Investigator \u203a Overview & mode).']}) : f);
             return ok(srv.features.find((f) => f.id === id));
           }
           if (p === '/api/admin/features') {
@@ -86,38 +86,53 @@ async function boot(opts) {
   return {dom, w: dom.window, doc: dom.window.document, errors, calls, srv};
 }
 
-const card = (doc, id) => doc.querySelector('#features .feat[data-id="' + id + '"]');
+const card = (doc, id) => {
+  const own = () => doc.querySelector('#set-body .feat[data-id="' + id + '"]');
+  if (!own()) { const w = doc.defaultView, f = TABLE.find((x) => x.id === id); w.setOpen(w.setPageOf(f.key)); }
+  return own();
+};
 const puts = (calls, id) => calls.filter((c) => c[0] === 'PUT' && c[1] === '/api/admin/features/' + id).map((c) => c[2]);
 const gate = (srv, id) => { let open; srv.gates[id] = new Promise((r) => { open = r; }); return () => { delete srv.gates[id]; open(); }; };
 const sw = (doc, id) => card(doc, id).querySelector('[role="switch"]');
 
-async function theGridHasTenCardsInTableOrderWithNeedsTheRestartNoteAndTheLock() {
+async function everyFeatureHasOneCardOnItsOwnPageWithNeedsTheRestartNoteAndTheLock() {
   //given
   const {dom, w, doc, errors} = await boot();
-  const cards = [...doc.querySelectorAll('#features .feat')];
+  const where = {};
+  const on = ['public-read', 'self-review', 'langfuse-tracing', 'hide-attribution', 'mcp', 'semantic-search'];
 
-  //then
-  assert.strictEqual(TABLE.length, 16, 'features.py lists sixteen features');
-  assert.deepStrictEqual(cards.map((c) => c.dataset.id), TABLE.map((f) => f.id), 'one card per feature in the order of the feature table');
-  assert.deepStrictEqual(cards.map((c) => c.querySelector('.feat-l').textContent), TABLE.map((f) => f.label));
-  assert.deepStrictEqual(cards.map((c) => c.querySelector('.feat-i svg').outerHTML), TABLE.map((f) => svg(doc, w.navIcon(f.icon))), 'each card has its icon tile');
-  assert.deepStrictEqual(cards.map((c) => c.querySelector('.feat-h').textContent), TABLE.map((f) => f.help));
-  assert.deepStrictEqual(cards.map((c) => c.querySelector('[role="switch"]').getAttribute('aria-checked')), TABLE.map((f) => String(['public-read', 'self-review', 'langfuse-tracing', 'hide-attribution', 'mcp', 'semantic-search'].indexOf(f.id) < 0)));
-  assert.deepStrictEqual(cards.map((c) => c.querySelector('[role="switch"]').getAttribute('aria-label')), TABLE.map((f) => f.label), 'every switch is named by its feature');
+  //when
+  for (const f of TABLE) {
+    const page = w.setPageOf(f.key);
+    w.setOpen(page);
+    await wait(120);
+    const cards = [...doc.querySelectorAll('#set-body .feat')].filter((c) => !c.closest('[hidden]'));
+    const own = cards.filter((c) => c.dataset.id === f.id);
+    (where[page] = where[page] || []).push(f.id);
+
+    //then
+    assert.strictEqual(own.length, 1, f.id + ' has exactly one card on ' + page);
+    const c = own[0];
+    assert.strictEqual(c.querySelector('.feat-l').textContent, f.label);
+    assert.strictEqual(c.querySelector('.feat-i svg').outerHTML, svg(doc, w.navIcon(f.icon)), 'each card has its icon tile');
+    assert.strictEqual(c.querySelector('.feat-h').textContent, f.help);
+    assert.strictEqual(c.querySelector('[role="switch"]').getAttribute('aria-checked'), String(on.indexOf(f.id) < 0), f.id);
+    assert.strictEqual(c.querySelector('[role="switch"]').getAttribute('aria-label'), f.label, 'every switch is named by its feature');
+  }
+  assert.ok(Object.keys(where).length >= 8, 'the switches sit on many topic pages: ' + Object.keys(where).join(', '));
+  w.setOpen('access-mcp'); await wait(120);
   assert.deepStrictEqual([...card(doc, 'mcp').querySelectorAll('.feat-need')].map((n) => n.textContent), [NEEDS_SSO], 'a missing need is a pill');
-  assert.strictEqual(card(doc, 'investigator').querySelectorAll('.feat-need').length, 0);
+  w.setOpen('slack-slack'); await wait(120);
   assert.strictEqual(card(doc, 'slack-listener').querySelector('.feat-restart').textContent, RESTART, 'the restart note shows');
-  assert.ok(!card(doc, 'chat').querySelector('.feat-restart'));
+  w.setOpen('workspace-this'); await wait(120);
   const lock = card(doc, 'hide-attribution');
   assert.strictEqual(lock.querySelector('.feat-ed').textContent, 'Enterprise', 'the locked card has the Enterprise badge');
   assert.ok(lock.classList.contains('locked'));
   assert.strictEqual(sw(doc, 'hide-attribution').getAttribute('aria-disabled'), 'true', 'and a disabled switch');
   assert.strictEqual(sw(doc, 'hide-attribution').title, LOCKED, 'whose title is the reason');
-  assert.ok(cards.filter((c) => c.dataset.id !== 'hide-attribution').every((c) => !c.querySelector('.feat-ed') && !c.querySelector('[role="switch"]').hasAttribute('aria-disabled')), 'no other card is locked');
-  assert.strictEqual(doc.getElementById('count-features').textContent, '10/16');
   assert.deepStrictEqual(errors, []);
   dom.window.close();
-  return 'Features shows the ten cards in table order with their icon, help, needs pills, restart note, and an Enterprise badge and disabled switch titled with the reason on the locked one';
+  return 'every feature has one card on its own page with its icon, help, needs pill, restart note, and an Enterprise badge and disabled switch titled with the reason on the locked one';
 }
 
 async function aToggleSendsTheChoiceAndTheCountFollows() {
@@ -141,8 +156,7 @@ async function aToggleSendsTheChoiceAndTheCountFollows() {
   assert.deepStrictEqual(during, ['false', 'true'], 'the switch moves at once and is busy until the answer');
   assert.strictEqual(sw(doc, 'investigator').getAttribute('aria-checked'), 'false');
   assert.ok(!sw(doc, 'investigator').hasAttribute('aria-busy'));
-  assert.strictEqual(doc.getElementById('count-features').textContent, '9/16', 'the Features count follows');
-  assert.deepStrictEqual([...card(doc, 'chat').querySelectorAll('.feat-need')].map((n) => n.textContent), ['Needs the AI investigator: it is off or not set up (Admin \u203a Features).'], 'the other cards show their new needs');
+  assert.deepStrictEqual([...card(doc, 'chat').querySelectorAll('.feat-need')].map((n) => n.textContent), ['Needs the AI investigator: it is off or not set up (Settings \u203a AI & Investigator \u203a Overview & mode).'], 'the other cards show their new needs');
   assert.strictEqual(card(doc, 'investigator').querySelector('.feat-msg').textContent, 'Turned off');
 
   //when
@@ -151,7 +165,6 @@ async function aToggleSendsTheChoiceAndTheCountFollows() {
 
   //then
   assert.deepStrictEqual(calls.filter((c) => c[0] === 'PUT').map((c) => c.slice(1)).slice(-1), [['/api/admin/features/public-read', {on: true}]]);
-  assert.strictEqual(doc.getElementById('count-features').textContent, '10/16');
   assert.deepStrictEqual(errors, []);
   dom.window.close();
   return 'a click sends PUT /api/admin/features/<id> with on, a second click waits, and the Features count and the other cards follow';
@@ -173,7 +186,6 @@ async function aRefusalPutsTheSwitchBackAndALockedOneSendsNothing() {
   assert.strictEqual(card(doc, 'mcp').querySelector('.feat-msg').textContent, REFUSED, 'and shows the server text under the card');
   assert.ok(card(doc, 'mcp').querySelector('.feat-msg').classList.contains('bad'));
   assert.strictEqual(sw(doc, 'hide-attribution').getAttribute('aria-checked'), 'false');
-  assert.strictEqual(doc.getElementById('count-features').textContent, '10/16', 'the count does not move');
   assert.deepStrictEqual(errors, []);
   dom.window.close();
   return 'a 409 puts the switch back and shows its text under the card; a locked switch sends nothing';
@@ -198,7 +210,6 @@ async function aLockedFeatureStoredOnCanOnlyBeSwitchedOff() {
   assert.deepStrictEqual(first, {checked: 'true', disabled: false, title: LOCKED, note: 'Still saved as on from an earlier edition, where it has no effect: switch it off to clear it.', badge: 'Enterprise'}, 'a locked feature stored on shows the stored value, stays switchable and says why');
   assert.deepStrictEqual(puts(calls, 'hide-attribution'), [{on: false}], 'one click sends off, whatever the switch says, and nothing after that');
   assert.deepStrictEqual(after, {checked: 'false', disabled: 'true', title: LOCKED, note: false}, 'then it is locked and disabled like any locked switch');
-  assert.strictEqual(doc.getElementById('count-features').textContent, '10/16', 'the count never counted it as on');
   assert.deepStrictEqual(errors, []);
   dom.window.close();
   return 'a locked feature stored on is painted from the stored value and can only be switched off: one literal {on: false}, then the switch is disabled';
@@ -240,16 +251,16 @@ async function aStaleReadAfterAToggleDoesNotFlipTheSwitchBack() {
   //when
   sw(doc, 'investigator').click();
   await wait(60);
-  const held = [sw(doc, 'investigator').getAttribute('aria-checked'), doc.getElementById('count-features').textContent, card(doc, 'investigator').querySelector('.feat-msg').textContent];
-  doc.getElementById('tab-ai').click();
+  const held = [sw(doc, 'investigator').getAttribute('aria-checked'), card(doc, 'investigator').querySelector('.feat-msg').textContent];
+  doc.defaultView.setOpen('ai-providers');
   await wait(30);
-  doc.getElementById('tab-features').click();
+  doc.defaultView.setOpen('ai-overview');
   await wait(60);
   const reopened = sw(doc, 'investigator').getAttribute('aria-checked');
   srv.stale = null;
-  doc.getElementById('tab-ai').click();
+  doc.defaultView.setOpen('ai-providers');
   await wait(30);
-  doc.getElementById('tab-features').click();
+  doc.defaultView.setOpen('ai-overview');
   await wait(60);
   const agreed = JSON.parse(w.eval('JSON.stringify(Object.keys(FEAT_HELD))'));
   w.FEAT_HOLD_MS = 0;
@@ -258,7 +269,7 @@ async function aStaleReadAfterAToggleDoesNotFlipTheSwitchBack() {
   await wait(60);
 
   //then
-  assert.deepStrictEqual(held, ['false', '9/16', 'Turned off'], 'a read from a pod that has not seen the change yet does not flip the switch back');
+  assert.deepStrictEqual(held, ['false', 'Turned off'], 'a read from a pod that has not seen the change yet does not flip the switch back');
   assert.strictEqual(reopened, 'false', 'nor does reopening Features while that pod is behind');
   assert.deepStrictEqual(agreed, [], 'once a read agrees, the page drops what it held');
   assert.strictEqual(sw(doc, 'push').getAttribute('aria-checked'), 'true', 'after the hold time a read wins again, so a change made elsewhere shows');
@@ -366,27 +377,24 @@ async function anOlderReadThatEndsLastIsDropped() {
   //then
   assert.strictEqual(sw(doc, 'investigator').getAttribute('aria-checked'), 'true', 'the second toggle stands');
   assert.deepStrictEqual([...card(doc, 'chat').querySelectorAll('.feat-need')].map((n) => n.textContent), [], 'the read sent after the first toggle, ending last, does not bring back the need it saw');
-  assert.strictEqual(doc.getElementById('count-features').textContent, '10/16');
   assert.deepStrictEqual(errors, []);
   dom.window.close();
   return 'a read that was sent earlier but ends later never repaints the grid';
 }
 
-async function otherSwitchesFoldTheRestOfTheFeaturesGroup() {
+async function plainSwitchesSitAtTheTopOfTheirPageAsSettingRows() {
   //given
-  const {dom, w, doc, errors, calls} = await boot();
-  const fold = doc.querySelector('#feat-other details.feat-other');
+  const {dom, w, doc, errors, calls} = await boot({hash: '#t=settings/cards-general'});
+  const top = doc.querySelector('#sp-cards-general .set-switches');
 
   //then
-  assert.ok(fold && !fold.open, 'an Other switches fold, folded');
-  assert.strictEqual(fold.querySelector('summary h3').textContent, 'Other switches');
-  assert.deepStrictEqual([...fold.querySelectorAll('.adm-row')].map((r) => r.dataset.key), ['core.release-settle', 'core.assign-dm'], 'the Features-group settings that are not a feature card');
-  assert.ok(fold.querySelector('.adm-row[data-key="core.release-settle"]').textContent.includes('after restart'), 'with their after restart label');
+  assert.ok(top, 'a switches block');
+  assert.deepStrictEqual([...top.querySelectorAll('.adm-row')].map((r) => r.dataset.key), ['core.release-settle', 'core.assign-dm'], 'the Features-group settings that are not a feature card');
+  assert.ok(top.querySelector('.adm-row[data-key="core.release-settle"]').textContent.includes('after restart'), 'with their after restart label');
+  assert.ok(doc.querySelector('#sp-cards-general .feat[data-id="settle"]'), 'next to the Settle waiting cards card');
 
   //when
-  fold.open = true;
-  await wait(20);
-  const row = fold.querySelector('.adm-row[data-key="core.assign-dm"]');
+  const row = top.querySelector('.adm-row[data-key="core.assign-dm"]');
   const sw = row.querySelector('input.adm-sw[role="switch"]');
   assert.ok(sw.checked, 'a bool setting is a switch, on for true');
   sw.click();
@@ -395,11 +403,10 @@ async function otherSwitchesFoldTheRestOfTheFeaturesGroup() {
 
   //then
   assert.deepStrictEqual(calls.filter((c) => c[0] === 'PUT').map((c) => c[2]), [{key: 'core.assign-dm', value: 'false'}]);
-  assert.strictEqual(doc.querySelector('#feat-other .adm-row[data-key="core.assign-dm"] .adm-msg').textContent, 'Saved, live within 15 s on every pod');
-  assert.ok(doc.querySelector('#feat-other details.feat-other').open, 'the fold stays open after a save');
+  assert.strictEqual(doc.querySelector('#sp-cards-general .adm-row[data-key="core.assign-dm"] .adm-msg').textContent, 'Saved, live within 15 s on every pod');
   assert.deepStrictEqual(errors, []);
   dom.window.close();
-  return 'below the grid an Other switches fold holds the rest of the Features group as setting rows that save as on General';
+  return 'plain switches sit at the top of their page as setting rows that save like any other';
 }
 
 async function hostileFeatureTextsAreText() {
@@ -418,7 +425,7 @@ async function hostileFeatureTextsAreText() {
 }
 
 (async () => {
-  console.log('PASS ' + await theGridHasTenCardsInTableOrderWithNeedsTheRestartNoteAndTheLock());
+  console.log('PASS ' + await everyFeatureHasOneCardOnItsOwnPageWithNeedsTheRestartNoteAndTheLock());
   console.log('PASS ' + await aToggleSendsTheChoiceAndTheCountFollows());
   console.log('PASS ' + await aRefusalPutsTheSwitchBackAndALockedOneSendsNothing());
   console.log('PASS ' + await aLockedFeatureStoredOnCanOnlyBeSwitchedOff());
@@ -428,6 +435,6 @@ async function hostileFeatureTextsAreText() {
   console.log('PASS ' + await anAnswerThatLandsAfterALogoutHoldsAndSaysNothing());
   console.log('PASS ' + await aRepaintKeepsFocusOnTheSwitchThatHadIt());
   console.log('PASS ' + await anOlderReadThatEndsLastIsDropped());
-  console.log('PASS ' + await otherSwitchesFoldTheRestOfTheFeaturesGroup());
+  console.log('PASS ' + await plainSwitchesSitAtTheTopOfTheirPageAsSettingRows());
   console.log('PASS ' + await hostileFeatureTextsAreText());
 })().catch((e) => { console.error('FAIL', e.message); console.error(e); process.exit(1); });

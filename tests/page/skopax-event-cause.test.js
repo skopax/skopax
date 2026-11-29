@@ -111,11 +111,11 @@ async function aCardOpenedByItsNumberSaysStoppedAfterTheEventAndShowsTheCause() 
   const calm = await bootCard(Object.assign({num: 154, sev: 'info', cause: {kind: 'event', what: WHAT, firstSeen: FIRST}}, base));
   const plain = await bootCard(Object.assign({num: 151, sev: 'info'}, base));
   const recur = await bootCard(Object.assign({num: 155, sev: 'info', cause: {kind: 'recurring', what: 'a leak', firstSeen: FIRST}}, base));
-  const status = (doc) => doc.querySelector('.card-drawer .inc-tags .tag.k-cleared').textContent;
+  const status = (doc) => doc.querySelector('.card-drawer .c-status').textContent.trim();
   const cause = (doc) => { const p = doc.querySelector('.card-drawer .cause-line'); return p ? p.textContent : null; };
 
   //then
-  assert.match(status(calm.doc), /^Stopped after the event /, 'a calm event card is not Fixed: ' + status(calm.doc));
+  assert.match(status(calm.doc), /^Stopped after the event$/, 'a calm event card is not Fixed: ' + status(calm.doc));
   assert.ok(!/after the event/.test(status(plain.doc)), 'a plain calm card does not say it: ' + status(plain.doc));
   assert.strictEqual(cause(calm.doc), 'Cause: an event \u00b7 ' + WHAT);
   assert.strictEqual(cause(plain.doc), null);

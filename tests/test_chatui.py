@@ -1,5 +1,6 @@
 import asyncio
 import dataclasses
+import gzip
 import json
 import os
 import pathlib
@@ -424,6 +425,43 @@ def test_the_front_adds_the_csp_to_html_only():
     assert page.headers['content-security-policy'] == chatui.CSP and head.headers['content-security-policy'] == chatui.CSP and 'content-security-policy' not in data.headers and 'content-security-policy' not in post.headers
 
 
+@pytest.mark.parametrize('packed', [False, True], ids=['plain', 'gzip'])
+def test_the_front_drops_the_outside_math_stylesheet_and_keeps_the_length_right(packed):
+    # given
+    page = b'<head><link\n  rel="stylesheet"\n  href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css"\n/><link rel="stylesheet" href="/chat/public/skopax-chat.css"></head><body>hi</body>'
+    sent = gzip.compress(page) if packed else page
+    headers = [(b'content-type', b'text/html; charset=utf-8'), (b'content-length', str(len(sent)).encode())] + ([(b'content-encoding', b'gzip')] if packed else [])
+
+    async def inner(scope, receive, send):
+        await send({'type': 'http.response.start', 'status': 200, 'headers': headers})
+        await send({'type': 'http.response.body', 'body': sent[:20], 'more_body': True})
+        await send({'type': 'http.response.body', 'body': sent[20:]})
+
+    app = FastAPI()
+    app.mount('/', chatui.BrandFront(inner))
+
+    # when
+    with TestClient(app) as c:
+        got = c.get('/x', headers={'Accept-Encoding': 'identity'})
+
+    # then
+    assert 'jsdelivr' not in got.text and 'katex' not in got.text, 'the browser is not asked for an outside stylesheet that the policy would block'
+    assert '<link rel="stylesheet" href="/chat/public/skopax-chat.css">' in got.text and got.text.endswith('<body>hi</body>')
+    assert int(got.headers['content-length']) == got.num_bytes_downloaded, 'the length follows the rewritten page'
+    assert got.headers['content-security-policy'] == chatui.CSP
+
+
+def test_the_front_leaves_a_page_it_cannot_unpack_or_that_names_no_outside_stylesheet_alone():
+    # given
+    plain = b'<head><link rel="stylesheet" href="/chat/public/skopax-chat.css"></head>'
+
+    # then
+    assert chatui.without_outside_stylesheet(b'oops', True) == b'oops'
+    assert chatui.without_outside_stylesheet(plain, False) is plain
+    packed = gzip.compress(plain)
+    assert chatui.without_outside_stylesheet(packed, True) is packed
+
+
 def test_the_chat_html_carries_the_csp_and_no_font_link(tmp_path):
     # given
     from tests.test_brand import CHAT_SCRIPT
@@ -439,6 +477,7 @@ def test_the_chat_html_carries_the_csp_and_no_font_link(tmp_path):
     headers = {k.lower(): v for k, v in served['headers'].items()}
     assert served['status'] == 200 and headers['content-security-policy'] == "style-src 'self' 'unsafe-inline'; font-src 'self' data:"
     assert 'fonts.googleapis.com/css2' not in served['text'] and 'rel="stylesheet"' not in served['text'].split('FONT START')[1].split('FONT END')[0]
+    assert 'jsdelivr' not in served['text'] and 'katex' not in served['text'], 'no outside stylesheet in the chat page either'
 
 
 def bare_bridge() -> chatui.Bridge:
@@ -472,8 +511,8 @@ def test_the_chat_brand_json_follows_the_attribution_rules(monkeypatch):
         served = c.get('/chat/public/skopax-brand.json')
 
     # then
-    assert json.loads(plain.body) == {'attribution': {'text': 'Skopax 0.7.11 \u00b7 skopax.io', 'href': 'https://skopax.io'}}
-    assert json.loads(named.body) == {'attribution': {'text': 'Acme Ops \u00b7 powered by Skopax 0.7.11', 'href': 'https://skopax.io'}}
+    assert json.loads(plain.body) == {'attribution': {'text': 'Skopax 0.8.0 \u00b7 skopax.io', 'href': 'https://skopax.io'}}
+    assert json.loads(named.body) == {'attribution': {'text': 'Acme Ops \u00b7 powered by Skopax 0.8.0', 'href': 'https://skopax.io'}}
     assert plain.media_type == 'application/json' and plain.headers['cache-control'] == 'no-cache'
     assert served.status_code == 200 and served.json() == json.loads(named.body)
     assert served.headers['content-type'].startswith('application/json') and served.headers['cache-control'] == 'no-cache' and 'content-security-policy' not in served.headers

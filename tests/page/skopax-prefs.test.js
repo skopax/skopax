@@ -48,18 +48,18 @@ async function boot(opts) {
 }
 
 const stored = (w) => w.localStorage.getItem(KEY);
-const pressed = (doc) => [...doc.querySelectorAll('#panel-prefs [data-ap]')].map((g) => g.dataset.ap + ':' + [...g.querySelectorAll('button[aria-pressed="true"]')].map((b) => b.dataset.v).join(','));
-const pick = (doc, group, v) => doc.querySelector('#panel-prefs [data-ap="' + group + '"] button[data-v="' + v + '"]').click();
+const pressed = (doc) => [...doc.querySelectorAll('#pf-ap [data-ap]')].map((g) => g.dataset.ap + ':' + [...g.querySelectorAll('button[aria-pressed="true"]')].map((b) => b.dataset.v).join(','));
+const pick = (doc, group, v) => doc.querySelector('#pf-ap [data-ap="' + group + '"] button[data-v="' + v + '"]').click();
 
 async function eachControlWritesTheAppearanceAsTheOldPanelDid() {
   //given
   const {dom, w, doc, errors} = await boot();
   const root = doc.documentElement;
-  const panel = doc.getElementById('panel-prefs');
+  const panel = doc.getElementById('sp-you-appearance');
 
   //then
   assert.ok(!panel.hidden, '#t=prefs opens the personal Settings page');
-  assert.strictEqual(doc.getElementById('crumb-page').textContent, 'Preferences');
+  assert.strictEqual(doc.getElementById('crumb-page').textContent, 'Settings \u203a You \u203a Appearance');
   assert.deepStrictEqual(['ap-panel', 'ap-open', 'ap-backdrop', 'ap-close'].map((id) => doc.getElementById(id)), [null, null, null, null], 'the Appearance panel and its opener are gone');
   assert.deepStrictEqual([...panel.querySelectorAll('[data-ap]')].map((g) => [g.dataset.ap, g.getAttribute('role'), g.getAttribute('aria-label'), [...g.querySelectorAll('button')].map((b) => b.dataset.v + '=' + b.textContent)]), [
     ['size', 'group', 'Text size', ['sm=S', 'md=M', 'lg=L']],
@@ -121,7 +121,7 @@ async function resetClearsTheStoredAppearance() {
 
   //then
   assert.deepStrictEqual(before, ['lg', 'dark', 'compact'], 'a stored appearance applies at boot');
-  assert.ok(doc.getElementById('ap-reset').closest('#panel-prefs'), 'Reset sits on the Settings page');
+  assert.ok(doc.getElementById('ap-reset').closest('.set-you'), 'Reset sits on the Settings page');
   assert.strictEqual(stored(w), null, 'Reset clears the stored appearance');
   assert.deepStrictEqual([root.dataset.size, root.dataset.theme, root.dataset.density], ['md', undefined, undefined], 'and the defaults apply at once');
   assert.deepStrictEqual(pressed(doc), ['size:md', 'mode:system', 'density:comfortable', 'lang:auto']);
@@ -141,16 +141,18 @@ async function theAccountSectionOffersPasswordToLocalUsersOnly() {
   const buttons = (x) => [...sec(x).querySelectorAll('button:not([hidden])')].map((b) => b.textContent);
 
   //then
-  assert.ok(!sec(local).hidden && sec(local).closest('#panel-prefs'));
+  assert.ok(!sec(local).hidden && sec(local).closest('.set-you'));
   assert.strictEqual(sec(local).querySelector('h3').textContent, 'Account');
   assert.strictEqual(local.doc.getElementById('pf-who').textContent, 'Signed in as alice.archer@example.com \u00b7 admin');
   assert.deepStrictEqual(buttons(local), ['Change password', 'Sign out'], 'a local user can change the password here');
   assert.deepStrictEqual(buttons(sso), ['Sign out'], 'an SSO user sees no Change password');
   assert.strictEqual(sso.doc.getElementById('pf-who').textContent, 'Signed in as alice.archer@example.com \u00b7 operator');
   assert.ok(sec(guest).hidden && sec(open).hidden, 'no account section without a login');
-  assert.ok(!guest.doc.querySelector('#panel-prefs [data-ap="mode"]').closest('[hidden]'), 'a guest still has Appearance');
+  assert.ok(!guest.doc.querySelector('#pf-ap [data-ap="mode"]').closest('[hidden]'), 'a guest still has Appearance');
 
   //when
+  local.w.setOpen('you-account');
+  await new Promise((r) => setTimeout(r, 60));
   local.doc.getElementById('pf-pw').click();
 
   //then
@@ -236,7 +238,7 @@ function sidebarHeight(doc) {
   if (by) assert.deepStrictEqual([by.textContent, cs(by).getPropertyValue('flex-shrink'), cs(by).getPropertyValue('white-space')], [' \u00b7 powered by Skopax 0.1.0', '0', 'pre'], 'the powered-by part never shrinks');
   assert.strictEqual(line.title, line.textContent, 'the full text is its tooltip');
   assert.ok(doc.getElementById('side-more-list').classList.contains('folded'), 'More is folded');
-  assert.deepStrictEqual([groups.length, navRows, heads, pinned], [5, 16, 4, 0], 'an admin sees every core row and More folded; Settings and Admin are in the user menu');
+  assert.deepStrictEqual([groups.length, navRows, heads, pinned], [5, 15, 4, 1], 'an admin sees every core row and More folded; Settings is pinned');
   assert.ok(doc.getElementById('user-btn') && !doc.getElementById('account').hidden, 'the account box is shown');
   const snav = doc.getElementById('snav'), foot = doc.querySelector('#side > .s-bot');
   assert.deepStrictEqual(['flex-grow', 'min-height', 'overflow-y'].map((k) => cs(snav).getPropertyValue(k)), ['1', '0px', 'auto'], 'only the groups area grows, shrinks and scrolls');
@@ -269,7 +271,7 @@ async function everyCoreGroupFitsAn800PxScreenAndTheFootStaysOnShorterOnes() {
   return 'with the switcher, the search and the account shown and More folded, the sidebar adds up to ' + heights[0] + ' px of an 800 px screen (' + (800 - heights[0]) + ' px spare), whatever the display name; on a shorter screen only the groups scroll';
 }
 
-const langRow = (doc) => doc.querySelector('#panel-prefs [data-ap="lang"]');
+const langRow = (doc) => doc.querySelector('#pf-ap [data-ap="lang"]');
 const langButtons = (doc) => [...langRow(doc).querySelectorAll('button')].map((b) => b.dataset.v + '=' + b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : ''));
 const langOptions = (doc) => [...langRow(doc).querySelectorAll('select option')].map((o) => o.value + '=' + o.textContent);
 const reloaded = (errors) => errors.some((e) => /navigation/i.test(e));
@@ -280,7 +282,7 @@ async function theLanguageRowListsTheLoadedPacksAndChoosingOneSetsTheCookieAndRe
 
   //then
   assert.deepStrictEqual(langButtons(doc), ['auto=Auto*', 'en=English', 'de=Deutsch', 'tr=T\u00fcrk\u00e7e'], 'Auto, English, then each loaded pack under its own name, in tag order');
-  assert.strictEqual(langRow(doc).querySelector('select'), null, 'up to five entries stay buttons');
+  assert.strictEqual(langRow(doc).querySelector('select'), null, 'up to eight entries stay buttons');
 
   //when
   pick(doc, 'lang', 'de');
@@ -307,15 +309,15 @@ async function aSavedLanguageWhosePackHasGoneFallsBackToAuto() {
   return 'an unknown saved language shows as Auto and sends no cookie';
 }
 
-async function pastFiveEntriesTheRowIsASelectThatPicksAndResets() {
+async function pastEightEntriesTheRowIsASelectThatPicksAndResets() {
   //given
-  const core = {tr: {}, de: {}, es: {}, fr: {}};
+  const core = {tr: {}, de: {}, es: {}, fr: {}, pt: {}, nl: {}, it: {}};
   const {dom, w, doc, errors} = await boot({packs: core});
   const sel = langRow(doc).querySelector('select');
 
   //then
-  assert.ok(sel && langRow(doc).querySelectorAll('button').length === 0, 'six entries use a select');
-  assert.deepStrictEqual(langOptions(doc), ['auto=Auto', 'en=English', 'de=Deutsch', 'es=Espa\u00f1ol', 'fr=Fran\u00e7ais', 'tr=T\u00fcrk\u00e7e'], 'every pack under its own name');
+  assert.ok(sel && langRow(doc).querySelectorAll('button').length === 0, 'nine entries use a select');
+  assert.deepStrictEqual(langOptions(doc), ['auto=Auto', 'en=English', 'de=Deutsch', 'es=Espa\u00f1ol', 'fr=Fran\u00e7ais', 'it=Italiano', 'nl=Nederlands', 'pt=Portugu\u00eas', 'tr=T\u00fcrk\u00e7e'], 'every pack under its own name');
   assert.strictEqual(sel.value, 'auto');
 
   //when
@@ -336,7 +338,7 @@ async function pastFiveEntriesTheRowIsASelectThatPicksAndResets() {
   assert.strictEqual(langRow(doc).querySelector('select').value, 'auto', 'Reset goes back to Auto');
   assert.ok(!/skopax_lang=es/.test(doc.cookie), 'and clears the cookie: ' + doc.cookie);
   dom.window.close();
-  return 'with more than five entries the Language row is a select that picks, reloads and resets';
+  return 'with more than eight entries the Language row is a select that picks, reloads and resets';
 }
 
 async function packKeysThatAreNotLanguageTagsAreNeverListedOrInjected() {
@@ -357,7 +359,7 @@ async function packKeysThatAreNotLanguageTagsAreNeverListedOrInjected() {
   console.log('PASS ' + await resetClearsTheStoredAppearance());
   console.log('PASS ' + await theLanguageRowListsTheLoadedPacksAndChoosingOneSetsTheCookieAndReloads());
   console.log('PASS ' + await aSavedLanguageWhosePackHasGoneFallsBackToAuto());
-  console.log('PASS ' + await pastFiveEntriesTheRowIsASelectThatPicksAndResets());
+  console.log('PASS ' + await pastEightEntriesTheRowIsASelectThatPicksAndResets());
   console.log('PASS ' + await packKeysThatAreNotLanguageTagsAreNeverListedOrInjected());
   console.log('PASS ' + await theAccountSectionOffersPasswordToLocalUsersOnly());
   console.log('PASS ' + await everyCoreGroupFitsAn800PxScreenAndTheFootStaysOnShorterOnes());

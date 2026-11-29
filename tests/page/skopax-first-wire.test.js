@@ -53,7 +53,7 @@ async function cardsPaintedBeforeTheLoginAnswerGetJiraSearchTeamsButtonsAndNoAss
     const free = cardOf(doc, FREE);
 
     //when
-    free.querySelector('.acts .btn[aria-label="Start progress"]').click();
+    free.querySelector('.acts .btn[aria-label^="Take with a"]').click();
     const tin = free.querySelector('input[id^="ticket-"]');
     tin.value = 'seo cache';
     tin.dispatchEvent(new w.Event('input'));

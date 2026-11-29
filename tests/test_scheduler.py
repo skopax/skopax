@@ -4,7 +4,7 @@ import threading
 from fastapi.testclient import TestClient
 from pymongo.errors import AutoReconnect
 
-from tests.conftest import settings
+from tests.conftest import AUTH, settings
 from skopax.app import create_app
 from skopax.plugins.jira.client import Jira
 from skopax.plugins.gitlab.client import GitLab
@@ -177,14 +177,14 @@ def test_a_run_that_keeps_stopping_its_pod_is_taken_over_at_most_twice(store: St
 def test_without_tokens_the_app_starts_only_the_version_check_job(store: Store, tmp_path):
     # when
     with TestClient(create_app(settings(), store, kube=Kube(root=tmp_path))) as c:
-        info = c.get('/api/server').json()
+        info = c.get('/api/server', headers=AUTH).json()
         jobs = c.app.state.scheduler.jobs
 
     # then
     assert [j.name for j in jobs] == ['version-check']
     assert {k: v for k, v in info.items() if k not in ('displayName', 'product', 'version')} == {'enrich': {'gitlab': False, 'jira': False}, 'settle': False, 'jiraLinks': False, 'postdeploy': False, 'push': False, 'plugins': [],
                     'kube': False, 'slack': {'listen': 'off', 'socket': False}, 'investigate': {'mode': 'off', 'enabled': False, 'model': 'claude-opus-5-5', 'effort': 'medium',
-                    'maxToolCalls': 30, 'rooms': 2, 'slackModel': 'claude-sonnet-5-5', 'slackEffort': 'medium', 'slackMaxToolCalls': 10, 'chatEffort': 'medium', 'chatMaxToolCalls': 10, 'stopped': None, 'spentToday': 0.0, 'cap': 25.0, 'lastRun': None},
+                    'maxToolCalls': 30, 'rooms': 2, 'slackModel': 'claude-sonnet-5-5', 'slackEffort': 'medium', 'slackMaxToolCalls': 10, 'chatEffort': 'medium', 'chatMaxToolCalls': 10, 'stopped': None, 'spentToday': 0.0, 'cap': 25.0, 'lastRun': None, 'problem': None},
                     'passes': {}, 'pushes': [], 'tz': 'UTC', 'probe': False, 'reach': None}
 
 
@@ -192,7 +192,7 @@ def test_each_token_switches_on_only_its_own_job(store: Store, tmp_path):
     # when
     with TestClient(create_app(settings(), store, gitlab=GitLab('', group='acme'), jira=Jira('bot@example.com', 'jt', site='https://jira.example.com'), kube=Kube(root=tmp_path))) as c:
         names = [j.name for j in c.app.state.scheduler.jobs]
-        info = c.get('/api/server').json()
+        info = c.get('/api/server', headers=AUTH).json()
 
     # then
     assert names == ['enrich', 'jira-links', 'version-check']

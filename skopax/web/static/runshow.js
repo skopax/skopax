@@ -54,7 +54,7 @@ function runBanner(key) {
     head = r.ask ? 'Asking' : 'Investigating';
     cls = 'run-on';
     bits = ['started ' + runClock(r.startedAt), runAge(r.startedAt), runCalls(r.toolCalls)];
-    if (r.usd != null) bits.push(runUsd(r.usd));
+    if (r.usd != null && spendOn()) bits.push(runUsd(r.usd));
     if (r.lastTool) step = '<span class="run-step"><span>last tool</span> <code data-no-tx>' + runEsc(r.lastTool) + '</code></span>';
   } else if (s.state === 'queued') {
     head = s.ahead ? 'Queued, ' + s.ahead + ' ahead' : 'Queued, next';
@@ -71,7 +71,7 @@ function runBanner(key) {
     head = r.outcome === 'done' ? 'Investigation done' : 'Investigation finished';
     cls = 'run-ok';
     bits = [runCalls(r.toolCalls)];
-    if (r.usd != null) bits.push(runUsd(r.usd));
+    if (r.usd != null && spendOn()) bits.push(runUsd(r.usd));
     bits.push('see the findings below');
   }
   var sig = [cls, head, bits.join('|'), step, rec || ''].join('|');
@@ -131,7 +131,11 @@ function runPill(d) {
   var runs = runsNow(d), q = ((d && d.waiting) || []).length, keys = [];
   runs.filter(runOnCard).forEach(function (r) { (r.keys || []).forEach(function (k) { if (keys.indexOf(k) < 0) keys.push(k); }); });
   var say = '', bits = [], kind = 'run-on', href = '#t=inv', tip = 'Opens the Investigator page', n = '';
-  if (runs.length) {
+  if (d && d.halted === 'stopped') {
+    say = 'Investigator paused'; kind = 'run-warn run-paused'; n = '!';
+    tip = 'Nothing new starts until someone resumes it';
+    if (runs.length) bits.push(runs.length + ' finishing');
+  } else if (runs.length) {
     if (keys.length === 1) {
       var num = runCardNum(keys[0]), first = runs.filter(function (r) { return runHas(r, keys[0]); }).map(function (r) { return r.startedAt; }).sort()[0];
       say = num ? 'Investigating #' + num : 'Investigating 1 card';
@@ -145,15 +149,12 @@ function runPill(d) {
       else bits.push(runAge(runs[0].startedAt));
     }
     n = String(runs.length);
-  } else if (d && d.halted === 'stopped') {
-    say = 'Investigator paused'; kind = 'run-warn run-paused'; n = '!';
-    tip = 'Nothing new starts until someone resumes it';
   } else if (d && d.halted === 'capped') {
     say = 'Daily AI cap reached'; kind = 'run-warn'; n = '!';
     tip = 'It starts again tomorrow, or when the daily limit is raised';
   } else if (d && d.problem && !d.halted) {
-    say = 'Investigator off'; kind = 'run-muted'; n = '!';
-    tip = d.problem === 'key' ? 'The investigator is on but has no AI key: set one on Admin' : 'The investigator is on but its AI model is not known: pick one on Admin';
+    say = d.problem === 'key' ? 'No AI key' : 'No AI model'; kind = 'run-muted'; n = '!';
+    tip = d.problem === 'key' ? 'The investigator is on but has no AI key: set one in Settings \u203a AI & Investigator \u203a Providers & keys' : 'The investigator is on but its AI model is not known: pick one in Settings \u203a AI & Investigator \u203a Models';
   } else if (q) {
     say = 'Investigator'; kind = 'run-wait'; n = String(q);
   }
@@ -178,4 +179,21 @@ function runShowPaint() {
     runDots(root);
   }
   runPill(RUN_BOARD);
+}
+
+function runSpan(a, b) {
+  var x = Date.parse(a), y = Date.parse(b), sec = Math.round((y - x) / 1000);
+  if (isNaN(x) || isNaN(y) || sec < 0) return '';
+  return sec < 60 ? sec + ' s' : Math.floor(sec / 60) + ' min ' + (sec % 60) + ' s';
+}
+function runIsRecord(x) { return !!x && typeof x === 'object' && !Array.isArray(x) && typeof x.id === 'string' && typeof x.startedAt === 'string' && Array.isArray(x.toolCalls); }
+function runView(x) {
+  var facts = [['Outcome', x.outcome], ['Started', dayhm(x.startedAt)], ['Took', runSpan(x.startedAt, x.endedAt)], ['Model', x.model ? x.model + (x.effort ? ' \u00b7 ' + x.effort : '') : ''], ['Cost', x.usd != null && spendOn() ? runUsd(x.usd) : ''], ['Turns', x.turns != null ? String(x.turns) : '']].filter(function (f) { return f[1]; });
+  var by = {}, order = [];
+  x.toolCalls.forEach(function (t) { var n = t && t.name ? String(t.name) : '?'; if (!by[n]) { by[n] = 0; order.push(n); } by[n]++; });
+  var steps = Array.isArray(x.suspects) && x.suspects.length ? '<h3 class="rv-h">' + esc(tx('Suspects')) + '</h3><ol class="rv-list">' + x.suspects.map(function (t) { return '<li>' + runEsc(t) + '</li>'; }).join('') + '</ol>' : '';
+  return '<dl class="rv-facts">' + facts.map(function (f) { return '<div><dt>' + esc(tx(f[0])) + '</dt><dd data-no-tx>' + runEsc(f[1]) + '</dd></div>'; }).join('') + '</dl>' +
+    (x.recap ? '<h3 class="rv-h">' + esc(tx('What it found')) + '</h3><p class="rv-p" data-no-tx>' + runEsc(x.recap).replace(/\n/g, '<br>') + '</p>' : '') +
+    (x.recommend ? '<h3 class="rv-h">' + esc(tx('What to do')) + '</h3><p class="rv-p" data-no-tx>' + runEsc(x.recommend) + '</p>' : '') + steps +
+    (order.length ? '<h3 class="rv-h">' + esc(runCalls(x.toolCalls.length)) + '</h3><ul class="rv-tools">' + order.map(function (n) { return '<li><code data-no-tx>' + runEsc(n) + '</code>' + (by[n] > 1 ? ' <span class="muted">\u00d7 ' + by[n] + '</span>' : '') + '</li>'; }).join('') + '</ul>' : '');
 }

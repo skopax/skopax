@@ -61,6 +61,13 @@ TAG_HUES = len(TAG_HUE_NAMES)
 CARD_HISTORY_MAX = 200
 AUTO_TURN = 'auto-assign:'
 AUTO_SINCE_ID = 'auto-assign-since'
+JIRA_AUTO_ID = 'jira-auto'
+JIRA_AUTO_HOUR = 'jira-auto-hour:'
+JIRA_AUTO_OPEN = ('claimed', 'done', 'refused', 'unsure', 'failed', 'orphan')
+JIRA_AUTO_BRIEF = {'key': 1, 'sev': 1, 'status': 1, 'muted': 1, 'ticket': 1, 'svc': 1, 'parent': 1, 'firstSeen': 1, 'reopenedAt': 1, 'backAfterResolve': 1, 'sevRises': 1, 'jiraAutoQueue': 1,
+                   'jiraAuto': 1, 'owner': 1, 'assigned': 1, 'triage': 1, 'triagedBy': 1}
+NO_TICKET = {'$in': [None, '']}
+NOT_MUTED = {'$in': [None, '', False]}
 AUTO_SEVS = severity.CARD_LEVELS
 AUTO_TAKEN = ('progress', 'handled')
 EMAIL_SCOPE_ID = 'tag-report-scope'
@@ -845,14 +852,104 @@ class Store:
 
     def claim_auto_assign(self, key: str, owner: str, assigned: dict, mark: dict) -> int | None:
         wanted = {'_id': key, 'status': 'open', 'sev': {'$in': list(AUTO_SEVS)}, 'autoAssigned': {'$exists': False}, 'handAssigned': {'$exists': False},
-                  'owner': {'$in': [None, '']}, 'assigned': None, 'ticket': {'$in': [None, '']}, 'triage': {'$nin': list(AUTO_TAKEN)},
-                  'muted': {'$in': [None, '', False]}, '$or': [{'parent': {'$in': [None, '']}}, {'parent': key}]}
+                  'owner': {'$in': [None, '']}, 'assigned': None, 'triage': {'$nin': list(AUTO_TAKEN)},
+                  'muted': {'$in': [None, '', False]}, '$and': [{'$or': [{'parent': {'$in': [None, '']}}, {'parent': key}]}, {'$or': [{'ticket': {'$in': [None, '']}}, {'jiraAuto.state': 'done'}]}]}
         if self.anomalies.find_one(wanted, {'_id': 1}) is None:
             return None
         with self._locked():
             rev, _ = self._claim(None)
             done = self.anomalies.update_one(wanted, {'$set': {'owner': owner, 'assigned': assigned, 'autoAssigned': mark}, '$unset': {'ownerName': ''}}).modified_count == 1
         return rev if done else None
+
+    def jira_auto_state(self) -> dict:
+        return {k: v for k, v in (self.counters.find_one({'_id': JIRA_AUTO_ID}) or {}).items() if k != '_id'}
+
+    def jira_auto_observe(self, on: bool, now: str) -> bool:
+        if not on:
+            return self.counters.update_one({'_id': JIRA_AUTO_ID, 'on': True}, {'$set': {'on': False, 'offAt': now}}).modified_count == 1
+        try:
+            held = self.counters.find_one_and_update({'_id': JIRA_AUTO_ID, 'on': {'$ne': True}}, {'$set': {'on': True, 'since': now, 'lastPassAt': now}}, upsert=True, return_document=ReturnDocument.AFTER)
+        except DuplicateKeyError:
+            return False
+        return bool(held) and held.get('since') == now
+
+    def jira_auto_beat(self, now: str) -> None:
+        self.counters.update_one({'_id': JIRA_AUTO_ID, 'on': True}, {'$set': {'lastPassAt': now}})
+
+    def jira_auto_restart(self, now: str, stale_before: str) -> bool:
+        gone = {'$or': [{'lastPassAt': None}, {'lastPassAt': {'$lt': stale_before}}]}
+        return self.counters.update_one({'_id': JIRA_AUTO_ID, 'on': True} | gone, {'$set': {'since': now, 'lastPassAt': now}}).modified_count == 1
+
+    def jira_auto_error(self, text: str, key: str, now: str) -> None:
+        self.counters.update_one({'_id': JIRA_AUTO_ID}, {'$set': {'lastError': {'text': text[:500], 'key': key, 'at': now}}}, upsert=True)
+
+    def jira_auto_candidates(self, sevs: list[str], since: str, limit: int) -> list[dict]:
+        recent = {'$or': [{'firstSeen': {'$gte': since}}, {'sevRises.at': {'$gte': since}}, {'reopenedAt': {'$gte': since}}, {'backAfterResolve': {'$gte': since}}, {'jiraAutoQueue.at': {'$gt': ''}}]}
+        query = {'status': 'open', 'sev': {'$in': sevs}, 'ticket': NO_TICKET, 'muted': NOT_MUTED, 'jiraAuto.state': {'$nin': list(JIRA_AUTO_OPEN)}} | recent
+        return [_without_ids(d) for d in self.anomalies.find(query, sort=[('firstSeen', ASCENDING)], limit=limit)]
+
+    def jira_auto_open_cards(self, sevs: list[str]) -> list[dict]:
+        query = {'status': 'open', 'sev': {'$in': sevs}, 'ticket': NO_TICKET, 'muted': NOT_MUTED, 'jiraAuto.state': {'$nin': list(JIRA_AUTO_OPEN)}, 'jiraAutoQueue': None}
+        return [_without_ids(d) for d in self.anomalies.find(query, JIRA_AUTO_BRIEF)]
+
+    def jira_auto_parents(self, keys: set[str]) -> dict[str, dict | None]:
+        found = {d['_id']: _without_ids(d) for d in self.anomalies.find({'_id': {'$in': list(keys)}}, JIRA_AUTO_BRIEF)} if keys else {}
+        return {k: found.get(k) for k in keys}
+
+    def prune_jira_auto_hours(self, cutoff: str) -> None:
+        self.counters.delete_many({'_id': {'$gte': JIRA_AUTO_HOUR, '$lt': JIRA_AUTO_HOUR + cutoff}})
+
+    def jira_auto_pause(self, paused: dict | None) -> None:
+        self.counters.update_one({'_id': JIRA_AUTO_ID}, {'$set': {'paused': paused}} if paused else {'$unset': {'paused': ''}}, upsert=True)
+
+    def jira_auto_counts(self, hour_from: str, day_from: str) -> tuple[int, int]:
+        done = {'jiraAuto.state': 'done'}
+        return (self.anomalies.count_documents(done | {'jiraAuto.at': {'$gte': hour_from}}), self.anomalies.count_documents(done | {'jiraAuto.at': {'$gte': day_from}}))
+
+    def reserve_jira_auto_slot(self, hour: str, cap: int) -> bool:
+        slot = JIRA_AUTO_HOUR + hour
+        with contextlib.suppress(DuplicateKeyError):
+            self.counters.update_one({'_id': slot}, {'$setOnInsert': {'n': 0}}, upsert=True)
+        return self.counters.find_one_and_update({'_id': slot, 'n': {'$lt': cap}}, {'$inc': {'n': 1}}) is not None
+
+    def release_jira_auto_slot(self, hour: str) -> None:
+        self.counters.update_one({'_id': JIRA_AUTO_HOUR + hour, 'n': {'$gt': 0}}, {'$inc': {'n': -1}})
+
+    def claim_jira_auto(self, key: str, by: str, now: str, due: str) -> dict | None:
+        doc = self.anomalies.find_one({'_id': key, 'status': 'open', 'ticket': NO_TICKET, 'muted': NOT_MUTED, 'jiraAuto.state': {'$nin': list(JIRA_AUTO_OPEN)}}, {'jiraAuto': 1})
+        if doc is None:
+            return None
+        held = doc.get('jiraAuto') if isinstance(doc.get('jiraAuto'), dict) else None
+        if held and str(held.get('next') or '') > due:
+            return None
+        claimed = {'state': 'claimed', 'at': now, 'by': by, 'tries': int((held or {}).get('tries') or 0), 'pauses': int((held or {}).get('pauses') or 0)}
+        with self._locked():
+            won = self.anomalies.update_one({'_id': key, 'status': 'open', 'ticket': NO_TICKET, 'muted': NOT_MUTED, 'jiraAuto': held}, {'$set': {'jiraAuto': claimed}}).modified_count == 1
+            if won:
+                self._claim(None)
+        return claimed if won else None
+
+    def mark_jira_auto(self, key: str, state: dict, was: str | None = 'claimed') -> bool:
+        with self._locked():
+            self._claim(None)
+            guard = {'jiraAuto.state': {'$nin': list(JIRA_AUTO_OPEN)}} if was == 'free' else {'jiraAuto.state': was} if was else {}
+            return self.anomalies.update_one({'_id': key} | guard, {'$set': {'jiraAuto': state}}).modified_count == 1
+
+    def finish_jira_auto(self, key: str, ticket: str, now: str, tries: int = 0) -> bool:
+        with self._locked():
+            self._claim(None)
+            return self.anomalies.update_one({'_id': key, 'ticket': NO_TICKET}, {'$set': {'ticket': ticket, 'jiraAuto': {'state': 'done', 'issue': ticket, 'at': now, 'tries': tries}}}).modified_count == 1
+
+    def stop_stale_jira_auto(self, before: str, now: str, reason: str) -> list[str]:
+        stale = [d['_id'] for d in self.anomalies.find({'jiraAuto.state': 'claimed', 'jiraAuto.at': {'$lt': before}}, {'_id': 1})]
+        return [key for key in stale if self.mark_jira_auto(key, {'state': 'unsure', 'at': now, 'reason': reason})]
+
+    def queue_jira_auto(self, keys: list[str], by: str, now: str) -> int:
+        if not keys:
+            return 0
+        with self._locked():
+            self._claim(None)
+            return self.anomalies.update_many({'_id': {'$in': keys}, 'jiraAutoQueue': None}, {'$set': {'jiraAutoQueue': {'by': by, 'at': now}}}).modified_count
 
     def rename_tag_auto(self, old: str, new: str) -> None:
         held = self.db['meta'].find_one({'_id': TAG_AUTO_ID}) or {}
@@ -1167,6 +1264,8 @@ class Store:
             update = {'$set': {'sev': auto}, '$unset': {'sevSet': '', 'sevAuto': ''}}
         elif sev in severity.LEVELS:
             update = {'$set': {'sev': sev, 'sevAuto': auto, 'sevSet': {'sev': sev, 'by': by or 'Claude', 'at': iso(utc_now()), 'auto': auto}}}
+            if severity.higher(sev, doc.get('sev')):
+                update['$set']['sevRises'] = (list(doc.get('sevRises') or []) + [{'at': iso(utc_now()), 'from': doc.get('sev'), 'to': sev}])[-5:]
         else:
             raise ValueError(f'unknown severity {sev}')
         with self._locked():

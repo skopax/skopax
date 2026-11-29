@@ -63,10 +63,10 @@ const typeIn = (w, inp, value) => { inp.value = value; inp.dispatchEvent(new w.E
 
 async function theTwoSeverityWindowsShareOneLabelledRowWithAnInputEach() {
   //given
-  const {w, doc, errors} = await boot('#t=settings');
+  const {w, doc, errors} = await boot('#t=settings/cards-general');
 
   //when
-  const groups = doc.querySelectorAll('#admin [role="group"]');
+  const groups = doc.querySelectorAll('#sp-cards-general [role="group"]');
   const group = groups[0];
   const label = group && doc.getElementById(group.getAttribute('aria-labelledby'));
   const inputs = group ? [].slice.call(group.querySelectorAll('.adm-row .adm-in')) : [];
@@ -83,8 +83,8 @@ async function theTwoSeverityWindowsShareOneLabelledRowWithAnInputEach() {
   assert.ok(group.querySelectorAll('.adm-row .adm-save').length === 3, 'each input keeps its own Save');
   assert.ok(group.querySelectorAll('.adm-row .adm-reset').length === 1 && group.querySelector('.adm-row[data-key="' + KEYS[2] + '"] .adm-reset'), 'Reset only where a value was set here');
   assert.ok(group.querySelector('.adm-row[data-key="' + KEYS[2] + '"]').textContent.indexOf('Set by') >= 0, 'the source tag stays per input');
-  assert.ok(!doc.querySelector('#admin .adm-row[data-key="core.info-auto-close-days"]').closest('[role="group"]'), 'the info still-firing setting is an ordinary row');
-  assert.ok(doc.querySelector('#admin .adm-row[data-key="cards.archive-hours"]'), 'other settings are untouched');
+  assert.ok(!doc.querySelector('#set-body .adm-row[data-key="core.info-auto-close-days"]').closest('[role="group"]'), 'the info still-firing setting is an ordinary row');
+  assert.ok(doc.querySelector('#set-body .adm-row[data-key="cards.archive-hours"]'), 'other settings are untouched');
   assert.deepStrictEqual(errors, []);
   w.close();
   console.log('PASS the two auto-resolve severity windows are one labelled group row with an input, source tag and Save each');
@@ -92,8 +92,8 @@ async function theTwoSeverityWindowsShareOneLabelledRowWithAnInputEach() {
 
 async function savingOneSeverityWindowSendsOnlyItsKeyAndKeepsTheOtherEdits() {
   //given
-  const {w, doc, errors, calls} = await boot('#t=settings');
-  const row = (key) => doc.querySelector('#admin .adm-row[data-key="' + key + '"]');
+  const {w, doc, errors, calls} = await boot('#t=settings/cards-general');
+  const row = (key) => doc.querySelector('#set-body .adm-row[data-key="' + key + '"]');
   typeIn(w, row(KEYS[0]).querySelector('.adm-in'), '48');
   typeIn(w, row(KEYS[2]).querySelector('.adm-in'), '2');
 
@@ -114,8 +114,8 @@ async function savingOneSeverityWindowSendsOnlyItsKeyAndKeepsTheOtherEdits() {
 
 async function resetOnOneSeverityWindowDeletesOnlyItsKey() {
   //given
-  const {w, doc, errors, calls} = await boot('#t=settings');
-  const row = (key) => doc.querySelector('#admin .adm-row[data-key="' + key + '"]');
+  const {w, doc, errors, calls} = await boot('#t=settings/cards-general');
+  const row = (key) => doc.querySelector('#set-body .adm-row[data-key="' + key + '"]');
 
   //when
   row(KEYS[2]).querySelector('.adm-reset').click();
@@ -127,29 +127,6 @@ async function resetOnOneSeverityWindowDeletesOnlyItsKey() {
   assert.deepStrictEqual(errors, []);
   w.close();
   console.log('PASS Reset on one severity window drops only its own value');
-}
-
-async function findingASeverityWordOrTheGroupLabelShowsTheWholeRow() {
-  //given
-  const {w, doc, errors} = await boot('#t=settings');
-  const find = doc.getElementById('adm-find');
-
-  //when
-  find.value = 'cleared cards after';
-  find.dispatchEvent(new w.Event('input', {bubbles: true}));
-  const shown = doc.querySelectorAll('#admin .adm-multi .adm-row:not([hidden])').length;
-  const groupShown = !doc.querySelector('#admin .adm-multi').hidden;
-  find.value = 'archive';
-  find.dispatchEvent(new w.Event('input', {bubbles: true}));
-  const hiddenWhenOther = doc.querySelector('#admin .adm-multi').hidden;
-
-  //then
-  assert.strictEqual(shown, 3);
-  assert.ok(groupShown);
-  assert.ok(hiddenWhenOther, 'the group hides when no input matches');
-  assert.deepStrictEqual(errors, []);
-  w.close();
-  console.log('PASS Find shows the whole severity row for its label and hides it for another search');
 }
 
 async function historyNamesTheSeverityWindowAndTheInfoDays() {
@@ -169,9 +146,9 @@ async function historyNamesTheSeverityWindowAndTheInfoDays() {
 
 async function aValueSeededByTheOldHoursKeyShowsTheOldSettingTagAndResets() {
   //given
-  const {w, doc, errors, calls} = await boot('#t=settings', [], true);
-  const row = (key) => doc.querySelector('#admin .adm-row[data-key="' + key + '"]');
-  const infoRow = doc.querySelector('#admin .adm-row[data-key="core.info-auto-close-days"]');
+  const {w, doc, errors, calls} = await boot('#t=settings/cards-general', [], true);
+  const row = (key) => doc.querySelector('#set-body .adm-row[data-key="' + key + '"]');
+  const infoRow = doc.querySelector('#set-body .adm-row[data-key="core.info-auto-close-days"]');
 
   //when
   const tags = KEYS.map((k) => [].map.call(row(k).querySelectorAll('.adm-m .tag'), (t) => t.textContent));
@@ -194,16 +171,16 @@ async function aValueSeededByTheOldHoursKeyShowsTheOldSettingTagAndResets() {
 async function aLongHelpLeavesNoShowMoreInTheSeverityRow() {
   //given
   HELP = 'Closes a card that stopped firing and that nobody acted on after N hours for this one severity; 0 turns it off. With Business days only on, only Monday to Friday counts toward the window.';
-  const {w, doc, errors} = await boot('#t=settings');
+  const {w, doc, errors} = await boot('#t=settings/cards-general');
   HELP = null;
 
   //when
-  const group = doc.querySelector('#admin [role="group"]');
+  const group = doc.querySelector('#sp-cards-general [role="group"]');
 
   //then
   assert.strictEqual(group.querySelectorAll('.adm-row .adm-help').length, 0, 'the severity rows say the help once, in the group head');
   assert.strictEqual(group.querySelectorAll('.adm-row .adm-more').length, 0, 'and keep no Show more button without a help to open');
-  assert.ok(doc.querySelector('#admin .adm-row[data-key="cards.archive-hours"] .adm-more'), 'an ordinary row with a long help keeps its fold');
+  assert.ok(doc.querySelector('#set-body .adm-row[data-key="cards.archive-hours"] .adm-more'), 'an ordinary row with a long help keeps its fold');
   assert.deepStrictEqual(errors, []);
   w.close();
   console.log('PASS a long help leaves no Show more in the severity rows');
@@ -213,7 +190,6 @@ async function aLongHelpLeavesNoShowMoreInTheSeverityRow() {
   await theTwoSeverityWindowsShareOneLabelledRowWithAnInputEach();
   await savingOneSeverityWindowSendsOnlyItsKeyAndKeepsTheOtherEdits();
   await resetOnOneSeverityWindowDeletesOnlyItsKey();
-  await findingASeverityWordOrTheGroupLabelShowsTheWholeRow();
   await historyNamesTheSeverityWindowAndTheInfoDays();
   await aValueSeededByTheOldHoursKeyShowsTheOldSettingTagAndResets();
   await aLongHelpLeavesNoShowMoreInTheSeverityRow();

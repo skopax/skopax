@@ -53,7 +53,7 @@ const chip = (doc, f) => doc.querySelector('#bf-lists .fb-i[data-f="' + f + '"]'
   //then
   assert.deepStrictEqual(pressed(first.doc), ['open'], 'a first load opens the Open filter');
   assert.deepStrictEqual(shown(first.doc), [LIVE], 'and shows only the open cards');
-  assert.strictEqual(first.doc.getElementById('clear-all'), null, 'there is no way back while on the default');
+  assert.strictEqual(first.doc.getElementById('fb-clear-all').hidden, true, 'there is no way back while on the default');
   assert.deepStrictEqual(first.errors, []);
 
   //when
@@ -71,7 +71,8 @@ const chip = (doc, f) => doc.querySelector('#bf-lists .fb-i[data-f="' + f + '"]'
   assert.deepStrictEqual(pressed(all.doc), ['all'], 'an old All link still opens All');
   assert.deepStrictEqual(shown(all.doc), [LIVE, MUTED].sort(), 'with every card');
   assert.strictEqual(all.w.location.hash, '#t=anoms/all', 'and the address says so');
-  assert.strictEqual(all.doc.getElementById('clear-all').textContent, 'Clear filters \u2715', 'the way back leads to Open');
+  assert.strictEqual(all.doc.getElementById('fb-clear-all').textContent, 'Clear all', 'the way back leads to Open');
+  assert.ok(!all.doc.getElementById('clear-all') && !all.doc.getElementById('clear-f') && !all.doc.getElementById('all-f'), 'and it is the only clear control');
   const copy = all.doc.getElementById('copy-f');
   assert.ok(copy, 'All offers Copy link');
 
@@ -83,13 +84,13 @@ const chip = (doc, f) => doc.querySelector('#bf-lists .fb-i[data-f="' + f + '"]'
   assert.deepStrictEqual(all.copied, ['https://skopax.example.com/#t=anoms/all'], 'the All link is written with /all');
 
   //when
-  all.doc.getElementById('clear-all').click();
+  all.doc.getElementById('fb-clear-all').click();
   await wait(30);
 
   //then
   assert.deepStrictEqual(pressed(all.doc), ['open'], 'Back to Open goes to Open');
   assert.deepStrictEqual(shown(all.doc), [LIVE]);
-  assert.strictEqual(all.doc.getElementById('clear-all'), null);
+  assert.strictEqual(all.doc.getElementById('fb-clear-all').hidden, true);
   assert.strictEqual(all.w.location.hash, '#t=anoms');
 
   //when
@@ -104,7 +105,7 @@ const chip = (doc, f) => doc.querySelector('#bf-lists .fb-i[data-f="' + f + '"]'
 
   //then
   assert.deepStrictEqual(shown(open.doc), [LIVE, MUTED].sort(), 'the All chip still shows every card');
-  assert.strictEqual(open.doc.getElementById('clear-all').textContent, 'Clear filters \u2715');
+  assert.strictEqual(open.doc.getElementById('fb-clear-all').hidden, false);
 
   //when
   const box = open.doc.getElementById('card-search');

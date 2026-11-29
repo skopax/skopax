@@ -58,6 +58,12 @@ class NotJson(Unreachable):
     pass
 
 
+def unsent(text: str) -> Unreachable:
+    found = Unreachable(text)
+    found.not_sent = True
+    return found
+
+
 class TimedOut(Unreachable):
     pass
 
@@ -526,6 +532,8 @@ def sender(context: ssl.SSLContext | None = None, follow: bool = True, limit: in
             reason = getattr(e, 'reason', e)
             if isinstance(reason, TimeoutError):
                 raise TimedOut(f"{where} unreachable ({kind(reason)})") from None
+            if isinstance(reason, (ConnectionRefusedError, socket.gaierror)):
+                raise unsent(f"{where} unreachable ({kind(reason)})") from None
             raise Unreachable(f"{where} unreachable ({kind(reason) if isinstance(reason, BaseException) else reason})") from None
         finally:
             timer.cancel()

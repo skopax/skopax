@@ -79,7 +79,7 @@ async function moreOpensAShortMenuInGroups() {
   //then
   assert.deepStrictEqual([more.getAttribute('aria-expanded'), menu.hidden], ['true', false]);
   assert.deepStrictEqual(groups(menu), [
-    ['Start progress', 'Mute 24 h', 'Mute 1 w', 'Known noise', 'Keep open'],
+    ['Take with a note', 'Mute 24 h', 'Mute 1 w', 'Known noise', 'Keep open'],
     ['Investigate'],
     ['Create Jira task', 'Link ticket'],
     ['Change severity', 'Group', 'Copy link'],
@@ -102,7 +102,7 @@ async function theMenuFollowsTheCardState() {
   const menu = art.querySelector('.card-more-box');
 
   //then
-  assert.deepStrictEqual(groups(menu)[0], ['Start progress', 'Unmute', 'Reopen']);
+  assert.deepStrictEqual(groups(menu)[0], ['Take with a note', 'Unmute', 'Reopen']);
 
   //when
   shown(menu).find((n) => said(n) === 'Reopen').click();
@@ -193,11 +193,11 @@ async function formsOpenAfterTheMenuCloses() {
 
   //when
   more.click();
-  shown(menu).find((n) => said(n) === 'Start progress').click();
+  shown(menu).find((n) => said(n) === 'Take with a note').click();
 
   //then
   const note = art.querySelector('[id^="take-why-"]');
-  assert.ok(note && !note.closest('.reason').hidden && !menu.contains(note), 'Start progress opens its form');
+  assert.ok(note && !note.closest('.reason').hidden && !menu.contains(note), 'Take with a note opens its form');
 
   //when
   more.click();
@@ -215,7 +215,7 @@ async function formsOpenAfterTheMenuCloses() {
   assert.ok(!art.querySelector('.jira-form').hidden && !menu.contains(art.querySelector('.jira-form')), 'Link ticket opens its field');
   assert.deepStrictEqual(errors, []);
   w.close();
-  return 'Change severity, Start progress, Known noise and Link ticket open their own form after the menu closes';
+  return 'Change severity, Take with a note, Known noise and Link ticket open their own form after the menu closes';
 }
 
 async function aRouteAsksTwiceBeforeItSends() {

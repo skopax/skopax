@@ -76,7 +76,7 @@ def links(card: dict, info: InstanceInfo) -> list[dict] | None:
 
 PLUGIN = Plugin(
     id=ID, name=NAME, version='0.1.0', category='infrastructure', description='Railway deploys that fail and services that crash, read from the Railway API, with deploy history and logs for the investigator.',
-    icon='icon.svg', author='Skopax', licence='AGPL-3.0-only', core='>=0.1,<0.8', edition='community', capabilities=Capabilities(hosts=(HOST,), secrets=('token',)),
+    icon='icon.svg', author='Skopax', licence='AGPL-3.0-only', core='>=0.1,<0.9', edition='community', capabilities=Capabilities(hosts=(HOST,), secrets=('token',)),
     fields=(Field('token', 'Token', 'secret', required=True, help='A Railway project token (the narrowest choice: one environment of one project), or a workspace or account token.'),
             Field('token-kind', 'Token kind', 'choice', required=True, default=PROJECT, choices=KINDS, choice_labels={PROJECT: 'Project token', ACCOUNT: 'Workspace or account token'},
                   help='A project token is sent in the Project-Access-Token header and sees one environment of one project. A workspace or account token is sent as a bearer token.'),

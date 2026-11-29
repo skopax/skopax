@@ -117,7 +117,7 @@ async function theRowCountsUnreadAndThePanelListsNewestFirst() {
   assert.deepStrictEqual(before, {badge: '2', sr: ' unread', panel: false, listed: 0}, 'a logged-in person sees the unread count on the row, the feed not loaded yet');
   assert.strictEqual(w.NT_POLL_MS, 30000, 'the count is polled every 30 s');
   const sec = doc.getElementById('nt-sec');
-  assert.ok(shown(sec) && sec.querySelector('h3').textContent === 'For you', 'the panel opens on For you');
+  assert.ok(shown(sec) && sec.querySelector('h3').textContent === 'Notifications', 'the panel opens on Notifications');
   assert.strictEqual(items.length, 4);
   assert.deepStrictEqual(items.map((i) => i.classList.contains('unread')), [true, true, false, false], 'unread ones stand out');
   assert.deepStrictEqual(items.map((i) => !!i.querySelector('.sr')), [true, true, false, false]);
@@ -133,7 +133,7 @@ async function theRowCountsUnreadAndThePanelListsNewestFirst() {
   assert.ok(b.hidden, 'and the badge goes');
   assert.deepStrictEqual(errors, []);
   w.close();
-  return 'the Notifications row shows only the unread badge, and its panel lists the newest first under For you with kind, card, note, who and when, then marks read what it showed';
+  return 'the Notifications row shows only the unread badge, and its panel lists the newest first under the Notifications heading with kind, card, note, who and when, then marks read what it showed';
 }
 
 async function showingTheTabMarksTheFeedReadOnce() {
@@ -269,7 +269,7 @@ async function guestsSeeNoFeedAndAnotherLanguageKeepsCardTitles() {
   const de = await boot({unread: 1, lang: 'de', hash: '#t=slack'});
 
   //then
-  assert.ok(!shown(guest.doc.getElementById('nt-sec')), 'no For you without a login');
+  assert.ok(!shown(guest.doc.getElementById('nt-sec')), 'no Notifications list without a login');
   assert.ok(!shown(badge(guest.doc)), 'and no badge');
   assert.ok(shown(guest.doc.getElementById('panel-slack')) && !guest.doc.querySelector('#panel-slack #slackq'), 'the page shows and has no Slack tables');
   assert.deepStrictEqual(posts(guest.calls), []);
@@ -344,7 +344,7 @@ async function theNotificationsPageShowsOnlyNotifications() {
   const panel = signed.doc.getElementById('panel-slack');
 
   //then
-  assert.deepStrictEqual([...panel.querySelectorAll('h3')].map((h) => h.textContent), ['For you']);
+  assert.deepStrictEqual([...panel.querySelectorAll('h3')].map((h) => h.textContent), ['Notifications']);
   assert.ok(!panel.querySelector('#slackq, #slack-sent, #sq-h'), 'no Slack tables on the Notifications page');
   assert.ok(signed.doc.querySelector('#panel-acts #slackq') && signed.doc.querySelector('#panel-acts #slack-sent'), 'they sit on the Activity page');
   assert.strictEqual(panel.querySelectorAll('#nt-list .nt-item').length, 4, 'the notifications are still listed');
@@ -413,6 +413,7 @@ async function markAllReadClearsTheUnreadLookOfWhatIsShowing() {
   assert.deepStrictEqual(posts(calls).map((c) => c[2]).slice(-1), [{all: true}]);
   assert.strictEqual(doc.querySelectorAll('#nt-list .nt-item.unread').length, 0, 'nothing looks unread after Mark all read');
   assert.ok(doc.getElementById('nt-read-all').disabled, 'then it waits for something new');
+  assert.strictEqual(doc.getElementById('nt-read-all').title, 'Nothing unread to mark', 'and says why it is off');
   assert.deepStrictEqual(errors, []);
   w.close();
   return 'Mark all read clears the unread look of what is showing, also when the server already counts them read';

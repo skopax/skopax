@@ -103,7 +103,7 @@ async function boot(opts) {
 }
 
 async function openAccess(t) {
-  t.doc.getElementById('tab-access').click();
+  t.doc.defaultView.setOpen('access-people');
   await wait(150);
 }
 const setValue = (el, v) => { el.value = v; el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', {bubbles: true})); };
@@ -415,14 +415,13 @@ async function generalNoLongerListsSignInOrMcp() {
   const t = await boot({items});
 
   //when
-  t.doc.getElementById('tab-settings').click();
+  t.doc.defaultView.setOpen('workspace-this');
   await wait(150);
 
   //then
-  const groups = [...t.doc.querySelectorAll('#admin details.adm-grp')].map((d) => d.dataset.group);
-  assert.deepStrictEqual(groups, ['Access'], 'Sign-in and MCP are on Access & sign-in, not in General');
-  assert.ok(!t.doc.querySelector('#admin .adm-row[data-key="sso.issuer"]') && !t.doc.querySelector('#admin .adm-row[data-key="mcp.audience"]'));
-  assert.strictEqual(t.doc.getElementById('count-settings').textContent, '0', 'an MCP value set here is not counted in General');
+  const keys = [...t.doc.querySelectorAll('#sp-workspace-this .adm-row')].map((r) => r.dataset.key);
+  assert.deepStrictEqual(keys.filter((k) => /^(sso|mcp|roles)\./.test(k)), [], 'Sign-in and MCP are on the Access pages, not on This workspace');
+  assert.ok(!t.doc.querySelector('#set-body .adm-row[data-key="sso.issuer"]') && !t.doc.querySelector('#set-body .adm-row[data-key="mcp.audience"]'));
   assert.deepStrictEqual(t.errors, []);
   t.close();
   return 'the General tab no longer lists the Sign-in and MCP groups';
@@ -440,7 +439,7 @@ async function theLastKnownRoleSettingSitsInTheSignInCardAndSavesFromThere() {
   //when
   await openAccess(t);
   const row = card(t.doc).querySelector('.adm-row[data-key="roles.stale-max-minutes"]');
-  const inGeneral = !!t.doc.querySelector('#admin .adm-row[data-key="roles.stale-max-minutes"]');
+  const inGeneral = !!t.doc.querySelector('#sp-workspace-this .adm-row[data-key="roles.stale-max-minutes"]');
   const input = row.querySelector('.adm-in');
   setValue(input, '30');
   button(t.doc, 'sso-save').click();
@@ -546,7 +545,7 @@ async function theSecretIsSentOnTestAndNeverLeftInThePage() {
   assert.ok(!hidden(), 'the secret is in no input value, text or attribute');
 
   //when
-  t.doc.getElementById('tab-access').click();
+  t.doc.defaultView.setOpen('access-people');
   await wait(150);
   setValue(typed(t.doc, 'client-secret'), 's3cret-to-save');
   button(t.doc, 'sso-save').click();
@@ -770,7 +769,7 @@ async function aSecretClearedByLeavingTheTabStaysClearedWhenTheRequestEnds() {
   //then
   assert.ok(seen, 'the check sees a typed secret');
   assert.deepStrictEqual(puts(t), [{values: {'client-id': null}}]);
-  assert.ok(t.doc.getElementById('panel-access').hidden, 'Access is not the tab on screen');
+  assert.ok(t.doc.getElementById('panel-settings').hidden, 'Settings is not on screen');
   assert.strictEqual(typed(t.doc, 'client-secret').value, '', 'the secret is not written back into the hidden panel');
   assert.ok(!leaked(t.doc, 'mid-flight-secret'), 'and is nowhere in the page');
   assert.deepStrictEqual(t.errors, []);
@@ -1114,7 +1113,7 @@ async function aSecretPutIntoTheHiddenTabIsNotWrittenBack() {
   await wait(300);
 
   //then
-  assert.ok(t.doc.getElementById('panel-access').hidden, 'Access is not the tab on screen');
+  assert.ok(t.doc.getElementById('panel-settings').hidden, 'Settings is not on screen');
   assert.strictEqual(typed(t.doc, 'client-secret').value, '', 'a secret in the input of the hidden tab is not written back into the rebuilt card');
   assert.ok(!leaked(t.doc, 'autofilled-secret'));
   assert.deepStrictEqual(t.errors, []);

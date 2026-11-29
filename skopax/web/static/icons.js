@@ -37,14 +37,31 @@ var NAV_ICONS = {
   ear: '<path d="M6 8.5a6.5 6.5 0 1 1 13 0c0 6-6 6-6 10a3.5 3.5 0 1 1-7 0"/><path d="M15 8.5a2.5 2.5 0 0 0-5 0v1a2 2 0 1 1 0 4"/>',
   eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
   phone: '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/>',
+  pencil: '<path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/>',
   badge: '<path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76z"/><path d="M9 12l2 2 4-4"/>',
   lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   alert: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/>',
-  toggle: '<rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="16" cy="12" r="3"/>'
+  toggle: '<rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="16" cy="12" r="3"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>'
 };
 
 function navIcon(name, cls) {
   var body = Object.prototype.hasOwnProperty.call(NAV_ICONS, name) ? NAV_ICONS[name] : '';
   return '<svg class="i' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + body + '</svg>';
+}
+
+var LANG_FLAGS = {
+  en: '<defs><clipPath id="lf-uk"><path d="M0 0H28L0 20z"/></clipPath><clipPath id="lf-us"><path d="M28 0V20H0z"/></clipPath></defs><g clip-path="url(#lf-uk)"><path fill="#012169" d="M0 0h28v20H0z"/><g transform="translate(-1 -1) scale(0.8)"><path fill="none" stroke="#fff" stroke-width="4" d="M0 0L28 20M28 0L0 20"/><path fill="none" stroke="#C8102E" stroke-width="1.6" d="M0 0L28 20M28 0L0 20"/><path fill="none" stroke="#fff" stroke-width="6" d="M14 0V20M0 10H28"/><path fill="none" stroke="#C8102E" stroke-width="3.6" d="M14 0V20M0 10H28"/></g></g><g clip-path="url(#lf-us)"><path fill="#fff" d="M0 0h28v20H0z"/><path fill="#B22234" d="M0 0h28v2.9H0zM0 5.7h28v2.9H0zM0 11.4h28v2.9H0zM0 17.1h28V20H0z"/><path fill="#3C3B6E" d="M15 7h13v8H15z"/><path fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" d="M18 9.5h.1M22 9.5h.1M26 9.5h.1M20 12.5h.1M24 12.5h.1"/></g><path fill="none" stroke="#fff" stroke-width="0.9" d="M0 20L28 0"/>',
+  de: '<path fill="#000" d="M0 0h28v6.67H0z"/><path fill="#DD0000" d="M0 6.67h28v6.67H0z"/><path fill="#FFCE00" d="M0 13.33h28V20H0z"/>',
+  es: '<path fill="#AA151B" d="M0 0h28v20H0z"/><path fill="#F1BF00" d="M0 5h28v10H0z"/>',
+  fr: '<path fill="#002395" d="M0 0h9.33v20H0z"/><path fill="#fff" d="M9.33 0h9.34v20H9.33z"/><path fill="#ED2939" d="M18.67 0H28v20h-9.33z"/>',
+  tr: '<path fill="#E30A17" d="M0 0h28v20H0z"/><circle cx="10.5" cy="10" r="5" fill="#fff"/><circle cx="11.9" cy="10" r="4" fill="#E30A17"/><path fill="#fff" d="M16.2 7.5l.59 1.69 1.79.04-1.43 1.08.52 1.71-1.47-1.02-1.47 1.02.52-1.71-1.43-1.08 1.79-.04z"/>'
+};
+function langFlag(tag) {
+  if (tag === 'auto') return navIcon('globe', 'ap-flag ap-globe');
+  var key = String(tag || '').split('-')[0].toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(LANG_FLAGS, key)) return '<svg class="ap-flag" viewBox="0 0 28 20" preserveAspectRatio="none" aria-hidden="true" focusable="false">' + LANG_FLAGS[key] + '</svg>';
+  var code = key.replace(/[^a-z]/g, '').slice(0, key.length === 3 ? 3 : 2).toUpperCase() || '?';
+  return '<span class="ap-flag ap-code" aria-hidden="true" data-no-tx>' + code + '</span>';
 }

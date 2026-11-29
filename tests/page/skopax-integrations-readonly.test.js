@@ -72,20 +72,20 @@ async function boot(role, hash, plugins, notices) {
   return {w: dom.window, doc: dom.window.document, errors, calls};
 }
 
-async function theConnectRowShowsForEverySignedInRoleOnly() {
+async function theIntegrationsPageIsInTheSettingsMenuForEverySignedInRoleOnly() {
   const seen = {};
   for (const role of ['anon', 'viewer', 'operator', 'admin']) {
     //given
     const t = await boot(role);
-    const row = t.doc.getElementById('tab-integrations');
+    const row = t.doc.getElementById('set-tab-integrations');
 
     //then
-    seen[role] = !!row && !row.hidden && row.closest('[data-grp]').dataset.grp;
+    seen[role] = !!row && !row.hidden;
     assert.deepStrictEqual(t.errors, []);
     t.w.close();
   }
-  assert.deepStrictEqual(seen, {anon: false, viewer: 'connect', operator: 'connect', admin: 'connect'});
-  return 'the Connect group has an Integrations row for viewers, operators and admins, and none without a login';
+  assert.deepStrictEqual(seen, {anon: false, viewer: true, operator: true, admin: true});
+  return 'Settings has an Integrations page for viewers, operators and admins, and none without a login';
 }
 
 async function aViewerOpensTheSamePageReadOnly() {
@@ -93,14 +93,15 @@ async function aViewerOpensTheSamePageReadOnly() {
   const {w, doc, errors, calls} = await boot('viewer');
 
   //when
-  doc.getElementById('tab-integrations').click();
+  doc.defaultView.setOpen('integrations');
   await wait(150);
 
   //then
-  assert.ok(!doc.getElementById('panel-integrations').hidden, 'the Integrations page shows');
-  assert.ok(doc.getElementById('adm-shell').hidden && !doc.getElementById('panel-integrations').closest('#adm-shell'), 'outside Admin');
-  assert.strictEqual(doc.getElementById('crumb-page').textContent, 'Integrations');
-  assert.strictEqual(doc.getElementById('tab-integrations').getAttribute('aria-current'), 'page');
+  assert.ok(!doc.getElementById('sp-integrations').hidden, 'the Integrations page shows');
+  assert.ok(!doc.getElementById('adm-shell').hidden && doc.getElementById('sp-integrations').closest('#adm-shell'), 'inside Settings');
+  assert.deepStrictEqual([...doc.querySelectorAll('#set-nav a.tab')].map((a) => a.dataset.set).filter((id) => !/^you-/.test(id)), ['integrations'], 'the only page outside You a non-admin sees');
+  assert.strictEqual(doc.getElementById('crumb-page').textContent, 'Settings \u203a Integrations');
+  assert.strictEqual(doc.getElementById('set-tab-integrations').getAttribute('aria-current'), 'page');
   assert.deepStrictEqual(calls.filter((c) => c[1].startsWith('/api/admin/plugins') || c[1].startsWith('/api/admin/custom-checks')), [], 'no admin reads');
   assert.ok(calls.some((c) => c[1] === '/api/integrations') && calls.some((c) => c[1] === '/api/integrations/custom-checks'));
   const box = doc.getElementById('integrations');
@@ -150,7 +151,7 @@ async function aReadOnlyRowShowsWhatIsConnectedAndOpensNothing() {
   assert.ok(!/\bView(ing)?\b/.test(tile.textContent), 'no View label');
   assert.strictEqual(tile.querySelector('.int-name').textContent, 'Prometheus');
   assert.strictEqual(tile.querySelector('.int-cat').textContent, 'Metrics');
-  assert.strictEqual(tile.querySelector('.int-blurb').textContent, 'Metrics');
+  assert.strictEqual(tile.querySelector('.int-blurb'), null, 'a read-only tile shows the same lines as an editable one');
   assert.strictEqual(tile.dataset.instances, '1');
   assert.ok(tile.querySelector('.int-dot.ok'), 'the state dot shows');
   assert.ok(!doc.querySelector('#integrations .int-itab, #integrations .int-icard'), 'no instance cards');
@@ -187,14 +188,14 @@ async function anAdminStillGetsTheEditablePage() {
   const {w, doc, errors, calls} = await boot('admin');
 
   //when
-  doc.getElementById('tab-integrations').click();
+  doc.defaultView.setOpen('integrations');
   await wait(150);
 
   //then
-  assert.ok(!doc.getElementById('panel-integrations').hidden);
-  assert.ok(doc.getElementById('adm-shell').hidden);
-  assert.strictEqual(doc.getElementById('crumb-page').textContent, 'Integrations');
-  assert.ok(!doc.querySelector('#adm-nav [data-tab="integrations"]'), 'Admin no longer lists an Integrations section');
+  assert.ok(!doc.getElementById('sp-integrations').hidden);
+  assert.ok(!doc.getElementById('adm-shell').hidden);
+  assert.strictEqual(doc.getElementById('crumb-page').textContent, 'Settings \u203a Integrations');
+  assert.ok(doc.querySelector('#set-nav [data-set="integrations"]'), 'Settings lists the Integrations page');
   assert.ok(calls.some((c) => c[1] === '/api/admin/plugins') && !calls.some((c) => c[1] === '/api/integrations'));
   assert.ok(doc.getElementById('int-add-btn') && !doc.querySelector('#integrations .int-ro-note'));
   assert.ok(!doc.querySelector('#integrations .int-tile.ro') && doc.querySelector('#integrations .int-tile .int-open').tagName === 'BUTTON');
@@ -204,7 +205,7 @@ async function anAdminStillGetsTheEditablePage() {
   assert.notStrictEqual(doc.querySelector('#integrations .int-switch').getAttribute('aria-disabled'), 'true');
   assert.deepStrictEqual(errors, []);
   w.close();
-  return 'an admin following the Connect Integrations row gets the editable page, and Admin no longer lists it';
+  return 'an admin opening Settings, Integrations gets the editable page';
 }
 
 async function aVisitorWithoutLoginCannotOpenIt() {
@@ -212,7 +213,7 @@ async function aVisitorWithoutLoginCannotOpenIt() {
   const {w, doc, errors, calls} = await boot('anon', '#t=integrations');
 
   //then
-  assert.ok(doc.getElementById('panel-integrations').hidden, 'the link falls back to the board');
+  assert.ok(doc.getElementById('sp-integrations').hidden, 'the link falls back to the board');
   assert.ok(!doc.getElementById('panel-anoms').hidden);
   assert.deepStrictEqual(calls.filter((c) => c[1].startsWith('/api/integrations')), []);
   assert.deepStrictEqual(errors, []);
@@ -279,7 +280,7 @@ async function theAddCustomMcpButtonShowsForAnAdminOnlyWhileTheMcpPluginServes()
   const btn = (t) => t.doc.querySelector('#integrations #int-add-mcp');
 
   //then
-  assert.ok(btn(admin) && btn(admin).textContent === '+ Add custom MCP' && btn(admin).classList.contains('btn') && btn(admin).previousElementSibling.classList.contains('int-picker'), 'an admin sees it next to + Add integration');
+  assert.ok(btn(admin) && btn(admin).textContent === '+ Add custom MCP' && btn(admin).classList.contains('btn') && btn(admin).nextElementSibling.classList.contains('int-picker'), 'an admin sees it next to + Add integration');
   assert.ok(!btn(viewer) && !viewer.doc.getElementById('int-add-btn'), 'a read-only viewer sees neither');
   assert.ok(!btn(without), 'hidden when the MCP server plug-in is not listed');
   assert.ok(!btn(down), 'hidden when the MCP server plug-in is unavailable');
@@ -308,14 +309,14 @@ async function anAdminSeesTheNoticesOnTheIntegrationsPage() {
   const admin = await boot('admin', '#t=integrations', null, notes);
   const viewer = await boot('viewer', '#t=integrations', null, notes);
   await wait(100);
-  const box = (d) => d.getElementById('int-notices');
+  const box = (d) => d.getElementById('adm-notices');
 
   //then
-  assert.ok(!box(admin.doc).hidden && box(admin.doc).textContent.includes('language pack of Demo'), 'an admin sees the notices strip on Connect > Integrations');
+  assert.ok(!box(admin.doc).hidden && box(admin.doc).textContent.includes('language pack of Demo'), 'an admin sees the notices strip on Settings > Integrations');
   assert.ok(box(viewer.doc).hidden && !box(viewer.doc).textContent, 'a viewer does not');
   assert.deepStrictEqual(admin.errors.concat(viewer.errors), []);
   admin.w.close(); viewer.w.close();
-  return 'the admin notices strip shows on Connect > Integrations for admins only';
+  return 'the admin notices strip shows on Settings > Integrations for admins only';
 }
 
 async function anAdminCanPreviewThePageAsReadOnlyFromTheSameDataOthersGet() {
@@ -349,6 +350,6 @@ async function anAdminCanPreviewThePageAsReadOnlyFromTheSameDataOthersGet() {
 }
 
 (async () => {
-  for (const t of [theConnectRowShowsForEverySignedInRoleOnly, aViewerOpensTheSamePageReadOnly, aReadOnlyRowShowsWhatIsConnectedAndOpensNothing, aReadOnlyRowWithSeveralInstancesShowsOnlyTheCount, anAdminStillGetsTheEditablePage,
+  for (const t of [theIntegrationsPageIsInTheSettingsMenuForEverySignedInRoleOnly, aViewerOpensTheSamePageReadOnly, aReadOnlyRowShowsWhatIsConnectedAndOpensNothing, aReadOnlyRowWithSeveralInstancesShowsOnlyTheCount, anAdminStillGetsTheEditablePage,
     aVisitorWithoutLoginCannotOpenIt, everyKnowledgeSourceCarriesABadgeInItsOwnCategoryAndSitsOnceInTheChip, aJiraOnlyInstallKeepsThePlainGridAndTheChip, theAddCustomMcpButtonShowsForAnAdminOnlyWhileTheMcpPluginServes, anAdminSeesTheNoticesOnTheIntegrationsPage, anAdminCanPreviewThePageAsReadOnlyFromTheSameDataOthersGet]) console.log('PASS ' + await t());
 })().catch((e) => { console.log('FAIL ' + e.message); console.error(e); process.exit(1); });

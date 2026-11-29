@@ -17,7 +17,7 @@ The job label is `job_name` and not `job` on purpose. Prometheus sets its own `j
 | `pyproject.toml` | The package, and the `skopax.plugins` entry point named `example-batch-jobs` that points at `skopax_batch_jobs:PLUGIN`. |
 | `skopax_batch_jobs/__init__.py` | The `Plugin`: seven fields, a Test connection, one check with a rule set, card types, card links, a knowledge entry and one page. It has no tool. |
 | `skopax_batch_jobs/batch_jobs.md` | The knowledge entry for the investigator: how to read the cards and which PromQL to run. |
-| `skopax_batch_jobs/panel.js` | The script of the Example batch jobs page in the sidebar's Observe group: one table per group, one row per job. |
+| `skopax_batch_jobs/panel.js` | The script of the Example batch jobs page in the sidebar's Plug-ins group: one table per group, one row per job. |
 | `skopax_batch_jobs/icon.svg` | The icon on the Integrations tile and in the sidebar. |
 | `tests/test_batch_jobs.py` | Unit tests that run the check and Test connection with a fake Prometheus. |
 | `Dockerfile` | A layer image: the Skopax image with this plug-in added. |
@@ -57,10 +57,10 @@ The page has its own suite, `tests/page/skopax-batch-jobs-panel.test.js`, which 
 As for Hello, the layer image installs the plug-in in a Python build stage and copies it into the Skopax image's `site-packages`:
 
 ```sh
-docker build --build-arg SKOPAX_VERSION=0.7.11 -t skopax-batch-jobs examples/batch-jobs-plugin
+docker build --build-arg SKOPAX_VERSION=0.8.0 -t skopax-batch-jobs examples/batch-jobs-plugin
 ```
 
-Pin `SKOPAX_VERSION` to the Skopax release you run. Example batch jobs is then listed in Connect > Integrations next to the built-in Batch jobs; add a Prometheus instance first, then one instance per set of jobs.
+Pin `SKOPAX_VERSION` to the Skopax release you run. Example batch jobs is then listed in Settings > Integrations next to the built-in Batch jobs; add a Prometheus instance first, then one instance per set of jobs.
 
 ## Licence
 

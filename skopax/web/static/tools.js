@@ -4,7 +4,7 @@ var TOOL_TRIGGERS = {check: 'Checks', cards: 'Cards', action: 'Investigate', ask
 var TOOL_COLUMNS = [
   {id: 'name', label: 'Tool'}, {id: 'calls', label: 'Calls', num: true}, {id: 'runs', label: 'Runs', num: true}, {id: 'errors', label: 'Errors', num: true},
   {id: 'held', label: 'Held', num: true}, {id: 'refused', label: 'Refused input', num: true}, {id: 'errorRate', label: 'Error rate', num: true}, {id: 'p50Ms', label: 'p50', num: true}, {id: 'p95Ms', label: 'p95', num: true}, {id: 'maxMs', label: 'Max', num: true},
-  {id: 'lastAt', label: 'Last used'}, {id: 'byTrigger', label: 'By run type', fixed: true}];
+  {id: 'lastAt', label: 'Last used', num: true}, {id: 'byTrigger', label: 'By run type', fixed: true}];
 var TOOL_HELD = {
   cause: 'the cause was left out and the note names the trigger',
   tag: 'the business-team tag was left out and the note names the team',
@@ -88,7 +88,7 @@ function toolRow(t) {
     '<td><code>' + esc(t.name) + '</code><span class="tkind">' + esc(TOOL_KINDS[t.kind] || t.kind) + '</span>' + toolState(t) + toolClusters(t) + '</td>' +
     '<td class="num">' + esc(String(t.calls)) + '</td><td class="num">' + esc(String(t.runs)) + '</td><td class="num">' + esc(String(t.errors)) + '</td><td class="num">' + esc(String(t.held || 0)) + '</td><td class="num">' + esc(String(t.refused || 0)) + '</td>' + toolRate(t) +
     '<td class="num">' + esc(toolMs(t.p50Ms)) + '</td><td class="num">' + esc(toolMs(t.p95Ms)) + '</td><td class="num">' + esc(toolMs(t.maxMs)) + '</td>' +
-    '<td class="when">' + last + '</td><td class="ttrig">' + toolTriggers(t) + '</td></tr>';
+    '<td class="when num">' + last + '</td><td class="ttrig">' + toolTriggers(t) + '</td></tr>';
   return row + '<tr class="tool-more"' + (open ? '' : ' hidden') + '><td colspan="' + TOOL_COLUMNS.length + '">' + toolMore(t) + '</td></tr>';
 }
 function toolHead() {
@@ -192,7 +192,7 @@ function mcpCommand(info) {
 function mcpStateHtml(info) {
   var off = info.on === false, ready = !off && info.enabled;
   var pill = off ? 'Off' : ready ? 'On' : 'Not set up yet';
-  var note = off ? 'The MCP server is turned off in Admin \u203a Features; it refuses every call until an admin turns it back on.' : ready ? 'Server address ' + info.url : 'MCP answers once single sign-on is set up and on (Admin \u203a Access & sign-in).';
+  var note = off ? 'The MCP server is turned off in Settings \u203a Access \u203a MCP server; it refuses every call until an admin turns it back on.' : ready ? 'Server address ' + info.url : 'MCP answers once single sign-on is set up and on (Settings \u203a Access \u203a Single sign-on).';
   return '<p class="mcp-state"><span class="st ' + (ready ? 'k-ok' : 'k-warn') + '">' + esc(pill) + '</span><span class="muted">' + esc(note) + '</span></p>';
 }
 function mcpInfoHtml(info) {

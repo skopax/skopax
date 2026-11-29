@@ -25,6 +25,38 @@ ROLES = {'scope': 'jira_scope_field', 'points': 'jira_points_field', 'developer'
 ACCOUNT_ID = re.compile(r'\d{1,12}:[A-Za-z0-9-]{4,64}|[0-9a-f]{24}')
 EMAIL = re.compile(r'[^@\s]{1,64}@[^@\s]{1,190}')
 FIELD_ID = re.compile(r'customfield_\d{1,12}|[a-z][A-Za-z0-9_]{0,40}')
+AUTO_PROJECT = re.compile(r'[A-Z][A-Z0-9]{1,9}')
+AUTO_EPIC = re.compile(r'[A-Z][A-Z0-9]{1,9}-[0-9]{1,9}')
+AUTO_ACCOUNT = re.compile(r'[A-Za-z0-9:_-]{1,128}')
+AUTO_LABEL = re.compile(r'[A-Za-z0-9_.:-]{1,100}')
+AUTO_NAME = re.compile(r'[\w.&/()+-]+(?: [\w.&/()+-]+)*')
+AUTO_SERVICE = re.compile(r'[\w.:/@+-]+(?: [\w.:/@+-]+)*')
+AUTO_PRIORITY = re.compile(r'(critical|crit|high|warning|warn)=(.+)')
+AUTO_NAME_MAX = 100
+AUTO_LISTS = {'jira.auto-services': (AUTO_SERVICE, 100, 100), 'jira.auto-skip-services': (AUTO_SERVICE, 100, 100), 'jira.auto-labels': (AUTO_LABEL, 100, 20), 'jira.auto-components': (AUTO_NAME, 100, 20)}
+AUTO_TEXTS = {'jira.auto-project': AUTO_PROJECT, 'jira.auto-epic': AUTO_EPIC, 'jira.auto-assignee': AUTO_ACCOUNT, 'jira.auto-issue-type': AUTO_NAME}
+AUTO_SEV_NAMES = {'critical': 'crit', 'crit': 'crit', 'high': 'high', 'warning': 'warn', 'warn': 'warn'}
+
+
+def auto_text_ok(key: str, text: str) -> bool:
+    return not text or (len(text) <= AUTO_NAME_MAX and bool(AUTO_TEXTS[key].fullmatch(text.upper() if key in ('jira.auto-project', 'jira.auto-epic') else text)) and text.isprintable())
+
+
+def auto_entries_ok(key: str, entries) -> bool:
+    rule, longest, most = AUTO_LISTS[key]
+    return len(entries) <= most and all(len(e) <= longest and e.isprintable() and bool(rule.fullmatch(e)) for e in entries)
+
+
+def auto_priorities(entries) -> tuple[dict[str, str], list[str]]:
+    found, bad = {}, []
+    for entry in entries:
+        m = AUTO_PRIORITY.fullmatch(entry.strip())
+        name = m[2].strip() if m else ''
+        if not m or len(name) > AUTO_NAME_MAX or not name.isprintable() or not AUTO_NAME.fullmatch(name):
+            bad.append(entry)
+            continue
+        found[AUTO_SEV_NAMES[m[1]]] = name
+    return found, bad
 
 
 def field_id_ok(text: str) -> bool:
