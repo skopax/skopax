@@ -1,3 +1,4 @@
+import functools
 import json
 import logging
 import secrets
@@ -29,6 +30,7 @@ DIGEST_MAX = 20_000
 MARKER_BYTES = 8
 USE = 'guard'
 FIELD = 'investigate_guard_model'
+SECOND_FIELD = 'investigate_guard_second_model'
 PASS, REFUSE, MASK, HOLD = 'pass', 'refuse', 'mask', 'hold'
 QUESTION, ANSWER = 'question', 'answer'
 VERDICTS = {QUESTION: (PASS, REFUSE), ANSWER: (PASS, MASK, HOLD)}
@@ -66,10 +68,11 @@ class Failed(Exception):
 
 
 class Declined(Exception):
-    def __init__(self, model: str, usd: float):
+    def __init__(self, model: str, usd: float, write: Callable[[str], None] | None = None):
         super().__init__(DECLINED)
         self.model = model
         self.usd = usd
+        self.write = write or (lambda category: None)
 
 
 def provider_said(e: BaseException) -> str:
@@ -90,6 +93,7 @@ class Check:
     failure: str | None
     category: str = NONE
     declined: bool = False
+    second: bool = False
 
 
 def hidden(answer: str, spans: tuple[str, ...]) -> list[tuple[int, int]]:
@@ -179,6 +183,10 @@ class Guard:
         return str(getattr(self.settings, FIELD, '') or '').strip()
 
     @property
+    def second_chosen(self) -> str:
+        return str(getattr(self.settings, SECOND_FIELD, '') or '').strip()
+
+    @property
     def checks_questions(self) -> bool:
         return bool(self.settings.guard_check_questions) and bool(self.chosen)
 
@@ -212,15 +220,29 @@ class Guard:
         if not self.chosen:
             return msg('guard.no_model')
         try:
-            provider, model, fallback = route(self, FIELD, USE)
-            if fallback or not self.clients.keyed(provider):
-                return msg('guard.no_key', owner=label_of(provider), model=model)
-            if not priced(model):
-                return msg('guard.no_price', model=model)
+            found = self._unusable(FIELD)
         except Exception as e:
             log.warning('guard route could not be read: %s', error_kind(e))
             return msg('guard.failed', failure=API + type(e).__name__)
+        if found:
+            return found
+        if self.second_chosen:
+            try:
+                found = self._unusable(SECOND_FIELD)
+            except Exception as e:
+                log.warning('guard second model route could not be read: %s', error_kind(e))
+                found = None
+            if found:
+                return found
         return msg('guard.failed', failure=f'{self.last_failure}: {self.last_said}' if self.last_said else self.last_failure) if self.last_failure else None
+
+    def _unusable(self, field: str) -> str | None:
+        provider, model, fallback = route(self, field, USE)
+        if fallback or not self.clients.keyed(provider):
+            return msg('guard.no_key', owner=label_of(provider), model=model)
+        if not priced(model):
+            return msg('guard.no_price', model=model)
+        return None
 
     def _check(self, check: str, run_id: str, inputs: tuple[tuple[str, str], ...], answer: str = '') -> Check:
         started = time.monotonic()
@@ -231,8 +253,7 @@ class Guard:
                 verdict, spans = masked(answer, spans)
         except Declined as e:
             self.last_failure, self.last_said = None, ''
-            log.info('the guard model declined to judge a %s, which counts as an objection', check)
-            return Check(CLOSED[check], DECLINED, (), e.usd, int((time.monotonic() - started) * 1000), e.model, None, OTHER, True)
+            return self._after_decline(check, run_id, inputs, answer, e, started)
         except Failed as e:
             self.last_failure, self.last_said = e.code, e.said
             log.warning('guard %s check failed: %s', check, e.code)
@@ -244,8 +265,46 @@ class Guard:
         self.last_failure, self.last_said = None, ''
         return Check(verdict, reason, spans, usd, int((time.monotonic() - started) * 1000), model, None, category)
 
-    def _ask(self, check: str, run_id: str, inputs: tuple[tuple[str, str], ...]) -> tuple[str, float, str, str, str, tuple[str, ...]]:
-        provider, model, fallback = route(self, FIELD, USE)
+    def _after_decline(self, check: str, run_id: str, inputs: tuple[tuple[str, str], ...], answer: str, e: Declined, started: float) -> Check:
+        usd = e.usd
+        category = OTHER
+        judged = None
+        try:
+            if self.second_chosen and self._distinct():
+                try:
+                    model, more, verdict, found, reason, spans = self._ask(check, run_id, inputs, SECOND_FIELD, True)
+                    usd += more
+                    if verdict == MASK:
+                        verdict, spans = masked(answer, spans)
+                    judged = (verdict, reason, spans, model, found)
+                    category = NONE
+                except Declined as d:
+                    usd += d.usd
+                    log.info('the second guard model also declined to judge a %s', check)
+                except Failed as f:
+                    usd += f.usd
+                    log.warning('the second guard model check failed: %s', f.code)
+                except Exception as x:
+                    log.warning('the second guard model check failed unexpectedly: %s', error_kind(x))
+        except Exception as x:
+            log.warning('the second guard model could not be used: %s', error_kind(x))
+        finally:
+            e.write(category)
+        ms = int((time.monotonic() - started) * 1000)
+        if judged is None:
+            log.info('the guard model declined to judge a %s, which counts as an objection', check)
+            return Check(CLOSED[check], DECLINED, (), usd, ms, e.model, None, OTHER, True)
+        verdict, reason, spans, model, found = judged
+        log.info('a second guard model judged a %s after the first declined', check)
+        return Check(verdict, reason, spans, usd, ms, model, None, found, False, True)
+
+    def _distinct(self) -> bool:
+        first = route(self, FIELD, USE)
+        second = route(self, SECOND_FIELD, USE)
+        return bool(second[1]) and first[:2] != second[:2]
+
+    def _ask(self, check: str, run_id: str, inputs: tuple[tuple[str, str], ...], field: str = FIELD, second: bool = False) -> tuple[str, float, str, str, str, tuple[str, ...]]:
+        provider, model, fallback = route(self, field, USE)
         if not model or fallback:
             raise Failed(NO_KEY)
         if not self.clients.keyed(provider):
@@ -271,17 +330,24 @@ class Guard:
         except Exception:
             raise Failed(NO_PRICE) from None
         if resp.stop == DECLINED_END:
-            self._spend(day, usd, ai.provider, model, resp.usage, priced_as, check, run_id, OTHER)
-            raise Declined(model, usd)
+            self._charge(day, usd)
+            write = functools.partial(self._row, day, usd, ai.provider, model, resp.usage, priced_as, check, run_id, declined=True, second=second, unjudged=second)
+            if second:
+                write(NONE)
+                raise Declined(model, usd)
+            if not self.second_chosen:
+                write(OTHER)
+                raise Declined(model, usd)
+            raise Declined(model, usd, write)
         if resp.stop not in NORMAL_END:
-            self._spend(day, usd, ai.provider, model, resp.usage, priced_as, check, run_id, OTHER)
+            self._spend(day, usd, ai.provider, model, resp.usage, priced_as, check, run_id, NONE if second else OTHER, second=second, unjudged=second)
             raise Failed(SCHEMA, usd)
         try:
             verdict, category, reason, spans = self._read(check, resp.texts, marker, usd)
         except Failed:
-            self._spend(day, usd, ai.provider, model, resp.usage, priced_as, check, run_id, OTHER)
+            self._spend(day, usd, ai.provider, model, resp.usage, priced_as, check, run_id, NONE if second else OTHER, second=second, unjudged=second)
             raise
-        self._spend(day, usd, ai.provider, model, resp.usage, priced_as, check, run_id, category)
+        self._spend(day, usd, ai.provider, model, resp.usage, priced_as, check, run_id, category, second=second)
         return model, usd, verdict, category, reason, spans
 
     def _read(self, check: str, texts, marker: str, usd: float) -> tuple[str, str, str, tuple[str, ...]]:
@@ -297,13 +363,19 @@ class Guard:
         said = outward(reason.replace(marker, '')).strip()[:REASON_LIMIT]
         return verdict, category, said, tuple(spans) if verdict == MASK else ()
 
-    def _spend(self, day: str, usd: float, provider: str, model: str, usage, priced_as: str | None, check: str, run_id: str, category: str = NONE) -> None:
+    def _spend(self, day: str, usd: float, provider: str, model: str, usage, priced_as: str | None, check: str, run_id: str, category: str = NONE, declined: bool = False, second: bool = False, unjudged: bool = False) -> None:
+        self._charge(day, usd)
+        self._row(day, usd, provider, model, usage, priced_as, check, run_id, category, declined, second, unjudged)
+
+    def _charge(self, day: str, usd: float) -> None:
         try:
             self.store.add_spend(day, usd)
         except Exception as e:
             log.warning('guard spend not added: %s', error_kind(e))
+
+    def _row(self, day: str, usd: float, provider: str, model: str, usage, priced_as: str | None, check: str, run_id: str, category: str = NONE, declined: bool = False, second: bool = False, unjudged: bool = False) -> None:
         try:
-            self.store.add_ledger({'source': USE, 'use': USE, 'guardFor': check, 'guardRun': run_id, 'guardCategory': category if category in CATEGORIES else OTHER, 'day': day, 'provider': provider, 'model': model,
+            self.store.add_ledger({'source': USE, 'use': USE, 'guardFor': check, 'guardRun': run_id, 'guardCategory': category if category in CATEGORIES else OTHER} | ({'guardDeclined': True} if declined else {}) | ({'guardSecond': True} if second else {}) | ({'guardSecondUnjudged': True} if second and unjudged else {}) | {'day': day, 'provider': provider, 'model': model,
                                    'effort': None if provider == pricing.OPENAI else EFFORT, 'runId': None, 'actionId': None, 'keys': [], 'by': None,
                                    **pricing.split(priced_as or model, usage)} | ({'pricedAs': priced_as} if priced_as else {}))
         except Exception as e:

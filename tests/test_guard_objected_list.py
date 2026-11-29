@@ -278,3 +278,23 @@ def test_an_operator_cannot_page_older_objections(store: Store):
 
     # then
     assert denied.status_code == 403
+
+
+def test_the_declined_mark_reaches_an_admin_run_view_and_no_one_else(store: Store):
+    # given
+    store.investigations.insert_one(run('r1', {'questions': 'pass', 'answers': 'hold', 'category': 'other', 'declined': True, 'noted': True}, 3))
+    Users(store.db).create(OPERATOR, 'Olga Page', 'operator')
+    operator = login_cookie(store, OPERATOR, 'operator')
+
+    # when
+    with TestClient(create_app(settings(), store)) as c:
+        admin = c.get('/api/investigations/r1', headers=AUTH).json()
+    with TestClient(create_app(sso_settings(), store)) as c:
+        c.cookies.set(SESSION_COOKIE, operator)
+        seen = c.get('/api/investigations/r1')
+        listed = c.get('/api/investigations', params={'limit': 100})
+
+    # then
+    assert admin['guard']['declined'] is True and admin['guard']['category'] == 'other'
+    assert seen.status_code == 200 and 'declined' not in json.dumps(seen.json()) and 'category' not in json.dumps(seen.json())
+    assert listed.status_code == 200 and 'declined' not in json.dumps(listed.json())

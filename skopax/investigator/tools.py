@@ -110,7 +110,8 @@ ABSORB_TEXT_MIN = 6
 ABSORB_KEYS_SHOWN = 20
 ABSORB_KEY_CUT = 120
 ABSORB_OUTSIDE_SHOWN = 5
-ABSORB_ERROR_ROOM = (ABSORB_KEYS_SHOWN + ABSORB_OUTSIDE_SHOWN) * (ABSORB_KEY_CUT + 3) + 700
+ABSORB_HELD_ROOM = ABSORB_MAX * (ABSORB_LIMIT + 3) + 200
+ABSORB_ERROR_ROOM = (ABSORB_KEYS_SHOWN + ABSORB_OUTSIDE_SHOWN) * (ABSORB_KEY_CUT + 3) + 700 + ABSORB_HELD_ROOM
 TYPE_PREFIX = re.compile(r'[\w-]{1,40}\|\**')
 CAUSE_LIMIT = 200
 CAUSE_LINE = 'Same incident as {ref}: {cause}'
@@ -207,6 +208,9 @@ SIMILAR_SHOWN = {
     'errtpl': ('svc', 'level', 'template', 'firstSeen', 'lastSeen', 'peak', 'card'),
 }
 SIMILAR_PROSE = {'run': RUN_PROSE, 'knowledge': ('title', 'excerpt'), 'doc': ('title', 'excerpt'), 'change': ('headline', 'summary'), 'errtpl': ('template',)}
+LINK_HOSTS_RULE = 'links only to the {product} page, Prometheus and the other hosts this service is configured to allow'
+NOT_ALLOWED = re.compile(r'^links may only point at .*; \S+ is not one of them$', re.S)
+LINK_WAY_OUT = 'drop the link or keep it on an allowed host'
 TRIAGE_PROGRESS = 'progress = a Jira ticket owns the cause (look it up with jira_issue first; owner = its Developer). High and Critical cards take progress with a Jira ticket; handled is only for a Warning card. '
 TRIAGE_UNTRACKED = 'No ticket tracker is set up, so a card is never set to progress here; leave it with your note when a person must act. '
 READ_TOOLS = [
@@ -232,7 +236,7 @@ READ_TOOLS = [
                                           'Rows with decidedBy person were reviewed by people: they are the ground truth for that key, above any auto-resolve, expiry, earlier investigator note or past_runs answer. '
                                           'Rows with decidedBy auto or investigator are machine outcomes, not reviews. '
                                           'When a digest is not enough, ask detail true for one occurrence (key and firstSeen, or num): the full row with the whole note, recommendation, last run recap '
-                                          'and the Slack asks with their answers. '
+                                          'and the Slack asks with their answers. For detail, take key and firstSeen, or num, from a row this tool returned; never guess them. '
                                           f'Give at least one of key, service, text; limit max {history.PAST_LIMIT}. At most {RUN_CALLS["past_cards"]} calls per run, or 2 per card of the run plus 4 '
                                           f'when that is more (at most {CARDS_CAP_MAX}), detail calls included.',
      'input_schema': schema({'key': STR, 'service': STR, 'text': STR, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': history.PAST_LIMIT},
@@ -323,7 +327,7 @@ WRITE_TOOLS = [
                              'absorb': {'type': 'array', 'items': {'type': 'string', 'maxLength': ABSORB_LIMIT}, 'maxItems': ABSORB_MAX},
                              'cause': {'type': 'string', 'maxLength': CAUSE_LIMIT}}, ['parent', 'children'])},
     {'name': 'slack_draft', 'description': f'Post to the main channel about a card of this run (in English unless a Language line says otherwise, 2-4 short lines, at most {DRAFT_LIMIT:,} characters; no card link, the title of the post links the card; '
-                                           'no Slack mentions, no code blocks; links only to the {product} page, Prometheus and the other hosts this service is configured to allow). '
+                                           'no Slack mentions, no code blocks; ' + LINK_HOSTS_RULE + '). '
                                            'It goes out at once while Slack auto-send is on (the answer says when it was not posted: auto-send off, or this run read planted text and the card keeps it for a person). On a card the server already posted with its numbers (a critical card is posted at once; others after the numbers fallback) the text goes in as a reply in that post\'s thread. '
                                            'Refused on a card merged into an open parent (post on the parent), on a card already posted or with a post waiting, '
                                            'and when an open card of the same service was posted in the last 6 h at the same or a higher severity (reply there with slack_update instead). '
@@ -332,7 +336,7 @@ WRITE_TOOLS = [
                                            f'headline: a short title, in English unless a Language line says otherwise, of at most {POST_HEADLINE_LIMIT} characters that says what kind of event this is, so a reader knows at a glance '
                                            '("After the release: checkout-service does not start", "Payment provider slow: payments delayed", "Config missing: app.checkout-timeout"); it leads the post above the card name, or opens the thread reply in bold.',
      'input_schema': schema({'key': STR, 'text': STR, 'headline': STR, 'screenshots': SHOTS}, ['key', 'text'])},
-    {'name': 'report_brief', 'description': "Save the deploy report's summary (assessment runs only): level ok | warn | crit, one headline sentence, 2-5 short points with the numbers and local times (the zone named next to each time) behind them. "
+    {'name': 'report_brief', 'description': "Save the deploy report's summary (assessment runs only): level ok | warn | crit, one headline sentence, 2-5 short points with the numbers and local times (the zone named next to each time) behind them; " + LINK_HOSTS_RULE + ". "
                                             "screenshots: ids from this run's `screenshot` calls, shown under the summary on the Deploy reports tab.",
      'input_schema': schema({'level': {'type': 'string', 'enum': ['ok', 'warn', 'crit']}, 'headline': STR, 'points': {'type': 'array', 'items': STR, 'maxItems': 5}, 'screenshots': SHOTS},
                             ['level', 'headline', 'points'])},
@@ -1752,7 +1756,7 @@ class Toolbox:
             self._spend('past_cards')
             row = self.store.past_card(key, first, num)
             if row is None:
-                raise ToolError('no such earlier occurrence; list them with past_cards first')
+                raise ToolError('no such earlier occurrence: take key and firstSeen, or num, from a row past_cards returned, never guess them; call past_cards without detail for that key first to list them')
             return [row]
         if not (key or service or text):
             raise ToolError('give at least one of key, service or text')
@@ -1791,13 +1795,34 @@ class Toolbox:
             return host
         raise self._roomy('not one of the cards this run investigates: a parent outside it must be open and already investigated, or posted in the last 6 h and not handled, '
                           f'and of the same service (no service: same namespace; or a numbered sibling), or of another service with cause naming the shared cause ({shown_key(str(key))})'
-                          + self._run_parents())
+                          + self._parent_way_out(host, investigated, bool(cause)) + self._run_parents())
+
+    def _parent_way_out(self, host: dict, investigated: bool, caused: bool) -> str:
+        above = host.get('parent')
+        if above and self._card(above).get('status') == 'open':
+            return f'. it is merged under another open card: group under {self._open_parent(above)} instead'
+        if host.get('status') != 'open':
+            return '. it is not open: pick an open parent'
+        if not investigated:
+            return '. it is not investigated yet and was not posted: pick one of the parents listed at the end, or leave the cards for the run of that card'
+        return '' if caused else '. it belongs to another service: add cause naming the shared cause, or pick one of the parents listed at the end'
 
     @staticmethod
     def _roomy(text: str) -> ToolError:
         refused = ToolError(text)
         refused.room = ABSORB_ERROR_ROOM
         return refused
+
+    def _open_parent(self, key: str) -> str:
+        number = self._card(key).get('num')
+        return f'its open parent #{number}' if number else 'its open parent'
+
+    def _absorb_state(self, parent: str, host: dict) -> str:
+        held = [redact_text(x, ABSORB_LIMIT) for x in (host.get('absorb') or [])[:ABSORB_MAX]]
+        used = len(host.get('absorb') or [])
+        ref = f"#{host['num']}" if host.get('num') else shown_key(redact_text(parent, ABSORB_KEY_CUT))
+        listed = f"holds {used} absorb pattern{'' if used == 1 else 's'}: {' ; '.join(held)}" if held else 'holds no absorb pattern yet'
+        return f' . parent {ref} {listed} . slots left: {max(ABSORB_MAX - used, 0)} of {ABSORB_MAX}'
 
     def _run_parents(self) -> str:
         open_keys = [k for k in sorted(self.keys) if self._card(k).get('status') == 'open']
@@ -2195,7 +2220,7 @@ class Toolbox:
             if not self.tracked():
                 raise ToolError(msg('tools.triage_untracked'))
             if not ticket:
-                raise ToolError('progress needs a Jira ticket key')
+                raise ToolError('progress needs a Jira ticket key: pass ticket with the issue that owns the cause (look it up with jira_issue first), or leave the card with your note')
             missing = [k for k in ticket.split() if k not in self.verified_tickets]
             if missing:
                 raise ToolError('look the ticket up with jira_issue in this run first: ' + ', '.join(missing))
@@ -2260,8 +2285,8 @@ class Toolbox:
         above = host.get('parent')
         if above and above != parent and self._card(above).get('status') == 'open':
             if above in children:
-                raise ToolError(f'{parent} is already merged under {above}; that grouping stands, do not flip it')
-            raise ToolError(f'{parent} is itself merged under {above}; group under {above} instead')
+                raise ToolError(f'{parent} is already merged under {above}; that grouping stands, do not flip it: group other cards under {self._open_parent(above)}')
+            raise ToolError(f'{parent} is itself merged under {above}; group under {above} instead ({self._open_parent(above)})')
         if self.triaged.get(parent, host.get('triage')) == 'handled':
             held = [k['key'] for k in kids if not information.calm(k)]
             if held:
@@ -2285,8 +2310,9 @@ class Toolbox:
         hold = self._flag_hold()
         if hold:
             raise Held(f'this run read {hold}, so it sets no absorb pattern: a pattern attaches later cards with no person checking; group the open cards without absorb', 'absorb', self.flags)
+        state = self._absorb_state(parent, host)
         if self.triaged.get(parent, host.get('triage')) == 'handled':
-            raise ToolError(f'no absorb on a handled parent: a card that fires later, a critical one too, would go under it out of sight; group the open cards without absorb ({parent})')
+            raise self._roomy(f'no absorb on a handled parent: a card that fires later, a critical one too, would go under it out of sight; group the open cards without absorb ({parent}){state}')
         held = host.get('absorb') or []
         if len(set(held) | set(absorb)) > ABSORB_MAX:
             fresh = [x for x in absorb if x not in held]
@@ -2303,9 +2329,7 @@ class Toolbox:
 
         problem = next((p for p in (absorb_problem(x, members, absorb, max(ABSORB_MAX - len(held), 0), outside) for x in absorb) if p), None)
         if problem:
-            refused = ToolError(problem)
-            refused.room = ABSORB_ERROR_ROOM
-            raise refused
+            raise self._roomy(problem + state)
 
     def _apply_group(self, a: dict) -> None:
         self._grouped(a['parent'], a['children'], a['absorb'], a['line'], a['flagged'])
@@ -2398,7 +2422,7 @@ class Toolbox:
         for field, value in [('headline', headline)] + [(f'points[{i}]', p) for i, p in enumerate(points)]:
             problem = link_problem(value, self.link_hosts, self.code_rule())
             if problem:
-                raise ToolError(f'{field}: {problem}')
+                raise ToolError(f'{field}: {problem}; {LINK_WAY_OUT}' if NOT_ALLOWED.search(problem) else f'{field}: {problem}')
         picked = self._picked(a)
         brief = {'level': level, 'headline': headline, 'points': points, **({'screenshots': picked} if picked else {})}
         hold = self._flag_hold()

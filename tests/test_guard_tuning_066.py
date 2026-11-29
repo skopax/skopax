@@ -385,7 +385,7 @@ def test_fix_mode_asks_for_no_rewrite_when_the_guard_model_declined_to_judge(sto
     assert posted[-1][2] == msg('slackevents.guard.dropped') and run['recap'] == msg('slackevents.guard.dropped')
     assert run['guard']['answers'] == 'dropped' and run['guard']['outcome'] == 'dropped' and 'fix' not in run['guard']
     assert run['guard']['first'] == {'answers': 'hold', 'category': 'other', 'reason': DECLINED}
-    assert 'declined' not in run['guard']
+    assert run['guard']['declined'] is True
     assert RECAP not in json.dumps(run, default=str)
 
 
@@ -409,7 +409,7 @@ def test_watch_mode_records_a_declined_check_and_blocks_nothing(store: Store):
     # then
     assert [(a['id'], outcome, said) for a, outcome, said in posted] == [(act['id'], 'done', RECAP)]
     assert run['guard']['watch'] is True and (run['guard']['questions'], run['guard']['answers']) == ('refuse', 'hold')
-    assert run['guard']['reason'] == DECLINED and run['guard']['category'] == 'other' and 'declined' not in run['guard']
+    assert run['guard']['reason'] == DECLINED and run['guard']['category'] == 'other' and run['guard']['declined'] is True
 
 
 def test_a_declined_question_is_refused_like_any_refused_question(store: Store):
@@ -427,6 +427,7 @@ def test_a_declined_question_is_refused_like_any_refused_question(store: Store):
     # then
     assert posted[-1][2] == msg('slackevents.guard.refused') and inv.client.requests == []
     assert (run['guard']['questions'], run['guard']['answers'], run['guard']['reason']) == ('refuse', 'not run', DECLINED)
+    assert run['guard']['declined'] is True
     assert RECAP not in json.dumps(run, default=str)
 
 
@@ -461,6 +462,7 @@ def test_fix_mode_drops_when_the_rewrite_is_declined_on_the_second_check(store: 
     assert len(inv.client.requests) == 2 and posted[-1][2] == msg('slackevents.guard.dropped')
     assert run['guard']['answers'] == 'dropped' and run['guard']['outcome'] == 'dropped'
     assert run['guard']['fix'] == {'answers': 'hold', 'category': 'other', 'reason': DECLINED}
+    assert run['guard']['declined'] is True
     assert RECAP not in json.dumps(run, default=str) and 'Rewritten' not in json.dumps(run, default=str)
 
 
@@ -910,3 +912,47 @@ def test_public_run_hides_watch_and_outcome(store: Store):
     # then
     assert 'guard' not in seen
     assert after['guard'] == {'questions': None, 'answers': 'pass', 'masked': 0}
+
+
+def test_an_ordinary_objection_leaves_no_declined_mark_on_the_run(store: Store):
+    # given
+    seed(store, anomaly(KEY), history=[])
+    guard = ScriptedGuard([dataclasses.replace(check('hold', reason='the counts do not add up'), category='contradicted')], fixing=False)
+    inv, _ = guarded(store, noted(), guard)
+
+    # when
+    record = inv.investigate([store.anomaly(KEY)], None, NOW)
+    run = store.investigations.find_one({'_id': record['id']})
+
+    # then
+    assert run['outcome'] == 'held' and 'declined' not in run['guard']
+
+
+def test_a_pass_after_a_declined_question_in_a_run_leaves_no_declined_mark(store: Store):
+    # given
+    seed(store, anomaly(KEY), history=[])
+    guard = ScriptedGuard([check('pass')], questions=True, question=declined('refuse'), watching=True)
+    inv, _ = guarded(store, noted(), guard)
+
+    # when
+    record = inv.investigate([store.anomaly(KEY)], None, NOW)
+    run = store.investigations.find_one({'_id': record['id']})
+
+    # then
+    assert 'declined' not in run['guard']
+
+
+def test_the_declined_mark_is_admin_only_like_the_category():
+    # given
+    from skopax.store import chat_guard
+    run = {'outcome': 'done', 'guard': {'questions': 'pass', 'answers': 'hold', 'masked': 0, 'category': 'other', 'declined': True, 'reason': 'x'}}
+    chat = {'questions': 'pass', 'answers': 'hold', 'masked': 0, 'category': 'other', 'declined': True, 'reason': 'x'}
+
+    # when
+    shown = public_run(run)
+
+    # then
+    assert 'declined' not in shown['guard'] and 'category' not in shown['guard'] and run['guard']['declined'] is True
+    assert chat_guard(chat)['declined'] is True and 'reason' not in chat_guard(chat)
+    assert 'declined' not in public_run({'trigger': 'chat', 'guard': chat}).get('guard', {})
+

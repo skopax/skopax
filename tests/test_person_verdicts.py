@@ -365,7 +365,7 @@ def test_detail_returns_the_full_row_of_one_occurrence(store: Store):
     assert [(r['firstSeen'], r['recap'], r['decidedBy'], r['match']) for r in by_first] == [(ago(2 * DAY), long, 'person', 'detail')]
     assert [r['firstSeen'] for r in by_num] == [ago(DAY)], 'num alone gives its latest occurrence'
     assert missing == ('detail needs key and firstSeen, or num, of one occurrence from an earlier past_cards answer', True)
-    assert gone == ('no such earlier occurrence; list them with past_cards first', True)
+    assert gone[1] is True and gone[0].startswith('no such earlier occurrence: take key and firstSeen, or num, from a row past_cards returned')
 
 
 def test_a_detail_answer_is_still_scanned(store: Store):

@@ -2,6 +2,30 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.7.7 (2026-11-28)
+
+### Added
+
+- Guard samples page: Admin > Investigator has a Guard samples section right after the guard settings. Pick the days and the kind, press Load samples, open a row to read the full question, answer and tool data digest, download the loaded rows as JSON Lines, or delete all samples. Nothing is read until you press Load samples, and it is for admins only.
+- Guard measurement: `python -m skopax.guardmeasure` replays kept guard samples through one or more guard models, with the guard code of your install, and prints how each judged them: verdict counts, failed and declined checks, the samples where a model judged differently from the recorded verdict or from the other models, and, for samples you label, the false-hold and catch rates with a 95 % interval. It works with provider models or an OpenAI-compatible endpoint, has a hard spend cap (`--max-usd`, default 1.00), a dry run and a fake model, and needs no database. See [Measure the guard on your own answers](docs/setup.md#measure-the-guard-on-your-own-answers).
+- A second guard model, off by default (`investigate.guard-second-model`, `INVESTIGATE_GUARD_SECOND_MODEL`, Admin > Investigator > Models, right after the guard model). It is asked once, only when the guard model declines to judge, and its verdict then counts. If it is the same model, has no key or price, hits the daily cap, times out, answers in the wrong format or also declines, the decline stands. Costs counts the second opinions on the Guard line.
+- Weekly digest by mail, off by default (`investigate.weekly-digest`, `INVESTIGATE_WEEKLY_DIGEST`, Admin > Investigator > Spend and limits). Once a week, from Monday 08:00 in the install time zone, every active admin with an address gets the last full week's AI spend and its change, the runs and the busiest day, the 5 sources that cost most, the guard checks and objections per category, and the held answers still waiting. It holds counts only, no question, answer, card title or name, and needs a mail server.
+
+### Changed
+
+- A guard model that declines to judge is counted for admins as its own category, declined to judge, on Costs, in History and in the weekly digest, instead of under other. Guard calls recorded before the upgrade stay under other. People who are not admins still see only that the answer was held or the question refused.
+- Clearer investigator tool errors from the self-review:
+  - An ES|QL query that names a narrower form of a configured index pattern that matches no index now says to query the configured pattern and filter on the namespace or service field, instead of guessing an index name.
+  - `past_cards` says to take key and firstSeen, or num, from a row it returned before asking for detail.
+  - `report_brief` names the allowed link hosts in its description and in the refusal.
+  - A refused `group` names the parent's existing absorb patterns and the slots left, or which parent would be accepted.
+  - A `triage` to progress without a ticket says to pass the ticket of the issue that owns the cause.
+
+### Upgrading
+
+- Nothing to set and no migration; the new settings are off by default.
+- During a rolling update, a pod still on 0.7.6 shows a guard decline under other, and can show people who are not admins the raw declined mark in the run data until every pod runs 0.7.7. Finish the rollout promptly if that matters to you.
+
 ## 0.7.6 (2026-11-28)
 
 ### Fixed

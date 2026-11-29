@@ -15,6 +15,7 @@ LOWER_BOUND = re.compile(r'(@timestamp`?\s*(?:>=|>)\s*)(?:NOW\(\)\s*-\s*(\d+)\s*
 UNIT_HOURS = {'minute': 1 / 60, 'min': 1 / 60, 'hour': 1, 'h': 1, 'day': 24, 'd': 24, 'week': 168, 'w': 168}
 WINDOWS = (('day', 24, 'NOW() - 1 day'), ('hour', 1, 'NOW() - 1 hour'))
 MAX_INDICES = 3
+NAME_SHOWN = 80
 APM_EXTRA = ['logs-apm.error-*', 'metrics-apm.*']
 FROM_ALL = re.compile(r'^\s*FROM\s+(.+)$', re.I | re.S)
 METADATA_SPLIT = re.compile(r'\s+METADATA\s+', re.I)
@@ -345,7 +346,7 @@ def run_esql(ctx: Context, args: dict) -> object:
             earlier = yesterday(query, ctx.now, missing_names(e.detail), es) if DAY_STAMP.search(query) else None
             if earlier is not None:
                 return day_before(es, query, earlier, status, first, config, allowed)
-            raise ReadError(status, first + missing_hint(es, query, allowed), HINT_ROOM) from None
+            raise ReadError(status, first + missing_hint(es, query, allowed, config), HINT_ROOM) from None
         if e.unknown:
             raise ReadError(status, first + column_hint(es, query, e.unknown), HINT_ROOM) from None
         slow = e.status == 504 or e.timed_out
@@ -399,7 +400,7 @@ def day_before(es: Elastic | NodeElastic, query: str, earlier: str, status: int,
     try:
         rows = es.query(earlier, timeout=QUERY_S)
     except ElasticError as again:
-        raise ReadError(status, msg('esql.retry_day_before', first=first, again=answer(again.text, again.status, config), hint=missing_hint(es, query, allowed)), HINT_ROOM) from None
+        raise ReadError(status, msg('esql.retry_day_before', first=first, again=answer(again.text, again.status, config), hint=missing_hint(es, query, allowed, config)), HINT_ROOM) from None
     named, used = ', '.join(sources_of(query)), ', '.join(sources_of(earlier))
     return {'note': msg('esql.day_before_note', named=named, used=used), 'rows': rows}
 
@@ -425,12 +426,19 @@ def unserved_range(e: ElasticError) -> bool:
     return e.status in (400, 503) and not e.unknown and e.code in RANGE_KINDS
 
 
-def missing_hint(es: Elastic | NodeElastic, query: str, allowed: list[str]) -> str:
+def missing_hint(es: Elastic | NodeElastic, query: str, allowed: list[str], config: Mapping[str, str]) -> str:
     sources = sources_of(query)
     close = closest_patterns(sources, [x for x in es.index_patterns() if any(covered(x, p) for p in allowed)]) if sources else []
-    if not close:
+    tail = msg('esql.no_index', sources=', '.join(sources[:MAX_INDICES]), patterns=', '.join(close)) if close else ''
+    return tail + narrow_hint(sources, allowed, config)
+
+
+def narrow_hint(sources: tuple[str, ...], allowed: list[str], config: Mapping[str, str]) -> str:
+    narrower = [x for x in sources if '*' in x and x not in allowed and any(covered(x, p) for p in allowed)][:MAX_INDICES]
+    if not narrower:
         return ''
-    return msg('esql.no_index', sources=', '.join(sources[:MAX_INDICES]), patterns=', '.join(close))
+    patterns = list(dict.fromkeys(p for x in narrower for p in allowed if covered(x, p)))[:MAX_INDICES]
+    return msg('esql.no_index_narrow', sources=', '.join(x[:NAME_SHOWN] for x in narrower), patterns=', '.join(p[:NAME_SHOWN] for p in patterns), service=log_fields(config)['service'])
 
 
 def agent_sources(config: Mapping[str, str]) -> list[str]:

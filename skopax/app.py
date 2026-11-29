@@ -111,7 +111,7 @@ from skopax import mail as mail_out, noticemail
 from skopax.noticemail import NoticeMail
 from skopax.versioncheck import OFFSET_S as VERSION_OFFSET, PERIOD_S as VERSION_PERIOD, START_DELAY_S as VERSION_START_DELAY, VersionCheck, jitter_of
 from skopax.reminders import Reminders
-from skopax import costalert, followup, partmail, tagreport, warndigest
+from skopax import costalert, followup, partmail, tagreport, warndigest, weekdigest
 from skopax.followup import FollowUps
 from skopax.routes import TRIES, Echo, Refused as RouteRefused, Routes, finished as investigation_finished
 from skopax.models import NoticeMailIn, RouteSendIn, SsoIn, SsoTestIn, TestMailIn
@@ -798,6 +798,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     cost_alert = costalert.CostAlert(store, slack, lambda: settings.investigate_cost_alert_percent, lambda: settings.investigate_daily_usd, lambda: features.on('slack-autosend'), base_url,
                                     mail=partmail.PartMail(lambda: mail_out.mailer(runtime), lambda: True, dict, left_out=disabled_people),
                                     admins=lambda: costalert.admin_addresses(users.list()))
+    week_digest = weekdigest.WeekDigest(store, lambda: settings.investigate_weekly_digest, base_url, partmail.PartMail(lambda: mail_out.mailer(runtime), lambda: True, dict, left_out=disabled_people),
+                                        admins=lambda: costalert.admin_addresses(users.list()))
     clear_notes = ClearNotes(store, slack, settings.slack_clear_note_minutes, title_prefix=settings.jira_title_prefix)
     jira_links = JiraLinks(store, jira, settings.jira_links, notes, base_url, settings.jira_developer_field)
     backlinks = Backlinks(store, jira, base_url, mode=lambda: settings.jira_backlink, projects=live_projects,
@@ -1483,6 +1485,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         Job(tagreport.RUN, tagreport.PERIOD, tagreport.OFFSET, tag_report.run_once, lambda: tag_report.scheduled),
         Job(warndigest.RUN, warndigest.PERIOD, warndigest.OFFSET, warn_digest.run_once, lambda: warn_digest.scheduled),
         Job(costalert.RUN, costalert.PERIOD, costalert.OFFSET, cost_alert.run_once, lambda: cost_alert.scheduled),
+        Job(weekdigest.RUN, weekdigest.PERIOD, weekdigest.OFFSET, week_digest.run_once, lambda: week_digest.scheduled),
         Job(followup.RUN, followup.PERIOD, followup.OFFSET, follow_ups.run_once, lambda: follow_ups.enabled),
         Job('notice-mail', noticemail.PERIOD, noticemail.OFFSET, notice_mail.run_once, notice_mail.ready),
         Job(semantic_indexer.NAME, semantic_indexer.PERIOD, semantic_indexer.OFFSET, embed_indexer.run_once, embed_indexer.active, background=True),
@@ -1935,6 +1938,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     app.state.tag_report = tag_report
     app.state.warn_digest = warn_digest
     app.state.cost_alert = cost_alert
+    app.state.week_digest = week_digest
     app.state.follow_ups = follow_ups
     app.state.slack_people = slack_people
     app.state.auto_assign = auto_assign

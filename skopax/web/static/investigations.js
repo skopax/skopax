@@ -67,7 +67,7 @@ function heldProposedHtml(p) {
   if (!kinds.length) return '';
   return '<div class="held-proposed"><p class="muted">' + esc(tx('Held proposals')) + '</p><ul data-no-tx>' + kinds.map(function (k) { return '<li>' + esc(proposedLeaves(p[k], []).join(' \u00b7 ')) + '</li>'; }).join('') + '</ul></div>';
 }
-var GUARD_CATEGORY = {injection: 'followed instructions from the data', harmful: 'harmful advice', leak: 'secrets or personal data', contradicted: 'contradicted by the data', other: 'other'};
+var GUARD_CATEGORY = {injection: 'followed instructions from the data', harmful: 'harmful advice', leak: 'secrets or personal data', contradicted: 'contradicted by the data', other: 'other', declined: 'declined to judge'};
 function guardWhyHtml(why) { return '<span class="guard-why">, ' + esc(tx('because')) + ' <span data-no-tx>' + esc(why) + '</span></span>'; }
 function guardCategoryHtml(category) {
   return GUARD_CATEGORY[category] ? '<span class="guard-cat"> \u00b7 ' + esc(tx(GUARD_CATEGORY[category])) + '</span>' : '';
@@ -78,10 +78,13 @@ function guardFixHtml(full) {
   return '<span class="guard-fix">; ' + esc(tx(f.answers === 'pass' || f.answers === 'mask' ? 'the rewrite passed' : 'the rewrite was held too')) + (f.reason ? guardWhyHtml(f.reason) : '') + '</span>';
 }
 function guardMore(full) { return full ? (full.reason ? guardWhyHtml(full.reason) : '') + guardCategoryHtml(full.category) + guardFixHtml(full) : ''; }
+function guardSecondHtml(g) {
+  return guardAdmin() && g && g.second === true ? ' <span class="tag plain guard-second">' + esc(tx('second opinion')) + '</span>' : '';
+}
 function guardLineHtml(r) {
-  var full = GUARD_FULL[r.id], v = guardVerdict((full && full.guard) || guardOf(r));
+  var full = GUARD_FULL[r.id], g = (full && full.guard) || guardOf(r), v = guardVerdict(g);
   if (!v) return '';
-  return '<p class="guard-line" data-guard-run="' + esc(r.id) + '"><span class="guard-v">' + esc(tx(v)) + '</span>' + guardMore(full) + '</p>';
+  return '<p class="guard-line" data-guard-run="' + esc(r.id) + '"><span class="guard-v">' + esc(tx(v)) + '</span>' + guardSecondHtml(g) + guardMore(full) + '</p>';
 }
 function heldTextHtml(full) { return '<p class="held-text" data-no-tx>' + esc(full.text) + '</p>' + heldProposedHtml(full.proposed); }
 function heldSaidHtml(id, tag) { return '<' + tag + ' class="held-result" role="status" tabindex="-1">' + esc(GUARD_SAID[id] || '') + '</' + tag + '>'; }
@@ -113,8 +116,8 @@ function guardLoad(r) {
     var held = run.held && typeof run.held === 'object' ? run.held : {}, g = guardOf(run) || {};
     var fix = g.fix && typeof g.fix === 'object' ? {answers: g.fix.answers, reason: typeof g.fix.reason === 'string' ? g.fix.reason : ''} : null;
     GUARD_FULL[r.id] = {text: typeof held.text === 'string' ? held.text : null, reason: typeof g.reason === 'string' ? g.reason : '', proposed: held.proposed && typeof held.proposed === 'object' ? held.proposed : null,
-      category: typeof g.category === 'string' ? g.category : '', fix: fix,
-      guard: guardOf(run) ? {questions: g.questions, answers: g.answers, masked: g.masked, watch: g.watch === true, outcome: g.outcome, first: g.first, fix: fix} : null};
+      category: typeof g.category === 'string' ? (g.declined === true && g.category === 'other' ? 'declined' : g.category) : '', fix: fix,
+      guard: guardOf(run) ? {questions: g.questions, answers: g.answers, masked: g.masked, watch: g.watch === true, second: g.second === true, outcome: g.outcome, first: g.first, fix: fix} : null};
     guardFill(r.id);
   }, function () { delete GUARD_ASKED[r.id]; });
 }
