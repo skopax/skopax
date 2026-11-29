@@ -1031,7 +1031,8 @@ def test_the_gov_region_names_its_own_host_in_the_test(store: Store):
     result = atlas.test(context_of(runtime_of(store, api, {'region': 'gov'})))
 
     # then
-    assert result.ok and 'cloud.mongodbgov.com' in result.summary and {urlsplit(c[1]).netloc for c in api.calls} == {'cloud.mongodbgov.com'}
+    assert result.ok and result.summary.split(atlas.DOT)[0] == 'MongoDB Atlas cloud.mongodbgov.com'
+    assert {urlsplit(c[1]).netloc for c in api.calls} == {'cloud.mongodbgov.com'}
 
 
 def test_the_check_runs_in_the_background_so_the_foreground_grid_stays_as_it_is():
