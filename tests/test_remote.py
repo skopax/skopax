@@ -1172,3 +1172,22 @@ def test_a_context_given_to_the_tls_wire_is_left_as_it_was():
 
     # then
     assert wire.context is given and given.minimum_version == ssl.TLSVersion.MINIMUM_SUPPORTED
+
+
+def test_a_pinned_context_sets_its_tls_floor_itself(monkeypatch):
+    # given
+    set_to = []
+
+    class Watching(remote.PinnedContext):
+        def __setattr__(self, name, value):
+            if name == 'minimum_version':
+                set_to.append(value)
+            super().__setattr__(name, value)
+
+    monkeypatch.setattr(remote, 'PinnedContext', Watching)
+
+    # when
+    context = remote.pinned_context('')
+
+    # then
+    assert set_to == [ssl.TLSVersion.TLSv1_2] and context.minimum_version == ssl.TLSVersion.TLSv1_2

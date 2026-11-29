@@ -13,8 +13,16 @@ log = logging.getLogger('skopax.assign')
 
 NAME_LIMIT = 80
 WHAT_LIMIT = 200
-EMAIL = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')
+LOCAL_CHARS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._%+-')
+HOST_CHARS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-')
+TLD_CHARS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz')
 SENT, SAME, NONE, OFF, FAILED = 'sent', 'same', 'none', 'off', 'failed'
+
+
+def plain_email(text: str) -> bool:
+    local, at, domain = text.partition('@')
+    host, dot, tld = domain.rpartition('.')
+    return bool(at and dot and local and host and len(tld) >= 2 and LOCAL_CHARS.issuperset(local) and HOST_CHARS.issuperset(host) and TLD_CHARS.issuperset(tld))
 
 
 class Invalid(Authored, ValueError):
@@ -101,7 +109,7 @@ class Assigner:
         name, email = clean(name), str(email or '').strip() or None
         if len(name) > NAME_LIMIT:
             raise Invalid(f'the name is at most {NAME_LIMIT} characters')
-        if email and not EMAIL.fullmatch(email):
+        if email and not plain_email(email):
             raise Invalid('that is not an email address')
         before = self.store.anomaly(key)
         if not name:

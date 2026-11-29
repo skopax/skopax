@@ -37,6 +37,7 @@ PERMISSIONS = {
     ('scan.yml', 'scan'): {'contents': 'read', 'packages': 'read', 'security-events': 'write', 'issues': 'write'},
     ('image.yml', 'promote'): {'contents': 'read', 'packages': 'write'},
     ('image.yml', 'chart'): {'contents': 'read', 'packages': 'write', 'id-token': 'write', 'attestations': 'write'},
+    ('announce.yml', 'discord'): {},
 }
 CI_JOBS = {'tests', 'page-suites', 'pages', 'licences', 'secrets', 'chart'}
 PAGE_SHARDS = 4
@@ -482,7 +483,7 @@ def test_every_action_is_pinned_by_sha():
     found = unpinned_actions(docs)
 
     # then
-    assert set(docs) == {'ci.yml', 'image.yml', 'pr.yml', 'scan.yml'}
+    assert set(docs) == {'announce.yml', 'ci.yml', 'image.yml', 'pr.yml', 'scan.yml'}
     assert sum(1 for doc in docs.values() for s in steps(doc) if 'uses' in s) >= 10
     assert found == []
     assert unpinned_actions(broken) == ['ci.yml: actions/checkout@v7']
@@ -1322,3 +1323,64 @@ def test_the_page_runner_exits_clean_on_an_empty_shard_and_fails_when_nothing_ma
 
     # then
     assert ran.returncode == code, ran.stdout + ran.stderr
+
+
+HOOK = 'https://discord.com/api/webhooks/123456789/abc_DEF-123'
+RELEASE_URL = 'https://github.com/skopax/skopax/releases/tag/v0.7.10'
+
+
+def announce(tmp_path: Path, webhook: str, tag: str = 'v0.7.10', url: str = RELEASE_URL, notes: str = '') -> tuple[int, str, dict | None]:
+    stub = tmp_path / 'bin'
+    stub.mkdir(exist_ok=True)
+    sent = tmp_path / 'sent.json'
+    (stub / 'curl').write_text(f'#!/bin/bash\nfor a in "$@"; do case "$a" in @*) cp "${{a#@}}" {sent};; esac; done\ncat > {tmp_path / "config"}\n', encoding='utf-8')
+    (stub / 'curl').chmod(0o755)
+    script = steps(load('announce.yml'), 'discord')[0]['run']
+    env = {'PATH': f'{stub}:/usr/bin:/bin', 'WEBHOOK': webhook, 'TAG': tag, 'URL': url, 'NOTES': notes}
+    done = subprocess.run(['bash', '-eu', '-o', 'pipefail', '-c', script], cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
+    return done.returncode, done.stdout, json.loads(sent.read_text(encoding='utf-8')) if sent.exists() else None
+
+
+def test_the_announcement_runs_only_for_published_final_releases():
+    # given
+    doc = load('announce.yml')
+
+    # when
+    job = doc['jobs']['discord']
+
+    # then
+    assert triggers(doc) == {'release': {'types': ['published']}}
+    assert job['if'] == 'github.event.release.prerelease == false && github.event.release.draft == false'
+    assert job['permissions'] == {} and doc['permissions'] == {}
+    assert steps(doc, 'discord')[0]['env']['WEBHOOK'] == '${{ secrets.DISCORD_RELEASE_WEBHOOK }}'
+
+
+@pytest.mark.skipif(shutil.which('jq') is None, reason='jq is not installed')
+def test_the_announcement_posts_the_version_highlights_and_link_and_never_pings(tmp_path):
+    # given
+    notes = '### Added\n\n- MongoDB Atlas plug-in: cards for alerts. @everyone look [here](https://evil.example) <https://evil.example>\n- Docs for Atlas.\n\n### Fixed\n\n- A slow regex.\n- Two.\n- Three.\n'
+
+    # when
+    code, _, sent = announce(tmp_path, HOOK, notes=notes)
+
+    # then
+    assert code == 0 and sent is not None
+    assert sent['allowed_mentions'] == {'parse': []} and sent['flags'] == 4
+    assert '[here](' not in sent['content'] and '<https://evil' not in sent['content']
+    assert (tmp_path / 'config').read_text(encoding='utf-8') == f'url = "{HOOK}"\n'
+    assert sent['content'].startswith('**Skopax 0.7.10 is out**\n\n- MongoDB Atlas plug-in')
+    assert sent['content'].count('\n- ') == 4 and '- Three.' not in sent['content']
+    assert sent['content'].endswith(f'Release notes: <{RELEASE_URL}>')
+
+
+def test_the_announcement_skips_without_a_webhook_and_refuses_odd_input(tmp_path):
+    # when
+    quiet = announce(tmp_path, '')
+    foreign = announce(tmp_path, 'https://example.com/api/webhooks/1/x')
+    odd_tag = announce(tmp_path, HOOK, tag='v0.7.10; rm -rf /')
+    odd_url = announce(tmp_path, HOOK, url='https://example.com/releases/tag/v0.7.10')
+
+    # then
+    assert quiet[0] == 0 and quiet[2] is None and 'nothing is posted' in quiet[1]
+    assert [r[0] for r in (foreign, odd_tag, odd_url)] == [1, 1, 1]
+    assert all(r[2] is None for r in (foreign, odd_tag, odd_url))

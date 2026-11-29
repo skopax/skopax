@@ -2,6 +2,27 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.7.10 (2026-11-29)
+
+### Added
+
+- Release announcements: a published release (not a pre-release or a draft) posts its version, its first highlights and the link to the Discord announcements channel, through the repository secret `DISCORD_RELEASE_WEBHOOK`, with mentions switched off. Without the secret nothing is posted.
+- The README and CONTRIBUTING link the Skopax Discord for questions, plug-ins and ideas. Bugs still go to GitHub issues, and security problems never go to Discord.
+
+### Changed
+
+- The MongoDB Atlas plug-in:
+  - It no longer keeps any hash of the client secret for its token cache. A cached token is found by instance, region and client id, and is used only when the secret matches.
+  - Its tools hold instruction-like text from Atlas the same way its cards do.
+  - It settles alert cards only after reading as many alerts as Atlas reports in total.
+- Connections that pin a certificate set TLS 1.2 as their minimum explicitly.
+- The share link `/share/<id>`, the ticket key check, the assignee email check and the Elasticsearch `FROM` check no longer use patterns a code scanner flags, with exactly the same accepted and refused inputs.
+- The image is built on a newer `python:3.15-slim` build image.
+
+### Upgrading
+
+- Nothing to set and no migration. The release announcement needs the repository secret only on the Skopax repository itself.
+
 ## 0.7.9 (2026-11-29)
 
 ### Added

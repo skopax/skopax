@@ -22,7 +22,8 @@ VENDOR_DOCS = ('argo-cd.readthedocs.io', 'dev.dengage.com', 'developer.chrome.co
 VENDOR_REPOS = ('github.com/oliver006/redis_exporter', 'github.com/danielqsj/kafka_exporter', 'github.com/chromedp/docker-headless-shell',
                 'github.com/jonnenauha/prometheus_varnish_exporter')
 LINK_HOSTS = ('skopax.io', 'docs.astral.sh', 'localhost:8080') + VENDOR_DOCS
-LINK_TREES = ('github.com/skopax', 'ghcr.io/skopax', 'img.shields.io/github/v/release/skopax/skopax', 'img.shields.io/github/license/skopax/skopax') + VENDOR_REPOS
+DISCORD = 'discord.gg/4XYX68tG98'
+LINK_TREES = ('github.com/skopax', DISCORD, 'ghcr.io/skopax', 'img.shields.io/github/v/release/skopax/skopax', 'img.shields.io/github/license/skopax/skopax') + VENDOR_REPOS
 GENERATED_SECRET = '"$(openssl rand -hex 32)"'
 SECRET_NAME = r'[A-Z_]*(?:SECRET|TOKEN|PASSWORD|KEY)[A-Z_]*'
 DOCS = ('README.md', 'setup.md', 'configuration.md', 'sign-in.md', 'plugins.md', 'custom-checks.md', 'extending.md', 'operations.md', 'railway.md', 'development.md')
@@ -79,7 +80,7 @@ def known_names() -> set[str]:
     code = '\n'.join(path.read_text(encoding='utf-8') for path in (ROOT / 'skopax').rglob('*.py'))
     constants = set(re.findall(r'^([A-Z][A-Z0-9_]*) = ', code, re.MULTILINE)) | set(re.findall(r"'([A-Z][A-Z0-9_]+)'", code))
     args = set(re.findall(r'^ARG ([A-Z_]+)', read('Dockerfile') + ''.join(read(f'examples/{name}/Dockerfile') for name in EXAMPLES), re.MULTILINE))
-    ci = set(re.findall(r'\b([A-Z][A-Z0-9_]+)\b', read('.github/workflows/ci.yml') + read('.github/workflows/image.yml')))
+    ci = set(re.findall(r'\b([A-Z][A-Z0-9_]+)\b', read('.github/workflows/ci.yml') + read('.github/workflows/image.yml') + read('.github/workflows/announce.yml')))
     runner = set(re.findall(r'process\.env\.([A-Z_]+)', read('tests/page/run.js')))
     live = set(re.findall(r"^ENV = '([A-Z_]+)'", read('tests/test_openai_live.py'), re.MULTILINE))
     return settings_env_names() | plugin_env_names() | constants | args | ci | runner | live | OUTSIDE_NAMES
@@ -740,3 +741,16 @@ def test_the_embed_service_is_pinned_hardened_and_kept_off_the_network_in_compos
     assert arm64 in operations and arm64 in read('examples/k8s/embed/README.md')
     assert 'sha256 mismatch' in job and read('examples/k8s/embed/networkpolicy.yaml').rstrip().endswith('egress: []')
     assert all(sha in operations for sha in re.findall(r'^\s+([0-9a-f]{64})  ', job, re.MULTILINE)) and 'HF_HUB_OFFLINE' in operations
+
+
+def test_the_community_discord_is_one_invite_named_in_the_readme_and_contributing():
+    # given
+    flat = ' '.join(all_docs().split())
+
+    # when
+    invites = set(re.findall(r'(?i)discord(?:\.gg|\.com/invite|app\.com/invite)/[A-Za-z0-9-]+', flat))
+
+    # then
+    assert invites == {DISCORD}
+    assert f'https://{DISCORD}' in read('README.md') and f'https://{DISCORD}' in read('CONTRIBUTING.md')
+    assert 'security problems never go to Discord' in ' '.join(read('README.md').split())

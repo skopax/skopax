@@ -1,0 +1,49 @@
+name: announce
+
+on:
+  release:
+    types:
+      - published
+
+permissions: {}
+
+concurrency:
+  group: announce-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  discord:
+    if: github.event.release.prerelease == false && github.event.release.draft == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Post the release to the Discord announcements channel
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+          TAG: ${{ github.event.release.tag_name }}
+          URL: ${{ github.event.release.html_url }}
+          NOTES: ${{ github.event.release.body }}
+        run: |
+          if [ -z "${WEBHOOK:-}" ]; then
+            echo "No DISCORD_RELEASE_WEBHOOK secret is set, so nothing is posted."
+            exit 0
+          fi
+          if [[ ! "$WEBHOOK" =~ ^https://(discord\.com|discordapp\.com)/api/webhooks/[0-9]+/[A-Za-z0-9_-]+$ ]]; then
+            echo "DISCORD_RELEASE_WEBHOOK is not a Discord webhook address."
+            exit 1
+          fi
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ ! "$URL" =~ ^https://github\.com/skopax/skopax/releases/tag/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "The release tag or address has an unexpected form."
+            exit 1
+          fi
+          highlights="$(printf '%s\n' "$NOTES" | grep -E '^- ' | head -n 4 | tr -d '[]<>' | cut -c 1-220 || true)"
+          message="$(printf '**Skopax %s is out**\n\n%s\n\nRelease notes: <%s>' "${TAG#v}" "$highlights" "$URL" | cut -c 1-1900)"
+          jq -n --arg content "$message" '{content: $content, allowed_mentions: {parse: []}, flags: 4}' > payload.json
+          curl --silent --show-error --fail-with-body --max-time 20 \
+            --header 'Content-Type: application/json' \
+            --data @payload.json --config - > /dev/null <<< "url = \"$WEBHOOK\""

@@ -172,3 +172,18 @@ def test_the_share_link_chainlit_copies_without_the_chat_prefix_lands_on_the_cha
     assert page.status_code == 303 and page.headers['location'] == f'/login?next=/chat/share/{THREAD}', 'a browser without a session goes to log in and comes back'
     assert thread.status_code == 303 and thread.headers['location'] == f'/login?next=/chat/thread/{THREAD}'
     assert api.status_code == 401, 'the chat API itself still answers 401'
+
+
+def test_the_share_redirect_keeps_every_valid_id_and_refuses_the_rest(store: Store, tmp_path):
+    # given
+    client = TestClient(create_app(settings(), store, kube=Kube(root=tmp_path)))
+    longest = ('aZ09-' * 13)[:64]
+
+    # when
+    kept = [client.get(f'/share/{i}', follow_redirects=False) for i in (longest, 'a', '-', '0-9')]
+    refused = [client.get(f'/share/{i}', follow_redirects=False) for i in (longest + 'x', 'a.b', 'a%20b', 'a_b')]
+
+    # then
+    assert [r.status_code for r in kept] == [303] * 4
+    assert [r.headers['location'] for r in kept] == [f'/chat/share/{i}' for i in (longest, 'a', '-', '0-9')]
+    assert [r.status_code for r in refused] == [404] * 4

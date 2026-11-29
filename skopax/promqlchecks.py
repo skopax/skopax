@@ -62,7 +62,6 @@ LABEL = re.compile(r'[a-zA-Z_][a-zA-Z0-9_]*')
 PLACEHOLDER = re.compile(r'\{([a-zA-Z_][a-zA-Z0-9_]*)\}')
 CONTROL = re.compile(r'[\x00-\x08\x0b-\x1f\x7f]')
 LINE_BREAKS = re.compile(r'[\x00-\x1f\x7f]+')
-ESQL_FROM = re.compile(r'\s*FROM\s', re.I)
 TIME_PARAM = re.compile(r'\?(start|end)\b')
 ESQL_STRING = re.compile(r'"""[\s\S]*?"""|"(?:[^"\\\n]|\\.)*"')
 NO_TIME = 'query has no ?start/?end: reads every document'
@@ -98,6 +97,11 @@ class Failed(Exception):
         self.reason = reason
         self.down = down
         self.slow = slow
+
+
+def esql_from(query: str) -> bool:
+    rest = query.lstrip()
+    return rest[:4].upper() == 'FROM' and rest[4:5].isspace()
 
 
 def flat(text: str) -> str:
@@ -213,7 +217,7 @@ def clean(raw: object) -> dict:
     instance = _text(raw, 'instance', INSTANCE_MAX, True)
     datasource = _text(raw, 'datasource', DATASOURCE_MAX, True) if source == 'grafana' else ''
     query = _text(raw, 'query', QUERY_MAX, True, lines=True)
-    if source == 'elasticsearch' and not ESQL_FROM.match(query):
+    if source == 'elasticsearch' and not esql_from(query):
         raise Invalid('an Elasticsearch query must start with FROM <index>')
     window = {'window': _window(_given(raw, 'window', WINDOW))} if source == 'elasticsearch' else {}
     op = raw.get('op')
