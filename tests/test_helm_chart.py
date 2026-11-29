@@ -349,7 +349,7 @@ def test_the_example_values_set_the_minimum_and_name_no_real_secret():
     assert minimum['baseUrl'] == 'https://skopax.example.com'
     assert minimum['secrets']['existingSecret'] == 'skopax'
     assert 'secretKey' not in minimum['secrets'] and 'mongoUri' not in minimum['secrets']
-    assert mongo['baseUrl'].endswith('example.com') and 'mongodb-0' not in read(EXAMPLES / 'values-mongodb-in-cluster.yaml')
+    assert mongo['baseUrl'] == 'https://skopax.example.com' and 'mongodb-0' not in read(EXAMPLES / 'values-mongodb-in-cluster.yaml')
     assert ingress['ingress']['enabled'] is True and ingress['forwardedAllowIps'] != '*'
     assert ingress['ingress']['tls'][0]['secretName']
 
