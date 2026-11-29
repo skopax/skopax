@@ -432,6 +432,20 @@ def test_the_chart_job_checks_the_chart_version_against_the_tag_before_it_pushes
     assert script.find('helm registry login') < script.find('helm push')
 
 
+def test_the_chart_attestation_has_docker_credentials_for_ghcr_before_it_runs():
+    # given
+    image = load_workflow('image.yml')
+    found = steps(image, 'chart')
+
+    # when
+    login = [n for n, s in enumerate(found) if s.get('uses', '').startswith('docker/login-action@') and s.get('with', {}).get('registry') == 'ghcr.io']
+    attest = [n for n, s in enumerate(found) if s.get('uses', '').startswith('actions/attest-build-provenance@')]
+
+    # then
+    assert login and attest and login[0] < attest[0]
+    assert found[login[0]]['with']['password'] == '${{ github.token }}'
+
+
 def test_the_chart_is_attested_the_way_the_image_is_and_every_action_is_pinned():
     # given
     image = load_workflow('image.yml')
