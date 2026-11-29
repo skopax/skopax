@@ -88,9 +88,9 @@ HISTORY_SCAN = 60
 HISTORY_RUNS = 10
 HISTORY_HIDDEN = ('access',)
 HISTORY_WORDS = {'take': 'Started progress', 'resolve': 'Resolved', 'ticket': 'Ticket created', 'link': 'Ticket linked', 'mute': 'Muted', 'unmute': 'Unmuted', 'known': 'Marked known noise',
-                 'reopen': 'Reopened', 'dive': 'Investigation queued', 'group': 'Grouped', 'severity': 'Severity changed', 'ask': 'Asked the investigator', 'keep': 'Kept open'}
+                 'reopen': 'Reopened', 'dive': 'Investigation queued', 'group': 'Grouped', 'severity': 'Severity changed', 'ask': 'Asked the investigator', 'keep': 'Kept open', 'oncall': 'Paged on-call'}
 HISTORY_TRIED_WORDS = {'take': 'Start progress', 'resolve': 'Resolve', 'ticket': 'Create task', 'link': 'Link ticket', 'mute': 'Mute', 'unmute': 'Unmute', 'known': 'Mark as known noise',
-                       'reopen': 'Reopen', 'dive': 'Investigate', 'group': 'Group', 'severity': 'Change severity', 'ask': 'Ask the investigator', 'keep': 'Keep open'}
+                       'reopen': 'Reopen', 'dive': 'Investigate', 'group': 'Group', 'severity': 'Change severity', 'ask': 'Ask the investigator', 'keep': 'Keep open', 'oncall': 'Page on-call'}
 HISTORY_TRIED = {'failed': ' failed', 'cancelled': ' cancelled'}
 HISTORY_SEV = {'crit': 'Critical', 'high': 'High', 'warn': 'Warning', 'info': 'Info'}
 HISTORY_ROUTED = {'teams': 'Posted to Teams', 'email': 'Sent by email'}
@@ -660,7 +660,7 @@ def card_rows(card: dict | None, actions, activity, runs, names: dict | None = N
                                       and hist_time(p.get('at')) is not None and abs(hist_time(p['at']) - at) <= HISTORY_ROUTE_S for p in c.get('teamsPosts') or [])
 
     for r in log:
-        if r.get('kind') == 'routes' and route_recorded(r):
+        if (r.get('kind') == 'routes' and route_recorded(r)) or r.get('kind') == 'oncall':
             continue
         add(r.get('t'), hist_who(r.get('who')), '', hist_cut(hist_plain(r, key)), kind=r.get('kind'))
     for r in runs or []:

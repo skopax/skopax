@@ -234,7 +234,7 @@ class AiConnections:
         clashed: set[str] = set()
         for doc in self.col.find({'_id': {'$regex': '^compat[.]'}}):
             name = str(doc['_id'])[len(COMPAT_ID):]
-            if self.col.find_one({'_id': 'vertex.' + name}, {'_id': 1}) is not None:
+            if any(self.col.find_one({'_id': other + name}, {'_id': 1}) is not None for other in ('vertex.', 'bedrock.')):
                 clashed.add(name)
                 if name not in self._clashed:
                     log.warning('%s', msg('vertex.name_clash', name=name[:40]))

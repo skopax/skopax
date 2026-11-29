@@ -26,7 +26,7 @@ DIGEST = re.compile(r'[^\s@]+@sha256:[0-9a-f]{64}')
 LOCAL_CALLS = {'./.github/workflows/ci.yml'}
 READ_ONLY = {'contents': 'read'}
 PERMISSIONS = {
-    **{('ci.yml', job): READ_ONLY for job in ('tests', 'page-suites', 'pages', 'licences', 'secrets')},
+    **{('ci.yml', job): READ_ONLY for job in ('tests', 'page-suites', 'pages', 'licences', 'secrets', 'chart')},
     ('pr.yml', 'title'): READ_ONLY,
     ('pr.yml', 'dco'): READ_ONLY,
     ('image.yml', 'ci'): READ_ONLY,
@@ -36,12 +36,13 @@ PERMISSIONS = {
     ('image.yml', 'scan'): {'contents': 'read', 'packages': 'read', 'security-events': 'write'},
     ('scan.yml', 'scan'): {'contents': 'read', 'packages': 'read', 'security-events': 'write', 'issues': 'write'},
     ('image.yml', 'promote'): {'contents': 'read', 'packages': 'write'},
+    ('image.yml', 'chart'): {'contents': 'read', 'packages': 'write', 'id-token': 'write', 'attestations': 'write'},
 }
-CI_JOBS = {'tests', 'page-suites', 'pages', 'licences', 'secrets'}
+CI_JOBS = {'tests', 'page-suites', 'pages', 'licences', 'secrets', 'chart'}
 PAGE_SHARDS = 4
-IMAGE_JOBS = {'ci', 'version', 'build', 'layer-smoke', 'scan', 'promote'}
+IMAGE_JOBS = {'ci', 'version', 'build', 'layer-smoke', 'scan', 'promote', 'chart'}
 NEEDS = {'version': {'ci'}, 'build': {'version'}, 'layer-smoke': {'version', 'build'}, 'scan': {'version', 'build'},
-         'promote': {'version', 'build', 'layer-smoke', 'scan'}}
+         'promote': {'version', 'build', 'layer-smoke', 'scan'}, 'chart': {'version', 'promote'}}
 SCAN_ACTION = 'anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439'
 SCAN_ACTION_RELEASE = 'v7.4.2'
 GRYPE_VERSION = 'v0.121.1'
@@ -65,6 +66,7 @@ HUB = 'docker.io/skopax/skopax'
 SITE = '.venv/lib/python3.15/site-packages'
 PAGE_SUITES = 'node tests/page/run.js'
 GITLEAKS_URL = 'https://github.com/gitleaks/gitleaks/releases/download/v'
+HELM_URL = 'https://get.helm.sh/helm-'
 OUTSIDE = ('/Users/', '/home/', '~/', '$HOME')
 PIPED_SHELL = re.compile(r'\|\s*(?:sudo\s+)?(?:ba|z)?sh\b')
 GITLEAKS_FIXTURES = {
@@ -340,10 +342,11 @@ def tree_command_problems(ci: dict, texts: dict[str, str]) -> list[str]:
     if script.find('sha256sum --check') > script.find('tar -xzf'):
         problems.append('gitleaks is unpacked before its checksum is checked')
     everything = '\n'.join(runs(ci))
-    if len(re.findall(r'\b(?:curl|wget)\b', everything)) != 1 or len(re.findall(r'https?://', everything)) != 1:
-        problems.append('ci.yml fetches more than the one gitleaks archive')
-    for url in re.findall(r'https?://\S+', everything):
-        if not url.strip('"\'').startswith(GITLEAKS_URL):
+    fetches = re.findall(r'\b(?:curl|wget)\b[^\n]*?(https?://[^\s"\']+)', everything)
+    if len(re.findall(r'\b(?:curl|wget)\b', everything)) != 2 or sum(u.startswith(GITLEAKS_URL) for u in fetches) != 1 or sum(u.startswith(HELM_URL) for u in fetches) != 1:
+        problems.append('ci.yml fetches more than the gitleaks and helm archives')
+    for url in re.findall(r'https?://[^\s"\']+', everything):
+        if not url.startswith((GITLEAKS_URL, HELM_URL)) and not re.match(r'https?://([a-z0-9-]+\.)+example\.com(/|$)', url):
             problems.append(f'ci.yml fetches {url}')
     if PIPED_SHELL.search(everything):
         problems.append('ci.yml pipes a download into a shell')
@@ -526,7 +529,7 @@ def test_permissions_are_empty_at_the_top_and_minimal_per_job():
     assert permission_problems(broken) == ["ci.yml tests: {'contents': 'read', 'packages': 'write'}"]
     assert permission_problems(widened) == ["image.yml: top-level permissions are 'write-all'"]
     assert permission_problems(unbounded_call) == ['image.yml ci: None']
-    assert [job for (name, job), granted in PERMISSIONS.items() if 'id-token' in granted] == ['build']
+    assert [job for (name, job), granted in PERMISSIONS.items() if 'id-token' in granted] == ['build', 'chart']
 
 
 def test_fork_pull_requests_get_no_secrets_and_publish_nothing():
@@ -715,8 +718,8 @@ def test_ci_runs_only_tree_commands():
     # then
     assert found == []
     assert tree_command_problems(leaky, texts | {'leak': 'LIST=/Users/x /home/y'}) == [
-        'ci.yml fetches more than the one gitleaks archive', 'ci.yml fetches https://example.com/x.sh', 'leak: /Users/', 'leak: /home/']
-    assert tree_command_problems(piped, texts) == ['ci.yml fetches more than the one gitleaks archive', 'ci.yml pipes a download into a shell']
+        'ci.yml fetches more than the gitleaks and helm archives', 'ci.yml fetches https://example.com/x.sh', 'leak: /Users/', 'leak: /home/']
+    assert tree_command_problems(piped, texts) == ['ci.yml fetches more than the gitleaks and helm archives', 'ci.yml pipes a download into a shell']
     assert tree_command_problems(unlocked, texts) == ['tests does not check the lock against pyproject.toml before the sync']
     assert tree_command_problems(late, texts) == ['tests does not check the lock against pyproject.toml before the sync']
     assert OUTSIDE == ('/Users/', '/home/', '~/', '$HOME')

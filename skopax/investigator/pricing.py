@@ -34,6 +34,7 @@ DEFAULTS = {
 
 SEARCH_USD = {ANTHROPIC: 0.01, OPENAI: 0.01, 'vertex': 0.01}
 VERTEX_CACHE_READ, VERTEX_CACHE_WRITE_5M, VERTEX_CACHE_WRITE_1H = 0.1, 1.25, 2.0
+BEDROCK_CACHE_READ, BEDROCK_CACHE_WRITE_5M, BEDROCK_CACHE_WRITE_1H = 0.1, 1.25, 2.0
 TOKEN_PARTS = ('cacheRead', 'input', 'cacheWrite5m', 'cacheWrite1h', 'output')
 PARTS = TOKEN_PARTS + ('webSearch',)
 SOURCES = ('pod', 'page', 'slack', 'chat', 'assess', 'gate', 'smalltalk', 'pagescan', 'selfreview', 'threadsummary', 'mcp', 'guard')
@@ -42,6 +43,7 @@ POD_BY = 'pod'
 
 COMPAT: list = []
 VERTEX: list = []
+BEDROCK: list = []
 
 
 class UnknownModel(Exception):
@@ -52,8 +54,12 @@ def vertex_prices() -> dict:
     return VERTEX[0]() if VERTEX else {}
 
 
+def bedrock_prices() -> dict:
+    return BEDROCK[0]() if BEDROCK else {}
+
+
 def compat_prices() -> dict:
-    return (COMPAT[0]() if COMPAT else {}) | vertex_prices()
+    return (COMPAT[0]() if COMPAT else {}) | vertex_prices() | bedrock_prices()
 
 
 def known(model: str) -> bool:
@@ -64,13 +70,15 @@ def provider_of(model: object) -> str | None:
     found = next((p for p, table in TABLES.items() if model in table), ANTHROPIC if model in FALLBACK_PRICES else None)
     if found is None and isinstance(model, str) and model in vertex_prices():
         return 'vertex:' + model.split('/', 1)[0]
+    if found is None and isinstance(model, str) and model in bedrock_prices():
+        return 'bedrock:' + model.split('/', 1)[0]
     if found is None and isinstance(model, str) and model in compat_prices():
         return 'compat:' + model.split('/', 1)[0]
     return found
 
 
 def models_of(provider: str) -> tuple[str, ...]:
-    if provider.startswith(('compat:', 'vertex:')):
+    if provider.startswith(('compat:', 'vertex:', 'bedrock:')):
         return tuple(m for m in compat_prices() if provider_of(m) == provider)
     return tuple(TABLES.get(provider) or PRICES)
 
@@ -115,6 +123,15 @@ def _rates(model: str, used: Usage) -> dict:
             raise UnknownModel(model)
         return {'cacheRead': price['input_tokens'] * VERTEX_CACHE_READ, 'input': price['input_tokens'], 'cacheWrite5m': price['input_tokens'] * VERTEX_CACHE_WRITE_5M,
                 'cacheWrite1h': price['input_tokens'] * VERTEX_CACHE_WRITE_1H, 'output': price['output_tokens']}
+    bedrock = bedrock_prices()
+    if model in bedrock:
+        price = bedrock[model]
+        if price is None:
+            raise UnknownModel(model)
+        given = price['input_tokens']
+        read, wrote = price.get('cache_read_input_tokens'), price.get('cache_creation_input_tokens')
+        return {'cacheRead': given * BEDROCK_CACHE_READ if read is None else read, 'input': given, 'cacheWrite5m': given * BEDROCK_CACHE_WRITE_5M if wrote is None else wrote,
+                'cacheWrite1h': given * BEDROCK_CACHE_WRITE_1H, 'output': price['output_tokens']}
     compat = compat_prices()
     if model in compat:
         price = compat[model]

@@ -3,7 +3,7 @@ const assert = require('assert');
 const {JSDOM, VirtualConsole} = require('jsdom');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const iso = (min) => new Date(Date.now() - min * 60000).toISOString();
-const MENU = ['slack', 'hist', 'acts', 'costs', 'integrations', 'tools', 'mcp', 'review'];
+const MENU = ['slack', 'hist', 'acts', 'costs', 'integrations', 'tools', 'mcp', 'slos', 'review'];
 
 async function boot(hash, me) {
   const errors = [];
@@ -104,7 +104,7 @@ async function aFoldedMoreCountsItsHotRowsAndNamesThemInItsTooltip() {
   await wait(20);
 
   //then
-  assert.deepStrictEqual(plain, ['2', 'g-sum'], 'a folded More counts its rows while nothing inside needs attention');
+  assert.deepStrictEqual(plain, ['3', 'g-sum'], 'a folded More counts its rows while nothing inside needs attention');
   assert.deepStrictEqual([sum().textContent, sum().className], ['2', 'g-sum hot k-crit'], 'it counts its hot rows in the colour of the most urgent');
   assert.strictEqual(more.title, 'More folded: Review 2, Docs', 'the tooltip names the group and the rows that need attention');
 
@@ -118,7 +118,7 @@ async function aFoldedMoreCountsItsHotRowsAndNamesThemInItsTooltip() {
 
   //then
   assert.strictEqual(open, '', 'an open More shows its rows instead');
-  assert.deepStrictEqual([sum().textContent, sum().className], ['2', 'g-sum'], 'and goes plain again');
+  assert.deepStrictEqual([sum().textContent, sum().className], ['3', 'g-sum'], 'and goes plain again');
   assert.deepStrictEqual(errors, []);
   dom.window.close();
   console.log('PASS a folded More counts its rows or its hot rows and its tooltip names the rows that need attention');

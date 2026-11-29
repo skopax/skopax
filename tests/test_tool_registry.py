@@ -41,7 +41,7 @@ NOW = 1_792_224_000.0
 KEY = 'log|checkout-service|ERROR|boom'
 BASE = 'https://skopax.example.com'
 READS = ['card', 'deploys_since', 'jira_issue', 'jira_search', 'open_cards',
-         'pass_table', 'past_cards', 'past_runs', 'self_review']
+         'pass_table', 'past_cards', 'past_runs', 'self_review', 'slos']
 OFFERED = {
     'card live': sorted(READS + ['assess', 'group', 'note', 'slack_draft', 'slack_send', 'slack_update', 'tag', 'triage']),
     'card shadow': sorted(READS + ['assess', 'group', 'note', 'slack_draft', 'slack_send', 'slack_update', 'tag', 'triage']),

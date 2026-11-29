@@ -16,7 +16,7 @@ from skopax.store import NotFound, Store, iso, utc_now
 
 log = logging.getLogger('skopax.actions')
 ANY_RECORD = frozenset({'severity', 'assess', 'postdeploy', 'unmute'})
-INSTANT = frozenset({'mute', 'unmute', 'reopen', 'link', 'severity', 'known', 'resolve', 'take', 'group', 'ticket', 'keep'})
+INSTANT = frozenset({'mute', 'unmute', 'reopen', 'link', 'severity', 'known', 'resolve', 'take', 'group', 'ticket', 'keep', 'oncall'})
 DEFAULT_MUTE_HOURS = 24
 RESULT_WHY = 160
 SEV_NAMES = {**severity.NAMES, 'auto': 'auto'}
@@ -99,7 +99,7 @@ def display_name(owner: str | None, name_of) -> str | None:
     return name if name and '@' not in name else None
 
 
-def apply(store: Store, action: dict, jira=None, settings=None, base_url: str = '', notify=None, extra_projects=(), name_of=None, meta=None, field_kind=None) -> str:
+def apply(store: Store, action: dict, jira=None, settings=None, base_url: str = '', notify=None, extra_projects=(), name_of=None, meta=None, field_kind=None, pager=None) -> str:
     kind, key = action['type'], action['key']
     if kind not in ANY_RECORD and information_item(store, key):
         raise Refused(msg('cards.information_item', key=key))
@@ -115,6 +115,13 @@ def apply(store: Store, action: dict, jira=None, settings=None, base_url: str = 
             raise Refused(e.text) from None
         told = notify(key, new_key, by) if notify else []
         return f'{new_key} created · In progress · {by}' + (f" · scope {', '.join(scope)}" if scope else '') + (f" · notified: {', '.join(told)}" if told else '') + (f' · {warning}' if warning else '')
+    if kind == 'oncall':
+        if pager is None:
+            raise Refused('Paging on-call is not set up on this service')
+        try:
+            return pager(action)
+        except ClientRefused as e:
+            raise Refused(e.text) from None
     if kind == 'mute':
         hours = action.get('hours') or DEFAULT_MUTE_HOURS
         until = utc_now() + dt.timedelta(hours=hours)

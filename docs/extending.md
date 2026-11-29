@@ -79,7 +79,7 @@ The example plug-ins are Apache-2.0, so you can copy them freely. The example ca
 
 Skopax is not published to a package index; only its images are. A plug-in in a repository of its own runs its tests against a clone of Skopax at the release it targets, next to the plug-in's folder. From the plug-in's folder:
 
-    git clone --branch v0.7.7 https://github.com/skopax/skopax ../skopax
+    git clone --branch v0.7.8 https://github.com/skopax/skopax ../skopax
     (cd ../skopax && uv sync --frozen)
     PYTHONPATH=../skopax:. ../skopax/.venv/bin/python -m pytest -q tests
 
@@ -91,7 +91,7 @@ The Skopax image is distroless, so it has no `pip` and no shell. Install the plu
 
 ```dockerfile
 ARG BASE_IMAGE=ghcr.io/skopax/skopax
-ARG SKOPAX_VERSION=0.7.7
+ARG SKOPAX_VERSION=0.7.8
 
 FROM python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928 AS build
 
@@ -106,7 +106,7 @@ COPY --from=build /plugins /usr/local/lib/python3.15/site-packages/
 ```
 
 ```sh
-docker build --build-arg SKOPAX_VERSION=0.7.7 -t skopax-hello examples/hello-plugin
+docker build --build-arg SKOPAX_VERSION=0.7.8 -t skopax-hello examples/hello-plugin
 ```
 
 - `BASE_IMAGE` (default `ghcr.io/skopax/skopax`) names the Skopax image to build on, for example a mirror or your own registry. `SKOPAX_VERSION` (default: the current release) picks its tag.
@@ -358,6 +358,16 @@ The echo is a queue the route worker drains, never a call on the request or the 
 - Only serving plug-ins are asked. Anything other than a function or None breaks the plug-in.
 
 `Plugin.knowledge` (a tuple of `Knowledge(id, title, text, slack=False, inline=False)`, a title of one line of at most 80 characters and a text of at most 8000) reaches the investigator in two ways. Some entries go into the prompt whole, headed `## <title> {#<id>}` and opened with `From plug-in <name>.`: in a card run the entries of the plug-ins that own the run's cards, and in every run an entry with `inline=True`, for working notes that apply to any card (the Jira and GitLab notes are inline). An inline entry may hold at most 2000 characters, or its plug-in does not load. Inline entries are shown whole, in load order, up to 6000 characters of text in all; the card owners' entries have their own budget of 16,000 characters of text and do not count against the 6000. An entry that does not fit its budget is never cut: it goes to the index whole, like any other, and stays readable through the tool. Every other entry gets one line in a plug-in knowledge index at the end of the prompt (`` - `<id>`: <title> (plug-in <name>) ``, in load order; the entries shown whole are left out of it, so the prompt grows by a line per entry and not by its text), and the core read tool `plugin_knowledge` reads one index entry in full by its id. A read is a tool call like any other and counts against the run's tool calls. Page questions with no card, chat and deploy-report assessments get the inline entries and the index. The tool is offered only in a run with at least one index entry, and its `id` lists exactly those entries; an id outside them, such as an entry of a plug-in that does not serve or whose only tools are held, is refused without its text. Slack asks and chat list and read only the entries with `slack=True`, and an org pack with `plugin_sections=False` leaves out both the inline entries and the index, so the tool is not offered.
+
+### On call
+
+`Plugin.on_call = OnCall(lookup, page=None)` lets a plug-in show who is on call for a card and, when it also gives `page`, page them. The built-in PagerDuty plug-in is the example. Core calls the hooks for each serving instance of a plug-in that has one, primary first, and gives them only a plain copy of five card fields: `key`, `num`, `svc`, `label` and `sev`. No note, recommendation or other investigator text ever reaches a hook.
+
+- **`lookup(ctx, card)`** answers None when the card's service is not one it knows, or `{'service': str, 'names': [str], 'until': 'YYYY-MM-DDTHH:MM:SSZ' or '', 'pageable': bool}`. Core keeps at most 5 names of at most 120 printable characters, drops an `until` that is not UTC in that form, and takes `pageable` only when it is exactly true. A `ReadError` becomes a short masked sentence in place of the names (cut at 200 characters); any other error becomes a fixed sentence, logged by its type only. A plug-in caches its own reads, for example on its client object; core remembers a failed read of a service for 30 seconds. Reads and pages use separate lanes per instance, so a flood of reads never makes a page wait. A row is `pageable` only when the plug-in also gives `page`.
+- **`page(ctx, card, request)`** sends one page and answers `{'ok': True}`; `request` is `{'by': <who pressed>, 'link': <link to the card or empty>}`. It raises `Refused(text)` for a refusal the person should read, and must check itself that paging is allowed and keyed, since core only asks after `lookup` said `pageable`. Core calls it only for a person signed in on the page with the operator or admin role, never for an API token, MCP, chat, Slack or the investigator, and only for an open card.
+- **Time limits.** `lookup` and `page` share the 10 second hook limit (see [Hook time limits](#hook-time-limits)), one call at a time per instance, waiting their turn. A `page` that never started answers "nothing was sent"; one that started and ran late answers that the page may or may not have been sent. Keep the hooks' own timeouts well under the limit.
+- **On the page.** `GET /api/oncall?key=<card key>` (a signed-in person of any role, not an API token; at most 30 reads a minute each) returns `{rows: [...]}`, one row per instance with `plugin`, `name`, `instance`, the cleaned lookup fields or an `error`. `/api/me` carries `onCall: true` for a signed-in person when some instance serves. The page shows the rows on the opened card and, for an operator or admin, `Page on-call` in the card's More menu when a row is `pageable`, behind a confirm that names the people and the service. Pressing it posts the `oncall` action to `POST /api/actions`; the confirm is in the page, like other card actions, and the server does not ask again; a done action and an Activity line `oncall` record who paged (the page stays done if the Activity line cannot be written, and the failure is logged), and a refused or failed page is recorded as a failed action only.
+- **A plug-in hook does not make a proposal.** A tool of kind `propose` is confirmed with `confirm(ctx, args)`, which gets neither the person who confirmed nor the card and runs on arguments the model wrote, so paging stays a person's action on the page.
 
 ### Org packs
 

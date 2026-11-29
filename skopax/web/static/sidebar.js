@@ -15,6 +15,7 @@ var SIDE_ROWS = {
   tools: ['Tools', 'wrench'],
   integrations: ['Integrations', 'plug'],
   mcp: ['Connect MCP', 'plug'],
+  slos: ['SLOs', 'shield'],
   review: ['Review', 'check'],
   docs: ['Docs', 'book'],
   prefs: ['Preferences', 'gear']
@@ -24,7 +25,7 @@ var SIDE_GROUPS = [
   {id: 'observe', label: 'Observe', rows: ['svcs', 'info', 'lat', 'rels', 'reps']},
   {id: 'activity', label: 'Activity', rows: ['slack', 'hist', 'acts', 'costs']},
   {id: 'connect', label: 'Connect', rows: ['integrations', 'tools', 'mcp']},
-  {id: 'more', label: 'More', fold: true, rows: ['review', 'docs']}
+  {id: 'more', label: 'More', fold: true, rows: ['slos', 'review', 'docs']}
 ];
 var SIDE_PINNED = ['prefs'];
 var SIDE_NEW = [];

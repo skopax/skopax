@@ -42,6 +42,7 @@ __all__ = [
     'RuleSet',
     'Setting',
     'Tool',
+    'OnCall',
     'Knowledge',
     'DocRef',
     'DocText',
@@ -291,6 +292,12 @@ class Tool:
     needs_field: str = ''
     image: bool = False
     available: Callable[[object, object], bool] | None = None
+
+
+@dataclass(frozen=True)
+class OnCall:
+    lookup: Callable[['Context', Mapping[str, object]], dict | None]
+    page: Callable[['Context', Mapping[str, object], Mapping[str, str]], dict] | None = None
 
 
 @dataclass(frozen=True)
@@ -682,6 +689,7 @@ class Plugin:
     redactions: tuple[Redaction, ...] = ()
     card_types: tuple[CardType, ...] = ()
     card_text: Callable[[dict], str | None] | None = None
+    on_call: OnCall | None = None
     auto_resolve: tuple[AutoResolve, ...] = ()
     setup: Setup | None = None
     company_knowledge: str = ''

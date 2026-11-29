@@ -4,6 +4,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+import yaml
 from packaging.version import Version
 
 import skopax
@@ -76,8 +77,44 @@ def test_the_tree_version_is_the_current_release():
     declared = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))['project']['version']
 
     # then
-    assert release_version.package_version() == declared == skopax.__version__ == '0.7.7'
-    assert release_version.main(['check', 'v0.7.7']) == 0
+    assert release_version.package_version() == declared == skopax.__version__ == '0.7.8'
+    assert release_version.main(['check', 'v0.7.8']) == 0
+
+
+def test_the_chart_version_and_app_version_follow_the_package_version():
+    # given
+    chart = yaml.safe_load((ROOT / 'charts' / 'skopax' / 'Chart.yaml').read_text(encoding='utf-8'))
+    expected = release_version.release_tag(release_version.package_version()).removeprefix('v')
+
+    # then
+    assert chart['version'] == chart['appVersion'] == expected == '0.7.8'
+    assert release_version.main(['check', f'v{chart["version"]}']) == 0
+
+
+@pytest.mark.parametrize('tag, version, app, code', [
+    ('v0.8.0', '0.8.0', '0.8.0', 0),
+    ('v0.8.0-rc.1', '0.8.0-rc.1', '0.8.0-rc.1', 0),
+    ('v0.8.0', '0.7.6', '0.8.0', 1),
+    ('v0.8.0', '0.8.0', '0.7.6', 1),
+    ('v0.8.0-rc.1', '0.8.0', '0.8.0', 1),
+    ('0.8.0', '0.8.0', '0.8.0', 1),
+])
+def test_the_chart_versions_must_match_the_tag(tmp_path, capsys, tag, version, app, code):
+    # given
+    path = tmp_path / 'Chart.yaml'
+    path.write_text(f'name: skopax\nversion: {version}\nappVersion: "{app}"\n', encoding='utf-8')
+
+    # when
+    found = release_version.main(['chart', tag, '--chart', str(path)])
+
+    # then
+    assert found == code
+    assert (capsys.readouterr().out == '') == (code == 0)
+
+
+def test_the_chart_of_the_tree_matches_the_tag_of_the_current_release():
+    # then
+    assert release_version.main(['chart', release_version.release_tag(skopax.__version__)]) == 0
 
 
 def test_release_tag_turns_a_package_version_into_its_git_tag():

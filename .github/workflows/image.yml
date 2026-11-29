@@ -40,6 +40,7 @@ jobs:
         name: Check the tag against the package version
         run: |
           python3 -m tools.release_version check "$GITHUB_REF_NAME"
+          python3 -m tools.release_version chart "$GITHUB_REF_NAME"
           tags="$(python3 -m tools.release_version tags "$GITHUB_REF_NAME" | paste -sd ' ' -)"
           if [ -z "$tags" ]; then echo "no image tags for $GITHUB_REF_NAME"; exit 1; fi
           rc=true
@@ -284,3 +285,69 @@ jobs:
         env:
           HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: python3 -m tools.dockerhub_overview "$VERSION"
+
+  chart:
+    needs:
+      - version
+      - promote
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      HELM_VERSION: v4.3.1
+      HELM_SHA256: 0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Name the chart repository
+        run: echo "OWNER=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+      - name: Install helm
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/helm.tar.gz" "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  $RUNNER_TEMP/helm.tar.gz" | sha256sum --check --strict -
+          tar -xzf "$RUNNER_TEMP/helm.tar.gz" -C "$RUNNER_TEMP/bin" --strip-components=1 linux-amd64/helm
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Check the chart version against the tag
+        run: |
+          chart_version="$(sed -n 's/^version: //p' charts/skopax/Chart.yaml)"
+          app_version="$(sed -n 's/^appVersion: "\(.*\)"$/\1/p' charts/skopax/Chart.yaml)"
+          if [ "$chart_version" != "$VERSION" ] || [ "$app_version" != "$VERSION" ]; then
+            echo "charts/skopax/Chart.yaml has version $chart_version and appVersion $app_version, but the tag is $VERSION"
+            exit 1
+          fi
+      - name: Package the chart
+        run: helm package charts/skopax --destination "$RUNNER_TEMP/chart"
+      - name: Log in to GHCR
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GITHUB_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - id: push
+        name: Push the chart to GHCR
+        run: |
+          out="$(helm push "$RUNNER_TEMP/chart/skopax-$VERSION.tgz" "oci://ghcr.io/$OWNER/charts" 2>&1)"
+          printf '%s\n' "$out"
+          digest="$(printf '%s\n' "$out" | sed -n 's/^Digest: //p' | head -n1)"
+          if ! printf '%s' "$digest" | grep -Eqx 'sha256:[0-9a-f]{64}'; then echo "no chart digest in the push output"; exit 1; fi
+          {
+            echo "digest=$digest"
+            echo "name=ghcr.io/$OWNER/charts/skopax"
+          } >> "$GITHUB_OUTPUT"
+      - name: Attest the GHCR chart
+        if: github.event.repository.private == false
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-name: ${{ steps.push.outputs.name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Check the pushed chart
+        run: |
+          helm show chart "oci://ghcr.io/$OWNER/charts/skopax" --version "$VERSION" > "$RUNNER_TEMP/pushed.yaml"
+          grep -Fx "version: $VERSION" "$RUNNER_TEMP/pushed.yaml"

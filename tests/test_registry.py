@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 import skopax
-from skopax import contract, engine, jiraaccess, probe, promqlchecks, registry, selfreview, slackhealth
+from skopax import contract, engine, jiraaccess, probe, promqlchecks, registry, selfreview, slackhealth, slo
 from skopax.contract import AgentRead, Capabilities, Check, Field, Hooks, Knowledge, PassResult, ReadError, Setup, Sweep, Tool
 from skopax.registry import Registry
 from tests.plugins import demo_plugin, enterprise_plugin, entitled_plugin, gold_plugin, old_core_plugin, order_a, order_b, order_c
@@ -175,7 +175,7 @@ def test_core_version_range_is_checked():
 
     # then
     assert loaded.state == 'incompatible'
-    assert skopax.__version__ == '0.7.7' and '0.7.7' in loaded.reason and '>=9' in loaded.reason
+    assert skopax.__version__ == '0.7.8' and '0.7.8' in loaded.reason and '>=9' in loaded.reason
     assert [p.id for p in reg.usable()] == ['demo']
 
 
@@ -603,7 +603,7 @@ def test_reserved_names_leave_out_broken_plugins():
 
 def test_core_ran_literals_match_the_core_passes():
     # given
-    expected = ('manual', slackhealth.PASS, selfreview.PASS, probe.PASS, jiraaccess.PASS, promqlchecks.PASS)
+    expected = ('manual', slackhealth.PASS, selfreview.PASS, probe.PASS, jiraaccess.PASS, promqlchecks.PASS, slo.PASS)
 
     # then
     assert registry.CORE_RAN == expected

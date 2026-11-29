@@ -80,6 +80,31 @@ Skopax writes one line per log record to standard error.
 - **Bad values.** A value that is not one of these starts with the default and one warning that names it.
 - **At start and live.** The variables set the log from the first line of a start. Once the settings are read, Admin > Settings has Log format, Log colour and Log level (`core.log-format`, `core.log-color` and `core.log-level`, which the config file or a settings source can also give). A value saved there wins over the variable, except that a non-empty `NO_COLOR` keeps colour off (Log colour then reads `off (NO_COLOR)` in Admin), and applies from the next line on, without a restart; Reset goes back to the variable. The first lines of a start, written before the settings are read, always follow the variables or the defaults. An agent has no Admin settings and follows the variables only.
 
+## Deploy on Kubernetes with Helm
+
+The Helm chart is published with every release, next to the image, at `oci://ghcr.io/skopax/charts/skopax`. Its version is the release version, such as `0.8.0`, and a release candidate is published as `X.Y.Z-rc.N`, like the image. The image tag defaults to the chart's version. Pin an exact `--version`. The chart runs one Deployment and one Service, runs as the image's own user, 1001, and is hardened like the embedding service example: a read-only root file system, no capabilities, no privilege escalation and no service account token. [charts/skopax](../charts/skopax/README.md) has every value and [examples/k8s/helm](../examples/k8s/helm/README.md) has complete values files.
+
+1. **Make a Secret** with the two values every install needs, and keep the key somewhere safe:
+
+       kubectl create namespace skopax
+       kubectl --namespace skopax create secret generic skopax \
+         --from-literal=secret-key="$(openssl rand -hex 32)" \
+         --from-literal=mongo-uri='mongodb://mongodb.example.com:27017/skopax'
+
+2. **Set the minimum values**: `baseUrl` (the public URL, `SKOPAX_BASE_URL`) and `secrets.existingSecret` (the Secret above). The chart does not bundle a MongoDB; use an operator or a managed one and put its address in the Secret.
+3. **Install:**
+
+       helm install skopax oci://ghcr.io/skopax/charts/skopax --version X.Y.Z \
+         --namespace skopax --values values.yaml
+
+4. **Create the first admin.** The install prints the steps: read the setup code from `kubectl logs` and open `/setup`.
+
+- **The secret key.** `SKOPAX_SECRET_KEY` seals every integration secret. The chart never generates it, because a new key on an upgrade would lock the install out of those secrets. Keep the same value for every upgrade and restore. The render fails with a message when neither `secrets.existingSecret` nor both `secrets.secretKey` and `secrets.mongoUri` are set. Values given in the file are kept in the release record, so prefer the existing Secret.
+- **Forwarded headers.** With `ingress.enabled`, set `forwardedAllowIps` to the address range of your ingress controller pods, for example `10.42.0.0/16`; it becomes `FORWARDED_ALLOW_IPS` (see [Behind a proxy or ingress](#behind-a-proxy-or-ingress)). The chart refuses to render an Ingress without it and refuses `*`.
+- **Replicas.** One replica is the default, with the `Recreate` strategy so that no two versions run at once. Several pods share their database safely (migrations run one pod at a time, see [Upgrades](#upgrades)); set `replicaCount` and `strategy.type: RollingUpdate` only when the release notes say old and new pods can run side by side.
+- **Upgrades.** Back up the database first, then run `helm upgrade skopax oci://ghcr.io/skopax/charts/skopax --version X.Y.Z --namespace skopax --values values.yaml` with the same Secret. The rules of [Upgrades](#upgrades) apply: migrations run at the first start and there is no downgrade path.
+- **Optional parts.** A NetworkPolicy (`networkPolicy.enabled`, off by default, with `networkPolicy.ingressFrom` naming who may connect), a service account and a read-only ClusterRole for the Kubernetes plug-in (`serviceAccount.create` with `rbac.create`, both off by default; the role is the one in [Kubernetes](plugins.md#kubernetes-nodes)) and a settings file from a ConfigMap (`settingsFile`). The Search by meaning service stays a separate deployment: apply [examples/k8s/embed](../examples/k8s/embed/README.md) and set `SKOPAX_EMBED_URL` through `env`.
+
 ## Search by meaning
 
 Search by meaning finds earlier cards, runs, deploys, notes, pages and error messages by what they say, in any of the model's languages, not by the words they use. A question in Turkish finds a German or English postmortem. It adds the header search box, the investigator's `find_similar` tool and a short list of similar earlier incidents in the brief of a card investigation. It is off by default, it costs no AI spend, and without an embedding service the word search is all there is. The settings are in [Search by meaning](configuration.md#search-by-meaning) and what is stored is in [What is embedded](privacy.md#what-is-embedded).

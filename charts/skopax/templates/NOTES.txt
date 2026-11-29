@@ -1,0 +1,25 @@
+Skopax {{ .Chart.AppVersion }} is installed as {{ include "skopax.fullname" . }} in the namespace {{ .Release.Namespace }}.
+
+First run:
+
+1. Wait until the pod is ready. The first start also runs the database migrations, which can take a few minutes:
+
+     kubectl --namespace {{ .Release.Namespace }} rollout status deployment/{{ include "skopax.fullname" . }}
+
+2. A new install has no accounts. Read the setup code from the log, in the line "Skopax setup: open ... and enter the code XXXX-XXXX":
+
+     kubectl --namespace {{ .Release.Namespace }} logs deployment/{{ include "skopax.fullname" . }} | grep "Skopax setup"
+
+3. Open {{ .Values.baseUrl }}/setup and enter the code, an email, a name and a password (12 to 256 characters) to create the first admin. To look at it before an ingress exists, and only when baseUrl is http://localhost:8080:
+
+     kubectl --namespace {{ .Release.Namespace }} port-forward service/{{ include "skopax.fullname" . }} 8080:{{ .Values.service.port }}
+
+Keep the value of SKOPAX_SECRET_KEY. It seals every integration secret, and a different key on a later upgrade locks the install out of them.
+{{- if not .Values.ingress.enabled }}
+
+No Ingress was created: expose service/{{ include "skopax.fullname" . }} yourself, or set ingress.enabled and forwardedAllowIps.
+{{- end }}
+{{- if not .Values.networkPolicy.enabled }}
+
+No NetworkPolicy was created: set networkPolicy.enabled to limit who can reach Skopax.
+{{- end }}

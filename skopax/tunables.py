@@ -1154,7 +1154,7 @@ class Live:
             out['value'] = resolve_model(out['value'], role, provider, chosen=False)[1]
             return
         owner = provider_of_ref(out['value'])
-        if str(owner).startswith('vertex:') and not known_model(out['value']):
+        if str(owner).startswith(('vertex:', 'bedrock:')) and not known_model(out['value']):
             out['problem'] = msg('ai.model_unknown', model=out['value'])
             return
         if owner in (provider, None) or self.keyed(owner):

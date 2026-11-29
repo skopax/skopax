@@ -15,16 +15,17 @@ from tools import release_version
 ROOT = Path(__file__).resolve().parent.parent
 SIDEBAR = (ROOT / 'skopax' / 'web' / 'static' / 'sidebar.js').read_text(encoding='utf-8')
 NUMBERS = dict(enumerate(('zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve')))
-VENDOR_DOCS = ('argo-cd.readthedocs.io', 'dev.dengage.com', 'developer.chrome.com', 'developer.hashicorp.com', 'developers.cloudflare.com', 'developers.google.com', 'docs.aws.amazon.com', 'docs.airbyte.com', 'docs.github.com', 'docs.gitlab.com',
-               'docs.percona.com', 'docs.slack.dev', 'docs.sonarsource.com', 'docs.spring.io', 'docs.umami.is', 'firebase.google.com', 'grafana.com', 'help.wingify.com',
+VENDOR_DOCS = ('argo-cd.readthedocs.io', 'dev.dengage.com', 'developer.chrome.com', 'developer.hashicorp.com', 'developers.cloudflare.com', 'developers.google.com', 'docs.aws.amazon.com', 'docs.airbyte.com', 'docs.datadoghq.com', 'docs.github.com', 'docs.gitlab.com',
+               'docs.percona.com', 'docs.sentry.io', 'docs.slack.dev', 'docs.sonarsource.com', 'docs.spring.io', 'docs.railway.com', 'docs.umami.is', 'firebase.google.com', 'grafana.com', 'help.wingify.com',
                'kubernetes.io', 'langfuse.com', 'learn.microsoft.com', 'modelcontextprotocol.io', 'prometheus.io', 'support.atlassian.com', 'support.google.com',
-               'support.microsoft.com', 'www.elastic.co', 'www.zabbix.com')
-VENDOR_REPOS = ('github.com/oliver006/redis_exporter', 'github.com/danielqsj/kafka_exporter', 'github.com/chromedp/docker-headless-shell')
+               'support.microsoft.com', 'www.elastic.co', 'www.zabbix.com', 'docs.pagerduty.com')
+VENDOR_REPOS = ('github.com/oliver006/redis_exporter', 'github.com/danielqsj/kafka_exporter', 'github.com/chromedp/docker-headless-shell',
+                'github.com/jonnenauha/prometheus_varnish_exporter')
 LINK_HOSTS = ('skopax.io', 'docs.astral.sh', 'localhost:8080') + VENDOR_DOCS
 LINK_TREES = ('github.com/skopax', 'ghcr.io/skopax', 'img.shields.io/github/v/release/skopax/skopax', 'img.shields.io/github/license/skopax/skopax') + VENDOR_REPOS
 GENERATED_SECRET = '"$(openssl rand -hex 32)"'
 SECRET_NAME = r'[A-Z_]*(?:SECRET|TOKEN|PASSWORD|KEY)[A-Z_]*'
-DOCS = ('README.md', 'setup.md', 'configuration.md', 'sign-in.md', 'plugins.md', 'custom-checks.md', 'extending.md', 'operations.md', 'development.md')
+DOCS = ('README.md', 'setup.md', 'configuration.md', 'sign-in.md', 'plugins.md', 'custom-checks.md', 'extending.md', 'operations.md', 'railway.md', 'development.md')
 EXAMPLES = ('hello-plugin', 'couchbase-plugin', 'managed-redis-plugin', 'batch-jobs-plugin')
 COMMUNITY = ('CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'TRADEMARKS.md', 'SECURITY.md', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md', 'demo/README.md', *(f'examples/{name}/README.md' for name in EXAMPLES))
 COMMUNITY_HOSTS = ('modeltrademarkguidelines.org', 'www.modeltrademarkguidelines.org', 'creativecommons.org', 'www.contributor-covenant.org', 'contributor-covenant.org', 'developercertificate.org')
@@ -664,7 +665,7 @@ def test_the_development_page_matches_the_workflows_the_dockerfile_and_the_gitle
     assert image['jobs']['promote']['environment'] == 'release' and '`promote`: runs only after the smoke passes, in the `release` environment.' in section
     assert "tr '[:upper:]' '[:lower:]'" in image_text and 'lowercased: `ghcr.io/<owner>/<repo>`' in section
     assert 'It pushes only the exact version tag' in section and 'adds `X.Y` and `latest` on GHCR' in section
-    assert writers == ['build', 'promote'] and f'`packages: write` in {" and ".join(f"`{job}`" for job in writers)} only' in flat
+    assert writers == ['build', 'promote', 'chart'] and f'`packages: write` in {", ".join(f"`{job}`" for job in writers[:-1])} and `{writers[-1]}` only' in flat
     assert 'as environment secrets of `release`, not repository secrets' in flat
     assert '`/var/lib/dpkg/status.d/`' in flat and 'Syft' in flat
     assert 'the `SKOPAX_VERSION` defaults in `Dockerfile` and in the example Dockerfiles (`examples/hello-plugin/Dockerfile`, `examples/couchbase-plugin/Dockerfile`, `examples/managed-redis-plugin/Dockerfile` and `examples/batch-jobs-plugin/Dockerfile`)' in flat

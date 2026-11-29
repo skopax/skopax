@@ -104,6 +104,31 @@ function vertexFrom(name, body, was) {
     company: 'Google Cloud Vertex AI (' + body.region + ')', lastTest: was ? was.lastTest : null});
 }
 
+function bedrock(name, extra) {
+  const base = shaped('bedrock', {name, region: 'eu-central-1', credentials: shaped('bedrockCredentials', {set: true, token: false}),
+    models: [shaped('bedrockModel', {id: 'claude-opus-5-5', bedrockId: 'eu.anthropic.claude-opus-5-5-v1:0', input: 5, output: 25, cacheRead: null, cacheWrite: null})], lastTest: null,
+    company: 'Amazon Bedrock (eu-central-1)'});
+  return Object.assign(base, extra || {});
+}
+
+function bedrockTest(extra) {
+  return Object.assign(shaped('bedrockTest', {ok: true, tools: true, summary: 'Answers, uses tools', models: [shaped('bedrockTestModel', {id: 'claude-opus-5-5', ok: true, summary: 'Answers, uses tools'})], ms: 300}), extra || {});
+}
+
+function bedrockLast(extra) {
+  const t = bedrockTest(extra);
+  return shaped('bedrockLast', {ok: t.ok, tools: t.tools, summary: t.summary, models: t.models, ms: t.ms, at: iso(30)});
+}
+
+function bedrockFrom(name, body, was) {
+  const c = body.credentials || {}, keep = !!was && was.credentials.set;
+  const typed = !!(c.keyId && c.secret);
+  return bedrock(name, {region: body.region, credentials: shaped('bedrockCredentials', {set: typed || keep, token: c.token ? true : (typed ? false : !!(was && was.credentials.token))}),
+    models: body.models.map((m) => shaped('bedrockModel', {id: m.id, bedrockId: m.bedrockId, input: m.input === undefined ? null : m.input, output: m.output === undefined ? null : m.output,
+      cacheRead: m.cacheRead === undefined ? null : m.cacheRead, cacheWrite: m.cacheWrite === undefined ? null : m.cacheWrite})),
+    company: 'Amazon Bedrock (' + body.region + ')', lastTest: was ? was.lastTest : null});
+}
+
 function pack(template, lang) {
   const raw = JSON.parse(fs.readFileSync(path.join(path.dirname(template), '..', 'locale', lang, 'page.json'), 'utf8'));
   return Object.assign({}, raw.page, {'@rules': raw.rules, '@months': raw.months, '@days': raw.days, '@tails': raw.tails, '@th': raw.headers});
@@ -118,7 +143,8 @@ async function boot(template, opts) {
     anomalies: [], services: [], history: [], logTop: [], routes: [], cloudflare: {checks: [], edge: [], certs: []}, pmm: [], deploys: []};
   const srv = {items: o.items || settings(), extra: o.uses || {}, adv: o.advisor || {}, conns: o.connections || [], allowPrivate: !!o.allowPrivate, refuse: null, test: shaped('test', {ok: true, tools: true, summary: 'Answers, uses tools', ms: 300}), hold: null, rows: o.rows || null,
     usesFail: o.usesFail || 0, putHold: null, inflight: 0, most: 0, lastTest: null,
-    vertex: o.vertex || null, regions: o.regions || REGIONS, vertexFail: o.vertexFail || 0, vtest: vertexTest(), vlast: null, vhold: null};
+    vertex: o.vertex || null, regions: o.regions || REGIONS, vertexFail: o.vertexFail || 0, vtest: vertexTest(), vlast: null, vhold: null,
+    bedrock: o.bedrock || null, bedrockFail: o.bedrockFail || 0, btest: bedrockTest(), blast: null, bhold: null};
   const keyStatus = {using: 'admin', admin: true, config: false, updatedBy: ADMIN_USER, updatedAt: iso(30), note: null};
   const dom = new JSDOM(pageHtml(template).replace('/*__SKOPAX_DATA__*/', JSON.stringify(state)), {
     url: 'https://skopax.example.com/' + (o.hash || '#t=ai'), runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
@@ -158,6 +184,26 @@ async function boot(template, opts) {
             const was = srv.vertex.find((c) => c.name === name);
             const next = vertexFrom(name, body, was);
             srv.vertex = was ? srv.vertex.map((c) => c.name === name ? next : c) : srv.vertex.concat([next]);
+            return ok(next);
+          }
+          if (p === '/api/admin/ai-bedrock') {
+            if (srv.bedrockFail) return bad(srv.bedrockFail, 'down');
+            if (!srv.bedrock) return bad(404, 'none');
+            return ok(shaped('bedrocks', {items: srv.bedrock}));
+          }
+          const bx = /^\/api\/admin\/ai-bedrock\/([^/]+)(\/test)?$/.exec(p);
+          if (bx) {
+            const name = decodeURIComponent(bx[1]);
+            if (bx[2]) {
+              if (srv.bhold) await srv.bhold;
+              if (srv.blast) srv.bedrock = srv.bedrock.map((c) => c.name === name ? Object.assign({}, c, {lastTest: srv.blast}) : c);
+              return ok(srv.btest);
+            }
+            if (method === 'DELETE') { srv.bedrock = srv.bedrock.filter((c) => c.name !== name); return {ok: true, status: 204, json: async () => { throw new Error('no body'); }}; }
+            if (srv.refuse) return bad(422, srv.refuse);
+            const was = srv.bedrock.find((c) => c.name === name);
+            const next = bedrockFrom(name, body, was);
+            srv.bedrock = was ? srv.bedrock.map((c) => c.name === name ? next : c) : srv.bedrock.concat([next]);
             return ok(next);
           }
           const conn = /^\/api\/admin\/ai-connections\/([^/]+)(\/test)?$/.exec(p);
@@ -227,4 +273,4 @@ function nameOf(doc, c) {
 
 const typeIn = (w, inp, v) => { inp.value = v; inp.dispatchEvent(new w.Event('input', {bubbles: true})); };
 
-module.exports = {boot, settings, uses, connection, vertex, vertexTest, vertexLast, REGIONS, nameOf, typeIn, wait, iso, GROUPS, MODELS, ADMIN_USER};
+module.exports = {boot, settings, uses, connection, vertex, vertexTest, vertexLast, bedrock, bedrockTest, bedrockLast, REGIONS, nameOf, typeIn, wait, iso, GROUPS, MODELS, ADMIN_USER};
