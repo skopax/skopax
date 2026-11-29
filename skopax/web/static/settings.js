@@ -73,7 +73,7 @@ function setRedirect(parts) {
 }
 function setPath() {
   var p = SET_PAGE || setHome();
-  return SET_TAB + '/' + p;
+  return SET_TAB + '/' + encodeURIComponent(p);
 }
 function setOpen(id, tail) {
   SET_PAGE = SET_PAGES[id] ? id : setHome();

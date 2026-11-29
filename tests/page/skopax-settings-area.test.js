@@ -55,6 +55,7 @@ async function boot(who, hash, opts) {
         const no = (status) => ({ok: false, status, json: async () => ({detail: 'no'})});
         if (p.startsWith('/api/admin') || p.startsWith('/api/integrations')) calls.push([method, p]);
         if (p.startsWith('/api/me') && opts.meDelay) await wait(opts.meDelay);
+        if (p.startsWith('/api/me') && opts.meGate) await opts.meGate;
         if (opts.locked && !p.startsWith('/api/me')) return no(401);
         if (p.startsWith('/api/me')) return ok(signed ? Object.assign({loginEnabled: true, user: 'dora.lane@example.com', teams: [], tags: []}, role) : {loginEnabled: true, user: null, teams: [], tags: [], operator: false, admin: false});
         if (p === '/api/integrations') return signed ? ok({edition: 'community', readOnly: !role.admin, plugins: [plugin(), mcpPlugin()].map(lean)}) : no(401);
@@ -197,11 +198,14 @@ async function aSignedOutReaderGetsNoAdminContentOrCallsWithOrWithoutReadingRigh
 
 async function aDeepLinkWaitsForTheProbeAndShowsNothingAdminMeanwhile() {
   //given
-  const admin = await boot('admin', '#t=settings/ai-guard', {meDelay: 700, settle: 200});
-  const viewer = await boot('viewer', '#t=settings/ai-guard', {meDelay: 700, settle: 200});
+  let answer;
+  const meGate = new Promise((resolve) => { answer = resolve; });
+  const admin = await boot('admin', '#t=settings/ai-guard', {meGate, settle: 200});
+  const viewer = await boot('viewer', '#t=settings/ai-guard', {meGate, settle: 200});
   const before = [admin, viewer].map((t) => [t.doc.getElementById('panel-settings').hidden || !t.doc.querySelector('#panel-settings .adm-row'), t.calls.filter((c) => c[1].indexOf('/api/admin') === 0).length]);
 
   //when
+  answer();
   await wait(1100);
 
   //then

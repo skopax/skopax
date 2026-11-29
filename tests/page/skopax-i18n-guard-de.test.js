@@ -7,7 +7,7 @@ const assert = require('assert');
 
   //when
   const done = [];
-  const {failures, pages} = await guard.scanAll(lang, process.argv[2], (name, texts, bad) => done.push(name + ':' + texts + ':' + bad));
+  const {failures, pages} = await guard.scanAll(lang, process.argv[2], (name, texts, bad) => { done.push(name + ':' + texts + ':' + bad); console.log('     page ' + name); });
 
   //then
   const report = failures.map((f) => f.page + ' | ' + f.text.slice(0, 140) + ' <' + f.hit.slice(0, 4).join(',') + '>');
