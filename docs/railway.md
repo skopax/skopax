@@ -6,7 +6,7 @@ Skopax runs on [Railway](https://docs.railway.com) as two services in one projec
 
 1. **Make a project.** In the Railway dashboard, create an empty project.
 2. **Add MongoDB.** Add the MongoDB database service to the project and leave its name as `MongoDB`; the references below use that name. It keeps its data on a volume of its own and is reachable inside the project only, over Railway's private network. Do not turn on Public Access for it unless you need it (see [Backups](#backups)).
-3. **Add Skopax.** Add a service from a Docker image and give it `ghcr.io/skopax/skopax:0.7.9`. Pin an exact tag as shown, not `latest`: a tag you chose moves only when you move it, so a redeploy or a restart never upgrades Skopax behind your back (see [Upgrades](operations.md#upgrades)). Name the service `skopax`.
+3. **Add Skopax.** Add a service from a Docker image and give it `ghcr.io/skopax/skopax:0.7.10`. Pin an exact tag as shown, not `latest`: a tag you chose moves only when you move it, so a redeploy or a restart never upgrades Skopax behind your back (see [Upgrades](operations.md#upgrades)). Name the service `skopax`.
 4. **Make the secret key once.** On your own machine, run `openssl rand -hex 32` and copy the value into a password manager before you use it. It is the only value you generate by hand.
 5. **Set the variables** on the `skopax` service, under Variables:
 
@@ -70,7 +70,7 @@ Services:
 | Service | Source | Settings |
 | --- | --- | --- |
 | `MongoDB` | Railway's MongoDB database service | its own volume, no public networking |
-| `skopax` | Docker image `ghcr.io/skopax/skopax:0.7.9`, an exact tag, never `latest` | healthcheck path `/actuator/health/liveness`, one replica, public networking on with target port `8080`, no start command |
+| `skopax` | Docker image `ghcr.io/skopax/skopax:0.7.10`, an exact tag, never `latest` | healthcheck path `/actuator/health/liveness`, one replica, public networking on with target port `8080`, no start command |
 
 Variables on `skopax`:
 

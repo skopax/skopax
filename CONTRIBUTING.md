@@ -68,6 +68,10 @@ Only submit code and other material that you wrote yourself, unless you tell us 
 - keep its copyright and licence notices;
 - expect us to accept only licences that fit AGPL-3.0-only, for example Apache-2.0, MIT, BSD, ISC, PSF or MPL-2.0. We cannot accept licences that add terms the AGPL does not allow, such as the Commons Clause, SSPL or BUSL; MPL-2.0 is accepted for dependencies.
 
+## Questions and ideas
+
+Ask questions in `#help` and share ideas in `#ideas` on the Skopax Discord (https://discord.gg/4XYX68tG98). A bug you can reproduce belongs in a GitHub issue, with the version and how you run Skopax. Never post secrets, logs with tokens or customer data on Discord, and never report a security problem there.
+
 ## Reporting a security issue
 
 Do not open a public issue, discussion or pull request for a security problem. `SECURITY.md` explains how to report it privately, with GitHub private vulnerability reporting.

@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from skopax import information, severity, tags
+from skopax.assign import plain_email
 from skopax.bounded import HOOK_TIMEOUT_S, Bound, TimedOut
 from skopax.cardposts import summary_body
 from skopax.cardlink import card_url, chat_url
@@ -47,7 +48,6 @@ BUSY = 'busy, an earlier post to it is still running'
 GONE = 'it no longer serves'
 STOPPED = 'the server stopped before it was posted'
 NOT_TRIED = (BUSY, GONE, STOPPED)
-EMAIL = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')
 ECHO_LINE_MAX = 2900
 ECHO_TEXT_MAX = 400
 ECHO_TTL_S = 86400
@@ -312,8 +312,8 @@ def route_of(plugin, item) -> Parsed:
     kept = frozenset(r for _, r in resolved if r is not None)
     keys = tuple(dict.fromkeys(split(values.get(hook.keys_field)))) if hook.keys_field else ()
     given = split(values.get(hook.mentions_field)) if hook.mentions_field else []
-    mentions = tuple(dict.fromkeys(e.lower() for e in given if EMAIL.fullmatch(e)))[:MENTION_MAX]
-    dropped = sum(1 for e in given if not EMAIL.fullmatch(e))
+    mentions = tuple(dict.fromkeys(e.lower() for e in given if plain_email(e)))[:MENTION_MAX]
+    dropped = sum(1 for e in given if not plain_email(e))
     if not kept and not keys:
         return Parsed(None, msg('integrations.route_empty'), unknown, dropped)
     sev = str(values.get(hook.sev_field) or '') if hook.sev_field else ''

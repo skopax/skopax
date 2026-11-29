@@ -174,6 +174,8 @@ USER_FIELDS = {'email': ('user.email_invalid', {}), 'name': ('user.name_length',
                'password': ('user.password_length', {'min': PASSWORD_MIN, 'max': PASSWORD_MAX}), 'sso': ('access.user_fields', {}), 'disabled': ('access.user_fields', {}),
                'ssoLink': ('access.user_fields', {})}
 SHARE_ID = re.compile(r'[A-Za-z0-9-]{1,64}')
+SHARE_CHARS = {c: c for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-'}
+KEY_CHARS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789')
 OAUTH_ERROR = re.compile(r'[a-z_]{1,40}')
 LOGIN_RESTARTS = {'cancelled': 'login.cancelled', 'state': 'login.mismatch', 'changed': 'login.restart'}
 LOGIN_UNAVAILABLE = ('unreachable', 'hook')
@@ -356,7 +358,6 @@ EMAIL_MAX = 254
 ROUTES_STOP_S = 5
 AUTO_STOP_S = 3
 MARKS_STOP_S = 10
-TICKET_KEY = re.compile(r'[A-Za-z][A-Za-z0-9]+-\d+')
 TICKET_WORD = re.compile(r'[^\w]+', re.UNICODE)
 
 
@@ -369,9 +370,18 @@ def last_post_channel(store: Store) -> str | None:
     return max(posts, key=lambda p: str(p['at']))['channel'] if posts else None
 
 
+def ticket_key(text: str) -> bool:
+    head, dash, number = text.partition('-')
+    return bool(dash and len(head) >= 2 and head[0].isalpha() and KEY_CHARS.issuperset(head) and number.isdecimal())
+
+
+def share_path(chat_id: str) -> str:
+    return '/chat/share/' + ''.join(SHARE_CHARS[c] for c in chat_id)
+
+
 def ticket_jql(q: str, epic: bool = False, project: str = '') -> str | None:
     text = str(q or '').strip()
-    if TICKET_KEY.fullmatch(text):
+    if ticket_key(text):
         return f'key = "{text.upper()}"'
     words = [w for w in TICKET_WORD.split(text) if len(w) >= 2][:4]
     if not words:
@@ -3059,7 +3069,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     def get_share(chat_id: str) -> Response:
         if not SHARE_ID.fullmatch(chat_id):
             raise HTTPException(status_code=404, detail='no such shared chat')
-        return RedirectResponse(f'/chat/share/{chat_id}', status_code=status.HTTP_303_SEE_OTHER)
+        return RedirectResponse(share_path(chat_id), status_code=status.HTTP_303_SEE_OTHER)
 
     @app.get('/chat-continue/{chat_id}')
     def get_chat_continue(chat_id: str, request: Request) -> Response:

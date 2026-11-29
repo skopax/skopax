@@ -1,6 +1,7 @@
 import base64
 import datetime as dt
 import hashlib
+import hmac
 import json
 import logging
 import math
@@ -48,7 +49,7 @@ ROUTES = (('listGroupAlerts', f'{API}/alerts', '2023-01-01'),
 ALLOWED = tuple((op, re.compile(path), version) for op, path, version in ROUTES)
 TIMEOUT = 20
 PAUSES: dict[tuple[str, str], float] = {}
-TOKENS: dict[tuple[str, str, str], tuple[str, float]] = {}
+TOKENS: dict[tuple[str, str, str], tuple[str, float, bytes]] = {}
 LOCK = threading.Lock()
 ANSWER_LIMIT = 8 * 1024 * 1024
 TOKEN_ANSWER_LIMIT = 64 * 1024
@@ -153,7 +154,7 @@ class Atlas:
         self.clock = timer if timer is not None else now
         self.instance = instance
         self._own = 0.0
-        self._token: tuple[str, float] | None = None
+        self._token: tuple[str, float, bytes] | None = None
         self._seen: list[str] = []
 
     def pair(self) -> str:
@@ -191,23 +192,25 @@ class Atlas:
     def _slot(self) -> tuple[str, str, str] | None:
         if self.instance is None:
             return None
-        return (self.instance, self.region, hashlib.sha256(f'{self.client_id}\0{self.client_secret}'.encode()).hexdigest()[:16])
+        return (self.instance, self.region, self.client_id)
 
     def _cached(self) -> str | None:
         slot = self._slot()
         with LOCK:
             found = self._token if slot is None else TOKENS.get(slot)
-        if found is not None and found[1] > self.clock():
-            return found[0]
-        return None
+        if found is None or found[1] <= self.clock():
+            return None
+        if slot is not None and not hmac.compare_digest(found[2], self.client_secret.encode()):
+            return None
+        return found[0]
 
     def _keep(self, token: str, until: float) -> None:
         slot = self._slot()
         with LOCK:
             if slot is None:
-                self._token = (token, until)
+                self._token = (token, until, b'')
                 return
-            TOKENS[slot] = (token, until)
+            TOKENS[slot] = (token, until, self.client_secret.encode())
             for key in [k for k, v in TOKENS.items() if v[1] <= self.clock()]:
                 del TOKENS[key]
 
@@ -216,7 +219,7 @@ class Atlas:
         with LOCK:
             if slot is None:
                 self._token = None
-            elif TOKENS.get(slot, ('', 0.0))[0] == token:
+            elif TOKENS.get(slot, ('', 0.0, b''))[0] == token:
                 del TOKENS[slot]
 
     def bearer(self) -> str:
@@ -333,14 +336,25 @@ class Atlas:
     def pages(self, path: str, params: Mapping[str, object], limit: int = MAX_ALERTS) -> tuple[list, bool]:
         rows: list = []
         for number in range(1, limit // PAGE_SIZE + 1):
-            found = self.request('GET', path, dict(params, itemsPerPage=PAGE_SIZE, pageNum=number, includeCount='false'))
+            found = self.request('GET', path, dict(params, itemsPerPage=PAGE_SIZE, pageNum=number, includeCount='true'))
             got = found.get('results') if isinstance(found, dict) else None
             if not isinstance(got, list):
                 raise AtlasError(f'{NAME} {path}: the answer holds no list of results', answered=True)
             rows += got
-            if len(got) < PAGE_SIZE:
-                return rows, False
+            total = found.get('totalCount')
+            if isinstance(total, int) and not isinstance(total, bool):
+                if len(rows) >= total:
+                    return rows, False
+                if len(got) < PAGE_SIZE:
+                    return rows, True
+            elif len(got) < PAGE_SIZE:
+                return rows, has_next(found)
         return rows, True
+
+
+def has_next(found: object) -> bool:
+    links = found.get('links') if isinstance(found, dict) else None
+    return not isinstance(links, list) or any(not isinstance(k, dict) or k.get('rel') == 'next' for k in links)
 
 
 def client_for(config: Mapping[str, str], transport: Transport, timeout: float = TIMEOUT, instance: str = '') -> Atlas:

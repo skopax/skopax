@@ -146,6 +146,7 @@ class PinnedContext(ssl.SSLContext):
 def pinned_context(pem: str) -> PinnedContext:
     pins = frozenset(ssl.PEM_cert_to_DER_cert(block) for block in PEM_CERT.findall(pem))
     context = PinnedContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
     context.pins = pins

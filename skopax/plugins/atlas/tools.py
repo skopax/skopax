@@ -289,9 +289,9 @@ def tier_of(spec: object) -> list[str]:
 
 def cluster_view(atlas: Atlas, raw: dict) -> dict:
     parts = tier_of(raw)
-    return {'name': atlas.mask(raw.get('name') or '', 64), 'state': atlas.mask(raw.get('stateName') or '', 20), 'paused': raw.get('paused') if isinstance(raw.get('paused'), bool) else None,
-            'type': atlas.mask(raw.get('clusterType') or '', 20), 'mongoDBVersion': atlas.mask(raw.get('mongoDBVersion') or '', 20),
-            'tiers': sorted({atlas.mask(t, 20) for t, _, _ in parts if t}), 'regions': sorted({f'{atlas.mask(p, 10)} {atlas.mask(r, 40)}'.strip() for _, p, r in parts if p or r})[:10],
+    return {'name': atlas.clean(raw.get('name') or '', 64), 'state': atlas.clean(raw.get('stateName') or '', 20), 'paused': raw.get('paused') if isinstance(raw.get('paused'), bool) else None,
+            'type': atlas.clean(raw.get('clusterType') or '', 20), 'mongoDBVersion': atlas.clean(raw.get('mongoDBVersion') or '', 20),
+            'tiers': sorted({atlas.clean(t, 20) for t, _, _ in parts if t}), 'regions': sorted({f'{atlas.clean(p, 10)} {atlas.clean(r, 40)}'.strip() for _, p, r in parts if p or r})[:10],
             'backupEnabled': raw.get('backupEnabled') if isinstance(raw.get('backupEnabled'), bool) else None, 'createdAt': moment(raw.get('createDate'))}
 
 
@@ -334,9 +334,9 @@ def atlas_clusters(atlas: Atlas, config: Mapping[str, str], args: dict, now: flo
 
 
 def alert_view(atlas: Atlas, a: dict) -> dict:
-    value = None if a['number'] is None else {'number': a['number'], 'units': atlas.mask(a['units'], 20)}
+    value = None if a['number'] is None else {'number': a['number'], 'units': atlas.clean(a['units'], 20)}
     return {'id': a['id'], 'eventType': a['event'], 'what': words_of(a['event']), 'severity': severity_of(a['event'], a['level']), 'atlasSeverity': a['level'],
-            'cluster': atlas.mask(a['cluster'], 64), 'replicaSet': atlas.mask(a['replica'], 80), 'host': atlas.mask(a['host'], 120), 'metric': atlas.mask(a['metric'], 80), 'value': value,
+            'cluster': atlas.clean(a['cluster'], 64), 'replicaSet': atlas.clean(a['replica'], 80), 'host': atlas.clean(a['host'], 120), 'metric': atlas.clean(a['metric'], 80), 'value': value,
             'createdAt': moment(a['created']), 'updatedAt': moment(a['updated']), 'resolvedAt': moment(a['resolved']), 'acknowledged': a['acknowledged']}
 
 
@@ -420,7 +420,7 @@ def index_view(atlas: Atlas, raw: dict) -> dict:
         if isinstance(part, dict):
             pairs = [(k, v) for k, v in list(part.items())[:5] if isinstance(v, int) and not isinstance(v, bool)]
             keys.append(dict(zip(named(atlas, [k for k, _ in pairs]), [v for _, v in pairs])))
-    return {'id': atlas.mask(raw.get('id') or '', 40), 'namespace': atlas.mask(raw.get('namespace') or '', 120), 'index': keys[:10], 'impact': [atlas.mask(i, 40) for i in (raw.get('impact') or [])[:10]
+    return {'id': atlas.clean(raw.get('id') or '', 40), 'namespace': atlas.clean(raw.get('namespace') or '', 120), 'index': keys[:10], 'impact': [atlas.clean(i, 40) for i in (raw.get('impact') or [])[:10]
             if isinstance(i, str)], 'weight': number_of(raw.get('weight')), 'avgObjSize': number_of(raw.get('avgObjSize'))}
 
 
@@ -429,8 +429,8 @@ def advice_shape(atlas: Atlas, raw: dict) -> dict:
     predicates = []
     for op in ops[:MAX_ITEMS]:
         got = op.get('predicates') if isinstance(op, dict) and isinstance(op.get('predicates'), list) else []
-        predicates.append(atlas.mask(json.dumps([shape(atlas, p) for p in got[:MAX_ITEMS]], separators=(',', ':'), sort_keys=True), 600))
-    return {'id': atlas.mask(raw.get('id') or '', 40), 'namespace': atlas.mask(raw.get('namespace') or '', 120), 'count': number_of(raw.get('count')), 'avgMs': number_of(raw.get('avgMs')),
+        predicates.append(atlas.clean(json.dumps([shape(atlas, p) for p in got[:MAX_ITEMS]], separators=(',', ':'), sort_keys=True), 600))
+    return {'id': atlas.clean(raw.get('id') or '', 40), 'namespace': atlas.clean(raw.get('namespace') or '', 120), 'count': number_of(raw.get('count')), 'avgMs': number_of(raw.get('avgMs')),
             'inefficiencyScore': number_of(raw.get('inefficiencyScore')), 'predicates': list(dict.fromkeys(predicates))}
 
 
@@ -466,7 +466,7 @@ def atlas_suggested_indexes(atlas: Atlas, config: Mapping[str, str], args: dict,
     shapes = [advice_shape(atlas, r) for r in advice.get('shapes') or [] if isinstance(r, dict)]
     out: dict[str, object] = {'project': project, 'cluster': name, 'minutes': minutes, 'suggestedIndexes': indexes[:MAX_INDEXES], 'shapes': shapes[:MAX_SHAPES]}
     if isinstance(advice.get('message'), str) and advice['message']:
-        notes.append(atlas.mask(advice['message'], TEXT_LIMIT))
+        notes.append(atlas.clean(advice['message'], TEXT_LIMIT))
     if len(indexes) > MAX_INDEXES or len(shapes) > MAX_SHAPES:
         notes.append('more were returned than are shown')
     if not indexes:
