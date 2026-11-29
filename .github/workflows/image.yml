@@ -339,6 +339,13 @@ jobs:
             echo "digest=$digest"
             echo "name=ghcr.io/$OWNER/charts/skopax"
           } >> "$GITHUB_OUTPUT"
+      - name: Log in to GHCR for the attestation
+        if: github.event.repository.private == false
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
       - name: Attest the GHCR chart
         if: github.event.repository.private == false
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
