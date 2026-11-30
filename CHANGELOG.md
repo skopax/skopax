@@ -2,6 +2,18 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.8.2 (2026-11-30)
+
+### Added
+
+- A plug-in that reads its data through another integration, such as Batch jobs through Prometheus, now says so where you use it: its page shows a quiet "Data from Prometheus" line with the logo (and the source instance name), a link to that integration for admins, and its row in the sidebar Plug-ins group carries a tiny logo of the source with a tip. Viewers see it too; only the source's name is sent, never an address or a secret.
+
+### Fixed
+
+- Investigator tool messages now prevent the first wrong call: the esql description names the configured log columns and an unknown column of any name gets the same hint, the triage description says progress needs the ticket argument with a key found first through jira_search or jira_issue, instance pickers list the valid names (at most 20), the card tool says where keys come from, and report_brief names the allowed link hosts.
+- Search for signed-out readers no longer uses text they are not shown. Closed and open cards and deploy reports are not found by meaning for them, because their embedded text holds the full note, owner, ticket or report points; they find those only by words, matched against the fields they see (title, service, key, number). This holds with hybrid search on or off and when Search by meaning is down. Runs and deploys keep meaning search, and signed-in roles search as before.
+- A configured link host that is not a valid host name is dropped from the allowed link hosts (one warning at start) instead of being shown to the investigator. Signed-out readers see which integration a plug-in reads from, but not the source instance.
+
 ## 0.8.1 (2026-11-30)
 
 ### Added

@@ -1572,6 +1572,7 @@ MESSAGES: dict[str, str] = {
     'esql.hint.type_mismatch': '{field} is {kind}: compare it as a string ("500"), or convert with TO_INTEGER({field})',
     'esql.hint.grok_quotes': 'write the {command} pattern with triple quotes: {command} field """pattern"""',
     'esql.hint.log_column': 'the log line is in {message} ({fields})',
+    'esql.hint.unknown_column': 'that column does not exist: the line is in {message}, {fields}',
     'esql.slow': 'ES|QL HTTP 504: the query ran past the time limit of the gateway in front of Elasticsearch. Name fewer indices without a star, shorten the @timestamp range, '
                  'filter on a keyword field before any LIKE "*...*", or count one day at a time',
     'esql.narrow': 'narrow the time range or the index',

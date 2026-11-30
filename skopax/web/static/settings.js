@@ -83,6 +83,7 @@ function setOpen(id, tail) {
 }
 function intApplyTail(tail) {
   var sub = tail[0] || '';
+  if (sub === 'open' && typeof INT_OPEN_WANT !== 'undefined') INT_OPEN_WANT = /^[a-z][a-z0-9-]{1,30}$/.test(tail[1] || '') ? tail[1] : '';
   intWant(sub === 'mcp' ? tail[1] || '' : '', sub === 'signin-expired');
 }
 function setEnter() {

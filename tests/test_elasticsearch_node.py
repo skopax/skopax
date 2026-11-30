@@ -569,3 +569,32 @@ def test_the_refresh_does_not_wait_for_a_node_that_is_busy(store, monkeypatch):
 
     # then
     assert took < 3 and runtime._pushed == {}
+
+
+def test_node_errors_name_the_log_columns_for_any_unknown_column(store, monkeypatch):
+    # given
+    from skopax.remote import HttpError
+    from tests.test_elasticsearch_plugin import es_error
+    unknown = HttpError(400, f'{TEST_URL}/_query', es_error('verification_exception', 'Found 1 problem\nline 1:40: Unknown column [body]'))
+    runtime, _, _, _ = node_setup(store, monkeypatch, cluster=FakeHttp({('POST', f'{TEST_URL}/_query'): unknown}))
+
+    # when
+    with pytest.raises(ToolError) as e:
+        PluginTools(runtime).call('esql', {'instance': 'test', 'query': 'FROM logs-shop | KEEP body | LIMIT 1'}, NOW)
+
+    # then
+    assert 'Unknown column [body]' in str(e.value)
+    assert msg('esql.hint.unknown_column', message='message', fields=msg('esql.hint.fields', level='log.level', service='service.name')) in str(e.value)
+    assert msg('esql.hint.log_column', message='message', fields=msg('esql.hint.fields', level='log.level', service='service.name')) not in str(e.value)
+
+
+def test_the_esql_description_names_the_configured_log_columns_up_front(store, monkeypatch):
+    # given
+    runtime, _, _, _ = node_setup(store, monkeypatch, cluster=FakeHttp({}))
+
+    # when
+    text = next(d for d in PluginTools(runtime).definitions() if d['name'] == 'esql')['description']
+
+    # then
+    assert 'Log columns: the line is in message, the level in log.level, the service in service.name' in text
+    assert 'never guess another name' in text

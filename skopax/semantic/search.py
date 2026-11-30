@@ -48,6 +48,10 @@ DEPLOY_SHOWN = ('ns', 'svc', 'fromImage', 'toImage', 'imageBy', 'tickets', 'at')
 WORD_FETCH = 200
 WORD_TIME_MS = 2000
 FIND = '_find'
+HIDDEN_FROM_SIGNED_OUT = ('note', 'owner', 'ticket')
+HIDDEN_TEXT_KINDS = ('card', 'open')
+HIDDEN_REPORT = 'report:'
+HIDDEN_REPORT_ID = 'change:report:'
 SCORED = {
     'run': (('ask.text', 'question'), ('recap', 'answer')),
     'card': (('label', 'svc'), ('key', 'ticket', 'owner', 'outcomeText', 'cause.text', 'sub', 'what')),
@@ -369,7 +373,7 @@ class Searcher:
         best: dict[tuple[str, str], float] = {}
         for row_id, score in found:
             parsed = parse_id(row_id)
-            if parsed is None or parsed[0] not in chosen or score < floor:
+            if parsed is None or parsed[0] not in chosen or score < floor or self.hidden_text(ctx, parsed):
                 continue
             best[parsed] = max(score, best.get(parsed, score))
         if best:
@@ -379,11 +383,20 @@ class Searcher:
         ranked = sorted(best.items(), key=lambda t: (-t[1], t[0]))[:limit * CANDIDATES]
         if getattr(s, 'search_hybrid', True):
             return SearchResult(True, note, rebuilding, self.blended(ctx, ranked, query, chosen, limit, service))
-        return SearchResult(True, note, rebuilding, self.hydrate(ctx, ranked, limit))
+        hits = self.hydrate(ctx, ranked, limit)
+        if ctx.anonymous:
+            seen = {(h.kind, h.ref) for h in hits}
+            more = self.ranked_words(ctx, query, [k for k in chosen if k in (*HIDDEN_TEXT_KINDS, 'change')], limit, service)
+            hits = (hits + [h for h in more if (h.kind, h.ref) not in seen])[:limit]
+        return SearchResult(True, note, rebuilding, hits)
+
+    @staticmethod
+    def hidden_text(ctx: SearchContext, parsed: tuple[str, str]) -> bool:
+        return ctx.anonymous and (parsed[0] in HIDDEN_TEXT_KINDS or parsed[1].startswith(HIDDEN_REPORT))
 
     def blended(self, ctx: SearchContext, ranked: list[tuple[tuple[str, str], float]], query: str, chosen: list[str], limit: int, service: str | None) -> list[Hit]:
         try:
-            found = self.word_candidates(chosen, query, limit * CANDIDATES, service)
+            found = self.word_candidates(chosen, query, limit * CANDIDATES, service, ctx.anonymous)
         except PyMongoError:
             raise
         except Exception as e:
@@ -419,13 +432,13 @@ class Searcher:
 
     def candidates(self, ctx: SearchContext, vector: list[float], chosen: list[str], limit: int, service: str | None) -> list[tuple[str, float]]:
         base = {'svc': service} if service else {}
-        groups = [([k for k in chosen if k != 'knowledge'], base)]
+        groups = [([k for k in chosen if k != 'knowledge' and not (ctx.anonymous and k in HIDDEN_TEXT_KINDS)], base)]
         if 'knowledge' in chosen:
             groups.append((['knowledge'], base | ({'slack': True} if ctx.mode == 'ask' else {})))
         found: list[tuple[str, float]] = []
         for kinds, filters in groups:
             if kinds:
-                found.extend(self.index.search(vector, limit, kinds=kinds, **filters))
+                found.extend(self.index.search(vector, limit, kinds=kinds, skip=HIDDEN_REPORT_ID if ctx.anonymous and 'change' in kinds else '', **filters))
         return found
 
     def rebuilding(self, fp: str) -> dict | None:
@@ -507,7 +520,10 @@ class Searcher:
                 return None
             doc = d if 'num' in d or d['key'] not in numbers else {**d, 'num': numbers[d['key']]}
             row = history.closed_row(doc) if ctx.mode == 'ui' else history.digest(doc, 'semantic')
-            row[FIND] = ' '.join(str(x) for x in (history.note_text(d.get('note')), d.get('owner'), d.get('ticket')) if x)
+            if ctx.anonymous:
+                row = {k: v for k, v in row.items() if k not in HIDDEN_FROM_SIGNED_OUT}
+            else:
+                row[FIND] = ' '.join(str(x) for x in (history.note_text(d.get('note')), d.get('owner'), d.get('ticket')) if x)
             return d['_id'], row
 
         return self.built(docs, build)
@@ -523,7 +539,8 @@ class Searcher:
             row = {k: doc[k] for k in OPEN_SHOWN if doc.get(k) is not None}
             if row.get('what'):
                 row['what'] = history.cut(row['what'], EXCERPT)
-            row[FIND] = ' '.join(str(x) for x in (d.get('owner'), d.get('ticket')) if x)
+            if not ctx.anonymous:
+                row[FIND] = ' '.join(str(x) for x in (d.get('owner'), d.get('ticket')) if x)
             return d['_id'], row
 
         return self.built(docs, build)
@@ -623,8 +640,8 @@ class Searcher:
         note = msg('embed.off', reason=reason)
         if ctx.mode != 'ui':
             return SearchResult(False, note, None, [])
-        if getattr(self.settings(), 'search_hybrid', True):
-            return SearchResult(False, note, None, self.ranked_words(ctx, query, [k for k in chosen if k in ('card', 'run')], limit, service))
+        if getattr(self.settings(), 'search_hybrid', True) or ctx.anonymous:
+            return SearchResult(False, note, None, self.ranked_words(ctx, query, [k for k in chosen if k in (('card', 'run', 'open', 'change') if ctx.anonymous else ('card', 'run'))], limit, service))
         groups: list[list[Hit]] = []
         if 'card' in chosen:
             groups.append(self.word_cards(ctx, query, limit, service))
@@ -633,12 +650,12 @@ class Searcher:
         return SearchResult(False, note, None, interleaved(groups, limit))
 
     def ranked_words(self, ctx: SearchContext, query: str, kinds: list[str], limit: int, service: str | None) -> list[Hit]:
-        found = self.word_candidates(kinds, query, limit * CANDIDATES, service)
+        found = self.word_candidates(kinds, query, limit * CANDIDATES, service, ctx.anonymous)
         rows = {(h.kind, h.ref): h for h in self.hydrate(ctx, [((w.kind, w.ref), None) for w in found], len(found))}
         seen = {k: seen_text(h) for k, h in rows.items()}
         return [dataclasses.replace(rows[k], why=('words',)) for k in self.scored_words(rows, seen, query, self.exact_for(query, rows))[:limit]]
 
-    def specs(self, service: str | None) -> list[tuple[Spec, object, dict]]:
+    def specs(self, service: str | None, anonymous: bool = False) -> list[tuple[Spec, object, dict]]:
         store = self.store
         plain = {'svc': service} if service else {}
         runs = {'outcome': 'done'} | NOT_CHAT | NOT_REFUSED
@@ -646,8 +663,9 @@ class Searcher:
             runs['keys'] = {'$regex': f'(^|[|/]){re.escape(service[:history.TEXT_QUERY_LIMIT])}(\\||$)'}
         out = [
             (Spec('run', 'investigations', ('ask.text', 'recap'), ('ask.text',), ('recap',), 'startedAt'), store.investigations, runs),
-            (Spec('card', 'card_history', ('key', 'svc', 'label', 'note', 'ticket', 'owner', 'what'), ('label', 'svc'), ('key', 'note', 'ticket', 'owner', 'what'), 'lastSeen'), store.card_history, plain),
-            (Spec('open', 'anomalies', ('key', 'svc', 'label', 'what'), ('label', 'svc'), ('key', 'what'), 'lastSeen'), store.anomalies, {'status': 'open'} | plain),
+            (Spec('card', 'card_history', ('key', 'svc', 'label') if anonymous else ('key', 'svc', 'label', 'note', 'ticket', 'owner', 'what'), ('label', 'svc'),
+                  ('key',) if anonymous else ('key', 'note', 'ticket', 'owner', 'what'), 'lastSeen'), store.card_history, plain),
+            (Spec('open', 'anomalies', ('key', 'svc', 'label') if anonymous else ('key', 'svc', 'label', 'what'), ('label', 'svc'), ('key',) if anonymous else ('key', 'what'), 'lastSeen'), store.anomalies, {'status': 'open'} | plain),
             (Spec('change', 'deploys', ('svc', 'ns', 'toImage', 'fromImage', 'tickets'), ('svc',), ('ns', 'toImage', 'fromImage', 'tickets'), 'at'), store.deploys, plain),
         ]
         if not service:
@@ -662,7 +680,7 @@ class Searcher:
             return [{'_id': k} for k in keyed]
         return [{'num': n} for n in numbers] + [{'key': k} for k in keyed]
 
-    def word_candidates(self, kinds: list[str], query: str, cap: int, service: str | None) -> list[Word]:
+    def word_candidates(self, kinds: list[str], query: str, cap: int, service: str | None, anonymous: bool = False) -> list[Word]:
         text = hybrid.clean(query)
         terms, exact = hybrid.terms_of(text), hybrid.exact_tokens(text)
         if not terms and not exact:
@@ -673,7 +691,7 @@ class Searcher:
             numbers.append(int(whole.group(1)))
         numbers = numbers[:hybrid.EXACT_MAX]
         found: list[Word] = []
-        for spec, coll, base in self.specs(service):
+        for spec, coll, base in self.specs(service, anonymous):
             if spec.kind not in kinds:
                 continue
             docs: dict = {}
@@ -693,6 +711,8 @@ class Searcher:
             for d in docs.values():
                 head = ' '.join(shown(dig(d, f)) for f in spec.titles)
                 body = ' '.join(shown(dig(d, f)) for f in spec.bodies)
+                if anonymous and spec.source == 'deploy_reports':
+                    head, body = history.cut(head, TITLE), history.cut(body, EXCERPT)
                 if isinstance(d.get('num'), int) and not isinstance(d.get('num'), bool):
                     body += f" #{d['num']}"
                 if not hybrid.matched_terms(terms, exact, head, body):

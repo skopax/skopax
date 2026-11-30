@@ -1563,9 +1563,16 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         bad = [x for x in seen if not passed(x)] or [x for x in seen if refused(x)] or [x for x in seen if warned(x)]
         return bad[0] if bad else seen[0] if seen else None
 
+    def via_field(plugin):
+        for f in plugin.fields:
+            if f.kind == 'instance' and f.required and len(f.choices) == 1 and f.choices[0] != plugin.id:
+                return f
+        return None
+
     def plugin_tiles(passes: dict) -> list[dict]:
         tiles = []
         queued = scheduler.queued()
+        loaded = {p.id: p for p in registry.usable()}
         for plugin in runtime.active():
             if plugin.id == MCPTOOLS_ID or not (plugin.fields or plugin.checks or plugin.panels):
                 continue
@@ -1576,21 +1583,29 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             infos = [i.info() for i in found] if found else [None]
             beats = kube_rows(plugin) if plugin.id == KUBE_ID else None
             instances_out = []
+            via = via_field(plugin)
+            source = loaded.get(via.choices[0]) if via is not None else None
+            if source is not None and not any(s.enabled and not s.problem for s in instances.all(source.id)):
+                source = None
+            via = via if source is not None else None
             for i, inf in zip(found or [None], infos):
                 checks = watched(plugin, i)
                 first = checks[0] if checks else None
                 if i is None and first is None:
                     continue
                 health = instance_health(plugin, i, passes, True, beats) if i is not None else pass_health(checks, None, passes)
-                instances_out.append({'name': i.name if i is not None else None, 'primary': i.primary if i is not None else True,
-                                      'pass': pass_name(first, inf) if first else None, 'status': instance_status(checks, inf, passes),
-                                      'state': health['state'], 'text': health['text']})
+                row = {'name': i.name if i is not None else None, 'primary': i.primary if i is not None else True,
+                       'pass': pass_name(first, inf) if first else None, 'status': instance_status(checks, inf, passes),
+                       'state': health['state'], 'text': health['text']}
+                if via is not None and i is not None and any(s.name == i.values.get(via.key) and s.enabled and not s.problem for s in instances.all(via.choices[0])):
+                    row['via'] = i.values[via.key]
+                instances_out.append(row)
             serves = not plugin.fields or any(i.enabled and not i.problem for i in found)
             tab = next((p.tab for p in plugin.panels if p.tab), None) if serves else None
             icon = f'/plugins/{plugin.id}/icon.svg'
             pages = [{'tab': p.tab, 'label': p.label.strip(), 'group': p.group, 'icon': icon} for p in plugin.panels if p.label and serves]
             tiles.append({'id': plugin.id, 'name': plugin.name, 'icon': icon, 'tab': tab, 'passes': list(dict.fromkeys(names)), 'instances': instances_out, 'pages': pages,
-                          'queued': any(f'{plugin.id}.{check.id}' in queued for check in plugin.checks), 'types': card_types_view(plugin)})
+                          'queued': any(f'{plugin.id}.{check.id}' in queued for check in plugin.checks), 'types': card_types_view(plugin)} | ({'via': {'id': source.id, 'name': source.name}} if source is not None else {}))
         return tiles
 
     def pass_health(checks, info, passes: dict) -> dict:

@@ -257,7 +257,7 @@ class VectorIndex:
             elif due == 'refresh':
                 self._refresh(store)
 
-    def search(self, query_vec, k: int, kinds=None, **filters) -> list[tuple[str, float]]:
+    def search(self, query_vec, k: int, kinds=None, skip: str = '', **filters) -> list[tuple[str, float]]:
         snap = self._snap
         if snap is None:
             raise NotReady('index is not loaded')
@@ -276,13 +276,20 @@ class VectorIndex:
         best_rows = np.empty(0, dtype=np.int64)
         for start in range(0, len(snap.ids), BLOCK):
             end = min(start + BLOCK, len(snap.ids))
+            narrowed = False
             if mask is None:
                 rows = np.arange(start, end)
             else:
                 rows = start + np.flatnonzero(mask[start:end])
+            if skip and rows.size:
+                code = KIND_CODES[skip.partition(':')[0]]
+                dropped = [i for i in np.flatnonzero(snap.kinds[rows] == code) if snap.ids[int(rows[i])].startswith(skip)]
+                if dropped:
+                    rows = np.delete(rows, dropped)
+                    narrowed = True
             if rows.size == 0:
                 continue
-            block = snap.vecs[start:end] if mask is None else snap.vecs[rows]
+            block = snap.vecs[start:end] if mask is None and not narrowed else snap.vecs[rows]
             scores = block.astype(np.float32) @ query
             if scores.size > want:
                 top = np.argpartition(scores, -want)[-want:]

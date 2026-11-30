@@ -1,4 +1,4 @@
-MARKERS = (b'jiraAuto', b'autoJira', b'"cronJobs"', b'"failedJobs"')
+MARKERS = (b'jiraAuto', b'autoJira', b'"cronJobs"', b'"failedJobs"', b'"via"')
 HIDDEN = ('jiraAutoQueue',)
 LINE_FLAG = 'autoJira'
 JOB_STATES = ('ok', 'forbidden', 'old-agent', 'failed')
@@ -19,6 +19,12 @@ def jobs_count(block: dict) -> dict:
     return out
 
 
+def bare_tile(tile: object) -> object:
+    if not isinstance(tile, dict) or not isinstance(tile.get('instances'), list):
+        return tile
+    return {**tile, 'instances': [{k: v for k, v in i.items() if k != 'via'} if isinstance(i, dict) else i for i in tile['instances']]}
+
+
 def is_jobs(key: str, item: object) -> bool:
     return key == 'jobs' and isinstance(item, dict)
 
@@ -31,6 +37,9 @@ def for_guest(value):
                 continue
             if is_jobs(key, item):
                 out[key] = jobs_count(item)
+                continue
+            if key == 'plugins' and isinstance(item, list):
+                out[key] = [for_guest(bare_tile(t)) for t in item]
                 continue
             if key == 'jiraAuto':
                 if isinstance(item, dict) and item.get('state') == 'done' and item.get('issue'):
