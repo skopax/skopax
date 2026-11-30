@@ -737,17 +737,40 @@ def test_the_warning_memory_holds_at_most_200_entries():
 
 
 class FirstDenied(FakeVault):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.cancelled = threading.Event()
+
     def __call__(self, method, url, headers, data, timeout):
         path = urlsplit(url).path
         if path.startswith('/v1/secret/data/skopax/instances/') and not path.endswith('/n007'):
-            time.sleep(0.05)
+            self.cancelled.wait(5)
         return super().__call__(method, url, headers, data, timeout)
 
 
-def test_the_first_worker_error_cancels_the_queued_instance_reads():
+def gated_pool(server):
+    class Gated(vault.ThreadPoolExecutor):
+        def shutdown(self, wait=True, *, cancel_futures=False):
+            super().shutdown(wait=False, cancel_futures=cancel_futures)
+            server.cancelled.set()
+            super().shutdown(wait=wait, cancel_futures=cancel_futures)
+    return Gated
+
+
+def slow(real):
+    def wait(fs, timeout=None, return_when=None):
+        done = real(fs, timeout=timeout, return_when=return_when)
+        time.sleep(0.3)
+        return done
+    return wait
+
+
+def test_the_first_worker_error_cancels_the_queued_instance_reads(monkeypatch):
     # given
     server = FirstDenied(instances={('slack', f'n{i:03d}'): {'bot-token': BOT} for i in range(100)})
     server.denied.add('/v1/secret/data/skopax/instances/slack/n007')
+    monkeypatch.setattr(vault, 'ThreadPoolExecutor', gated_pool(server))
+    monkeypatch.setattr(vault, 'wait', slow(vault.wait))
 
     # when
     with pytest.raises(Denied):
@@ -755,4 +778,5 @@ def test_the_first_worker_error_cancels_the_queued_instance_reads():
 
     # then
     reads = [p for p in server.paths() if p.startswith('/v1/secret/data/skopax/instances/')]
-    assert len(reads) < 10
+    assert vault.WORKERS == 8
+    assert len(reads) <= vault.WORKERS + 1
