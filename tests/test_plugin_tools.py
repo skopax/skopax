@@ -137,7 +137,7 @@ def test_instance_input_lists_runnable_instances_and_defaults_to_primary(rig):
     narrowed = next(d for d in rig.tools.definitions() if d['name'] == 'where_am_i')['input_schema']
 
     # then
-    assert schema['properties']['cluster'] == {'type': 'string', 'enum': ['main', 'east'], 'description': 'Instance (default: main)'}
+    assert schema['properties']['cluster'] == {'type': 'string', 'enum': ['main', 'east'], 'description': 'Instance (default: main; one of main, east)'}
     assert 'cluster' not in schema.get('required', [])
     assert default == {'instance': 'main', 'args': {'what': 'x'}}
     assert east == {'instance': 'east', 'args': {}}
@@ -767,3 +767,18 @@ def test_redact_alone_still_masks_a_card_number():
     assert '4242424242424242' not in redact.redact('order=4242424242424242')
     assert '4242424242424242' not in redact.redact_lines(['order=4242424242424242'])[0]
     assert redact.redact_lines(['order=4242424242424242'], cards=False)[0] == 'order=4242424242424242'
+
+
+def test_the_unknown_instance_refusal_lists_at_most_twenty_valid_names(rig):
+    # given
+    for n in range(25):
+        rig.add(WHERE, f'prod{n:02d}', primary=n == 0)
+
+    # when
+    with pytest.raises(ToolError) as west:
+        rig.tools.call('where_am_i', {'cluster': 'prod-data'}, NOW)
+
+    # then
+    head = str(west.value).split('. ', 1)[0]
+    assert head.startswith('cluster must be one of prod00, prod01') and 'prod19' in head and 'prod20' not in head
+    assert 'prod-data' in str(west.value)

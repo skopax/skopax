@@ -1,4 +1,4 @@
-var INTEG = null, INTEG_SEQ = 0, INT_CAT = '', INT_Q = '', INT_PANEL = null, INT_POP_OFF = null, INT_SETUP_OPEN = {};
+var INTEG = null, INTEG_SEQ = 0, INT_CAT = '', INT_Q = '', INT_PANEL = null, INT_OPEN_WANT = '', INT_POP_OFF = null, INT_SETUP_OPEN = {};
 var INT_CATS = {metrics: 'Metrics', logs: 'Logs', alerts: 'Alerts', infrastructure: 'Infrastructure', tickets: 'Tickets', code: 'Code', chat: 'Chat', web: 'Web', apps: 'Apps', marketing: 'Marketing', other: 'Other'};
 var INT_DOTS = {ok: 'ok', warn: 'warn', error: 'error', pending: 'pending', none: 'off', off: 'off'};
 var INT_MCP = 'mcp-tools', INT_MCP_PRESETS = null, INT_MCP_BACK = null, INT_MCP_SEQ = 0, INT_MCP_FRESH_MS = 600000, INT_MCP_WRITES = {}, INT_MCP_EXPIRED = false, INT_MCP_NOTE = '';
@@ -820,6 +820,7 @@ async function loadIntegrations(note) {
     INTEG = ro ? r : intKeepSaved(r);
     renderIntegrations(note);
     if (!ro) intMcpBack();
+    intOpenWanted();
     return true;
   } catch (e) {
     if (seq !== INTEG_SEQ) return false;
@@ -1776,6 +1777,11 @@ function intMcpPrefill(preset, texts) {
     oauth.before(note);
   }
   intShowIf(form);
+}
+function intOpenWanted() {
+  var id = INT_OPEN_WANT;
+  INT_OPEN_WANT = '';
+  if (id && !intRO() && !INT_PANEL && intFind(id)) intOpen(id, undefined, {tile: id});
 }
 function intWant(name, expired) {
   INT_MCP_BACK = typeof name === 'string' && name ? name : null;

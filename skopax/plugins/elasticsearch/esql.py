@@ -61,7 +61,7 @@ DESCRIPTION = ('ES|QL query on Elasticsearch, read only. instance picks the Elas
                'FROM and LOOKUP JOIN may only name the indices above (on cluster logs also the log flow index) or narrower patterns of them; any other index, alias, remote cluster, ENRICH or comment is refused. '
                'Long answers are cut, so aggregate with STATS. A WHERE on a field that does not exist returns zero rows, not an error. '
                'first and last are reserved words, so never name a column first or last (use oldest / newest). '
-               'Log fields: the line is in {field:message-field}, the level in {field:level-field}, the service in {field:service-field}.')
+               'Log columns: the line is in {field:message-field}, the level in {field:level-field}, the service in {field:service-field}; use only columns the index has and never guess another name for them.')
 SCHEMA = {'type': 'object',
           'properties': {'cluster': {'type': 'string', 'enum': list(CLUSTERS), 'description': 'logs (default) or apm'}, 'query': {'type': 'string', 'description': 'the ES|QL query'}},
           'required': ['query'], 'additionalProperties': False}
@@ -80,7 +80,8 @@ def hints(config: Mapping[str, str]) -> tuple[tuple[re.Pattern, str], ...]:
             (re.compile(r'index_not_found_exception|no such index', re.I), msg('esql.hint.index_missing', **indices)),
             (re.compile(r'Unknown index'), msg('esql.hint.unknown_index', **indices)),
             (re.compile(r'is \[text\] so second argument must'), msg('esql.hint.text_field')),
-            (re.compile(r'Unknown column \[(log|log\.message|msg|text|line|log_message)\]'), msg('esql.hint.log_column', message=named['message'], fields=fields)))
+            (re.compile(r'Unknown column \[(log|log\.message|msg|text|line|log_message)\]'), msg('esql.hint.log_column', message=named['message'], fields=fields)),
+            (re.compile(r'Unknown column \[(?!(?:log|log\.message|msg|text|line|log_message)\])'), msg('esql.hint.unknown_column', message=named['message'], fields=fields)))
 
 
 def mismatch_hint(text: str) -> str:

@@ -355,7 +355,7 @@ function setPlugins(list) {
   SOURCES = PLUGIN_TILES.map(function (p) { return p.id; });
   SOURCE_GROUPS = SOURCES.length ? [{id: 'integrations', label: 'Integrations', srcs: SOURCES}] : [];
   down = SOURCES.filter(function (k) { return srcState(k) === 'error'; });
-  if (typeof sidePlugins === 'function') sidePlugins([].concat.apply([], PLUGIN_TILES.map(function (p) { return (Array.isArray(p.pages) ? p.pages : []).map(function (g) { return Object.assign({}, g, {plugin: p.id}); }); })));
+  if (typeof sidePlugins === 'function') sidePlugins([].concat.apply([], PLUGIN_TILES.map(function (p) { return (Array.isArray(p.pages) ? p.pages : []).map(function (g) { return Object.assign({}, g, {plugin: p.id, via: p.via, viaNames: (Array.isArray(p.instances) ? p.instances : []).map(function (i) { return i && i.via; })}); }); })));
   return useTypes(PLUGIN_TILES);
 }
 function sigTags(list) {

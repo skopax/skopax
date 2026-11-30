@@ -7,7 +7,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass
-from typing import Callable, Sequence
+from typing import Callable, Iterable, Sequence
 from urllib.parse import quote, urlsplit
 
 from bson import Binary
@@ -211,8 +211,9 @@ SIMILAR_SHOWN = {
 SIMILAR_PROSE = {'run': RUN_PROSE, 'knowledge': ('title', 'excerpt'), 'doc': ('title', 'excerpt'), 'change': ('headline', 'summary'), 'errtpl': ('template',)}
 LINK_HOSTS_RULE = 'links only to the {product} page, Prometheus and the other hosts this service is configured to allow'
 NOT_ALLOWED = re.compile(r'^links may only point at .*; \S+ is not one of them$', re.S)
+LINK_HOSTS_SHOWN = 20
 LINK_WAY_OUT = 'drop the link or keep it on an allowed host'
-TRIAGE_PROGRESS = 'progress = a Jira ticket owns the cause (look it up with jira_issue first; owner = its Developer). High and Critical cards take progress with a Jira ticket; handled is only for a Warning card. '
+TRIAGE_PROGRESS = 'progress = a Jira ticket owns the cause (find the key with jira_search or jira_issue first and pass the key as ticket; owner = its Developer). High and Critical cards take progress with a Jira ticket; handled is only for a Warning card. '
 TRIAGE_UNTRACKED = 'No ticket tracker is set up, so a card is never set to progress here; leave it with your note when a person must act. '
 READ_TOOLS = [
     {'name': 'jira_search', 'description': 'JQL search on Jira (read only). Fields from: ' + ', '.join(JIRA_FIELDS) + '; the Developer field is added when configured.',
@@ -221,7 +222,7 @@ READ_TOOLS = [
                                           f'and the last {JIRA_COMMENTS} comments, newest first (author display name, created in UTC, text cut at {JIRA_COMMENT_LIMIT} characters), with the issue\'s comment count. '
                                           'Emails, phone numbers, IBANs, card and identity numbers and tokens in the text are masked. A ticket key must be looked up here before triage progress can use it.',
      'input_schema': schema({'key': STR}, ['key'])},
-    {'name': 'card', 'description': 'Read any {product} card by key (state, numbers, triage, note, links, its Slack post text and post with their screenshots).',
+    {'name': 'card', 'description': 'Read any {product} card by key (state, numbers, triage, note, links, its Slack post text and post with their screenshots); take the key from open_cards, past_cards or find_similar; never guess it.',
      'input_schema': schema({'key': STR}, ['key'])},
     {'name': 'open_cards', 'description': 'List the open, unmuted {product} cards (key, severity, service, triage, parent), for grouping same-cause cards.',
      'input_schema': schema({}, [])},
@@ -419,10 +420,29 @@ def draft_problem(text: str, hosts: tuple[str, ...] = (), code_rule: Callable[[s
     return link_problem(text, hosts, code_rule)
 
 
+HOST_SHAPE = re.compile(r'^[a-z0-9.-]{1,253}$')
+DROPPED_HOSTS: set[int] = set()
+
+
+def host_shaped(host: str) -> bool:
+    return bool(HOST_SHAPE.match(host[len(EXACT_HOST):] if host.startswith(EXACT_HOST) else host))
+
+
+def shaped_hosts(hosts: Iterable[str]) -> tuple[str, ...]:
+    kept = []
+    for h in hosts:
+        if host_shaped(h):
+            kept.append(h)
+        elif hash(h) not in DROPPED_HOSTS:
+            DROPPED_HOSTS.add(hash(h))
+            log.warning('dropped a link host entry that is not a host name (%d characters)', len(h))
+    return tuple(kept)
+
+
 def allowed_link_hosts(settings, extra: tuple[str, ...] = ()) -> tuple[str, ...]:
     public = settings.base_url or (f'https://{urlsplit(settings.sso_redirect_uri).netloc}' if settings.sso_redirect_uri else '')
     found = [urlsplit(public).hostname or '']
-    return tuple(dict.fromkeys(h for h in found + [link_host(h) for h in (*settings.link_hosts, *extra)] if h))
+    return tuple(dict.fromkeys(h for h in shaped_hosts(found + [link_host(h) for h in (*settings.link_hosts, *extra)]) if h))
 
 
 def link_host(entry: str) -> str:
@@ -442,6 +462,13 @@ def host_allowed(host: str, hosts: tuple[str, ...]) -> bool:
 DOTS = {0x3002: '.', 0xFF0E: '.', 0xFF61: '.'}
 
 
+def host_list(hosts: tuple[str, ...], limit: int | None = None) -> str:
+    hosts = tuple(h for h in hosts if host_shaped(h))
+    shown = hosts if limit is None else hosts[:limit]
+    text = ', '.join(h[len(EXACT_HOST):] + ' (exactly)' if h.startswith(EXACT_HOST) else h for h in shown)
+    return text + (f', and {len(hosts) - len(shown)} more' if len(shown) < len(hosts) else '')
+
+
 def link_problem(text: str, hosts: tuple[str, ...], code_rule: Callable[[str], str | None] | None = None) -> str | None:
     text = text.translate(DOTS)
     for u in URL.findall(text) + BARE_URL.findall(text):
@@ -450,7 +477,7 @@ def link_problem(text: str, hosts: tuple[str, ...], code_rule: Callable[[str], s
         parts = urlsplit(u if '://' in u else '//' + u)
         host = parts.hostname or ''
         if not host_allowed(host, hosts):
-            return f'links may only point at {", ".join(h[len(EXACT_HOST):] + " (exactly)" if h.startswith(EXACT_HOST) else h for h in hosts)}; {host} is not one of them'
+            return f'links may only point at {host_list(hosts)}; {host} is not one of them'
         problem = code_rule(u) if code_rule is not None else None
         if problem:
             return problem
@@ -1115,6 +1142,7 @@ class Toolbox:
         self.bridged = None
         self.settings = settings or Settings(mongo_uri='', mongo_db='', token='', commit_id='', base_url=base_url)
         self.link_hosts = sources.link_hosts() if sources.link_hosts is not None else allowed_link_hosts(self.settings)
+        self.base_hosts = self.link_hosts
         self.org = sources.org() if sources.org is not None else {}
         self.org_projects = tuple(self.org.get('ticket_projects') or ())
         self.report_link = re.compile(r'(?<!\s)\s*' + re.escape(base_url.rstrip('/')) + r'/\S*\s*$') if base_url else NO_LINK
@@ -1175,7 +1203,7 @@ class Toolbox:
     def start_bridge(self):
         if self.bridged is None:
             self.bridged = self.sources.bridge.start(self.run_kind(), self.run_id) if self.sources.bridge is not None else Unbridged()
-            self.link_hosts = tuple(dict.fromkeys(self.link_hosts + self.bridged.link_hosts()))
+            self.link_hosts = tuple(dict.fromkeys(self.link_hosts + shaped_hosts(self.bridged.link_hosts())))
         return self.bridged
 
     def offered(self) -> list[str]:
@@ -1212,6 +1240,9 @@ class Toolbox:
             return knowledge_tool(list(self.knowledge))
         if name == 'triage' and not self.tracked():
             return untracked_triage(DEFINITIONS[name])
+        if name == 'report_brief':
+            tool = DEFINITIONS[name]
+            return {**tool, 'description': tool['description'] + ' Allowed link hosts: ' + host_list(self.base_hosts, LINK_HOSTS_SHOWN) + '.'} if self.base_hosts else tool
         return DEFINITIONS[name]
 
     def not_in_questions(self) -> list[str]:
@@ -1615,7 +1646,7 @@ class Toolbox:
         if past is None:
             near = [] if history.CARD_NUMBER.match(asked) else self._live_near(key)
             said = f'; open cards with a close key: {group_keys(near)}' if near else ''
-            refused = ToolError(f'no card {asked if history.CARD_NUMBER.match(asked) else shown_key(asked)}: no open card and no closed one has that key or number{said}')
+            refused = ToolError(f'no card {asked if history.CARD_NUMBER.match(asked) else shown_key(asked)}: no open card and no closed one has that key or number; take a key from open_cards, past_cards or find_similar{said}')
             refused.room = KEYS_ERROR_ROOM
             raise refused
         out = {'key': key, 'num': past.get('num') or self.store.card_numbers([key]).get(key), 'closed': True,
@@ -2253,7 +2284,7 @@ class Toolbox:
             if not self.tracked():
                 raise ToolError(msg('tools.triage_untracked'))
             if not ticket:
-                raise ToolError('progress needs a Jira ticket key: pass ticket with the issue that owns the cause (look it up with jira_issue first), or leave the card with your note')
+                raise ToolError('progress needs a Jira ticket key: pass ticket with the issue that owns the cause (find it with jira_search, then check it with jira_issue), or leave the card with your note')
             missing = [k for k in ticket.split() if k not in self.verified_tickets]
             if missing:
                 raise ToolError('look the ticket up with jira_issue in this run first: ' + ', '.join(missing))

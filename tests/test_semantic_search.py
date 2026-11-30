@@ -213,11 +213,13 @@ def test_cards_open_and_changes_are_visible_to_everyone_including_public_read(bo
     results = [box.run(ctx, limit=20) for role in ROLES for _, ctx in contexts(role)]
 
     # then
-    for found in results:
-        assert refs(found, 'card') == [did]
-        assert refs(found, 'open') == [open_key]
-        assert sorted(refs(found, 'change')) == sorted([f'deploy:{deploy}', f'report:{report}'])
-    rows = {h.ref: h.row for h in box.run(SearchContext.ui('anonymous'), limit=20).items}
+    for (role, found) in zip([r for r in ROLES for _ in range(2)], results):
+        hidden = role == 'anonymous'
+        assert refs(found, 'card') == ([] if hidden else [did])
+        assert refs(found, 'open') == ([] if hidden else [open_key])
+        assert sorted(refs(found, 'change')) == sorted([f'deploy:{deploy}'] if hidden else [f'deploy:{deploy}', f'report:{report}'])
+    ui = SearchContext.ui('anonymous')
+    rows = {h.ref: h.row for text in (QUERY, 'High CPU', 'Memory', 'Errors up') for h in box.run(ui, text=text, limit=20).items}
     assert rows[did]['key'] == KEY and rows[open_key]['what'] == 'memory near limit'
     assert rows[f'deploy:{deploy}']['toImage'] == 'reg/app:2' and rows[f'report:{report}']['headline'] == 'Errors up'
 
@@ -976,3 +978,205 @@ def test_the_search_module_imports_first_in_a_fresh_interpreter():
 
     # then
     assert done.returncode == 0, done.stderr
+
+
+def hidden_note_card(store) -> str:
+    return add_closed(store, label='checkout CPU', note={'text': 'pool leak\nzebra only in the hidden part'}, owner='carol', ticket='OPS-123')
+
+
+@pytest.mark.parametrize('hybrid', [True, False], ids=['hybrid', 'plain'])
+@pytest.mark.parametrize('word', ['zebra', 'carol'])
+def test_a_signed_out_word_search_does_not_match_the_hidden_note_or_owner_but_a_viewer_does(box, store, hybrid, word):
+    # given
+    did = hidden_note_card(store)
+    box.s = conf(search_hybrid=hybrid)
+    box.on = False
+
+    # when
+    anon = box.run(SearchContext.ui('anonymous'), text=word)
+    viewer = box.run(SearchContext.ui('viewer'), text=word)
+
+    # then
+    assert refs(anon, 'card') == []
+    assert refs(viewer, 'card') == [did]
+
+
+HIDDEN_TEXT = 'zebra hidden note about the pool leak'
+
+
+def meaning_card(box, store) -> str:
+    did = add_closed(store, label='checkout CPU', note={'text': 'pool leak\n' + HIDDEN_TEXT}, owner='carol', ticket='OPS-123')
+    box.put('card', did, text=HIDDEN_TEXT, svc=SVC)
+    return did
+
+
+@pytest.mark.parametrize('hybrid', [True, False], ids=['hybrid', 'plain'])
+def test_a_signed_out_reader_gets_no_meaning_hit_from_a_hidden_note_but_a_viewer_does(box, store, hybrid):
+    # given
+    did = meaning_card(box, store)
+    box.s = conf(search_hybrid=hybrid)
+
+    # when
+    anon = box.run(SearchContext.ui('anonymous'), text=HIDDEN_TEXT)
+    viewer = box.run(SearchContext.ui('viewer'), text=HIDDEN_TEXT)
+
+    # then
+    assert anon.semantic is True and refs(anon, 'card') == []
+    assert refs(viewer, 'card') == [did]
+    assert next(h.why for h in viewer.items if h.ref == did) == (('meaning', 'words') if hybrid else ())
+
+
+@pytest.mark.parametrize('hybrid', [True, False], ids=['hybrid', 'plain'])
+def test_a_signed_out_reader_finds_the_card_by_its_shown_words_with_no_hidden_text(box, store, hybrid):
+    # given
+    did = meaning_card(box, store)
+    box.s = conf(search_hybrid=hybrid)
+
+    # when
+    anon = box.run(SearchContext.ui('anonymous'), text='checkout CPU')
+    viewer = box.run(SearchContext.ui('viewer'), text='checkout CPU')
+
+    # then
+    hit = next(h for h in anon.items if h.ref == did)
+    assert hit.find == '' and hit.why == ('words',)
+    assert not {'note', 'owner', 'ticket'} & set(hit.row)
+
+
+@pytest.mark.parametrize('word', ['carol', 'OPS-123'])
+def test_a_signed_out_reader_does_not_match_the_owner_or_ticket_on_the_blended_path(box, store, word):
+    # given
+    did = meaning_card(box, store)
+    box.s = conf(search_hybrid=True)
+
+    # when
+    anon = box.run(SearchContext.ui('anonymous'), text=word)
+    viewer = box.run(SearchContext.ui('viewer'), text=word)
+
+    # then
+    assert refs(anon, 'card') == []
+    assert did in refs(viewer, 'card')
+
+
+def test_a_signed_out_search_keeps_the_ticket_and_owner_of_an_open_card_out_of_its_find_text(box, store):
+    # given
+    add_card(store, owner='carol', ticket='OPS-123')
+    box.put('open', KEY, svc=SVC)
+
+    # when
+    anon = box.run(SearchContext.ui('anonymous'), text='High CPU', kinds=['open'])
+    viewer = box.run(SearchContext.ui('viewer'), kinds=['open'])
+
+    # then
+    assert [h.find for h in anon.items] == ['']
+    assert [h.find for h in viewer.items] == ['carol OPS-123']
+
+
+@pytest.mark.parametrize('word, kind', [('zebra', 'card'), ('carol', 'card'), ('OPS-123', 'card'), ('tail', 'open')])
+def test_the_word_candidates_of_a_signed_out_reader_leave_out_hidden_fields(box, store, word, kind):
+    # given
+    hidden_note_card(store)
+    add_card(store, key='mem|shop/api|pod-b', what='head line then a tail only here')
+
+    # when
+    anon = box.searcher.word_candidates([kind], word, 10, None, True)
+    signed_in = box.searcher.word_candidates([kind], word, 10, None, False)
+
+    # then
+    assert anon == []
+    assert len(signed_in) == 1
+
+
+@pytest.mark.parametrize('route', ['blended', 'fallback'])
+def test_a_signed_out_search_asks_for_the_restricted_word_candidates_on_every_path(box, store, monkeypatch, route):
+    # given
+    meaning_card(box, store)
+    box.s = conf(search_hybrid=True)
+    box.on = route == 'blended'
+    asked = []
+    real = box.searcher.word_candidates
+    monkeypatch.setattr(box.searcher, 'word_candidates', lambda *a, **k: asked.append(a[-1] if len(a) > 4 else k.get('anonymous', False)) or real(*a, **k))
+
+    # when
+    box.run(SearchContext.ui('anonymous'), text='checkout CPU')
+    box.run(SearchContext.ui('viewer'), text='checkout CPU')
+
+    # then
+    assert asked == [True, False]
+
+
+def displacement_box(box, store, cards: int = 6):
+    base = np.array(embed_text(QUERY))
+    dids = []
+    for n in range(cards):
+        did = add_closed(store, key=f'cpu|shop/svc-{n}|pod-a', label=f'svc {n} CPU', note={'text': QUERY})
+        box.put('card', did, svc=SVC, vec=blended(base, 0.97))
+        dids.append(did)
+    for n in range(6):
+        store.add_deploy_report({'summary': f'hidden points report {n}', 'rows': [], 'brief': {'headline': f'Errors up {n}', 'points': [QUERY]}})
+    reports = [d['_id'] for d in store.deploy_reports.find({})]
+    for report in reports:
+        box.put('change', f'report:{report}', svc='', ns='', vec=blended(base, 0.97))
+    add_run(store, 'quiet-run')
+    box.put('run', 'quiet-run', svc=SVC, trigger='review', vec=blended(base, 0.95))
+    store.add_deploys([{'ns': 'shop', 'svc': SVC, 'toImage': 'reg/app:2', 'fromImage': 'reg/app:1', 'at': '2026-11-20T08:00:00Z'}])
+    deploy = store.deploys.find_one({})['_id']
+    box.put('change', f'deploy:{deploy}', svc=SVC, ns='shop', vec=blended(base, 0.94))
+    return dids, reports, deploy
+
+
+@pytest.mark.parametrize('hybrid', [True, False], ids=['hybrid', 'plain'])
+def test_hidden_text_cards_and_reports_do_not_push_a_signed_out_readers_runs_and_deploys_out(box, store, hybrid):
+    # given
+    dids, reports, deploy = displacement_box(box, store)
+    box.s = conf(search_hybrid=hybrid)
+
+    # when
+    anon = box.run(SearchContext.ui('anonymous'), limit=1)
+    viewer = box.run(SearchContext.ui('viewer'), limit=1)
+
+    # then
+    assert refs(anon) == ['quiet-run']
+    assert refs(viewer)[0] in dids + [f'report:{r}' for r in reports]
+
+
+def test_a_signed_out_reader_gets_runs_and_deploys_whatever_the_hidden_text_hits_score(box, store):
+    # given
+    dids, reports, deploy = displacement_box(box, store)
+    box.s = conf(search_hybrid=False)
+
+    # when
+    anon = box.run(SearchContext.ui('anonymous'), limit=20)
+    viewer = box.run(SearchContext.ui('viewer'), limit=20)
+
+    # then
+    assert refs(anon) == ['quiet-run', f'deploy:{deploy}']
+    assert set(refs(viewer)[:len(dids) + len(reports)]) == set(dids) | {f'report:{r}' for r in reports}
+
+
+def test_with_meaning_on_and_hybrid_off_a_signed_out_reader_gets_meaning_runs_and_deploys_first_then_words(box, store):
+    # given
+    base = np.array(embed_text(QUERY))
+    add_run(store, 'quiet-run')
+    box.put('run', 'quiet-run', svc=SVC, trigger='review', vec=blended(base, 0.95))
+    did = add_closed(store, label='checkout pool storm', note={'text': 'pool leak'})
+    box.put('card', did, svc=SVC, vec=blended(base, 0.99))
+    box.s = conf(search_hybrid=False)
+
+    # when
+    anon = box.run(SearchContext.ui('anonymous'), text=QUERY, limit=5)
+
+    # then
+    assert anon.semantic is True and [h.kind for h in anon.items] == ['run', 'card']
+    assert [h.why for h in anon.items] == [(), ('words',)]
+    assert [h.kind for h in box.run(SearchContext.ui('anonymous'), text=QUERY, limit=1).items] == ['run']
+
+
+def test_the_word_candidates_of_a_signed_out_reader_match_a_report_only_as_far_as_the_row_shows_it(box, store):
+    # given
+    store.add_deploy_report({'summary': 'x' * (sr.EXCERPT + 5) + ' zebra', 'rows': [], 'brief': {'headline': 'y' * (sr.TITLE + 5) + ' giraffe', 'points': ['p']}})
+
+    # when
+    found = {w: (box.searcher.word_candidates(['change'], w, 10, None, True), box.searcher.word_candidates(['change'], w, 10, None, False)) for w in ('zebra', 'giraffe')}
+
+    # then
+    assert all(anon == [] and len(signed_in) == 1 for anon, signed_in in found.values())

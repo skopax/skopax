@@ -120,7 +120,7 @@ def test_anonymous_with_public_read_sees_no_pages_or_knowledge(store, box):
 
     # then
     kinds = {i['kind'] for i in res.json()['items']}
-    assert res.status_code == 200 and kinds == {'cards', 'runs', 'changes'}
+    assert res.status_code == 200 and kinds == {'runs', 'changes'}
     assert 'pages' not in kinds and 'errors' not in kinds
     assert not GUARD_FIELDS & keys_of(res.json())
 

@@ -191,7 +191,10 @@ def test_without_strict_the_definitions_are_the_module_schemas_untouched(store: 
     assert all('strict' not in d for _, d in defs)
     for b, d in defs:
         known = {t['name']: t for t in READ_TOOLS + WRITE_TOOLS + [tag_tool(), ticket_tool(b.settings), PROPOSE_CARD_ACTION, pass_table_tool(b.toolset.sections())]}
-        assert d == filled(known[d['name']]), d['name']
+        expected = filled(known[d['name']])
+        if d['name'] == 'report_brief':
+            expected = {**expected, 'description': expected['description'] + ' Allowed link hosts: skopax.example.com.'}
+        assert d == expected, d['name']
 
 
 def schemas(s: dict):

@@ -18,6 +18,7 @@ log = logging.getLogger('skopax.plugintools')
 
 TOOL_TIMEOUT_S = 120
 NEAR_NAMES = 3
+NAMES_SHOWN = 20
 ERROR_ROOM_MAX = 800
 FIELD = re.compile(r'\{field:([a-z][a-z0-9-]{0,30})\}')
 
@@ -163,8 +164,9 @@ class PluginTools:
             named = self.runtime.instances.primary(plugin.id)
             named = named if self._kept(named) else None
             usable = self._primary(plugin, found)
-            note = f'Instance (default: {usable.name})' if usable is not None else f'Instance ({named.name} is not available, name one)' if named is not None else 'Instance'
             names = [i.name for i in found]
+            valid = 'one of ' + ', '.join(names[:NAMES_SHOWN]) + (f', and {len(names) - NAMES_SHOWN} more' if len(names) > NAMES_SHOWN else '')
+            note = f'Instance (default: {usable.name})' if usable is not None and names == [usable.name] else f'Instance (default: {usable.name}; {valid})' if usable is not None else f'Instance ({named.name} is not available, name one; {valid})' if named is not None else f'Instance: {valid}'
             others = [other.name for _, other, elsewhere in offered if other.name != tool.name and other.instance_input == tool.instance_input and any(i.name not in names for i in elsewhere)]
             if others:
                 note += f"; {tool.name} takes only {', '.join(names)}, not the {tool.instance_input} names of {', '.join(others)}"
@@ -210,7 +212,7 @@ class PluginTools:
         if not plugin.fields:
             return None
         field = tool.instance_input
-        names = ', '.join(i.name for i in found)
+        names = ', '.join(i.name for i in found[:NAMES_SHOWN]) + (f', and {len(found) - NAMES_SHOWN} more' if len(found) > NAMES_SHOWN else '')
         asked = args.pop(field, None) if field else None
         if asked in (None, ''):
             usable = self._primary(plugin, found)
