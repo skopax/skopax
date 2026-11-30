@@ -104,7 +104,7 @@ async function aFoldedMoreCountsItsHotRowsAndNamesThemInItsTooltip() {
   await wait(20);
 
   //then
-  assert.deepStrictEqual(plain, ['3', 'g-sum'], 'a folded More counts its rows while nothing inside needs attention');
+  assert.deepStrictEqual(plain, ['', 'g-sum'], 'a folded More shows no number while nothing inside needs attention');
   assert.deepStrictEqual([sum().textContent, sum().className], ['2', 'g-sum hot k-crit'], 'it counts its hot rows in the colour of the most urgent');
   assert.strictEqual(more.title, 'More folded: Review 2, Docs', 'the tooltip names the group and the rows that need attention');
 
@@ -118,7 +118,7 @@ async function aFoldedMoreCountsItsHotRowsAndNamesThemInItsTooltip() {
 
   //then
   assert.strictEqual(open, '', 'an open More shows its rows instead');
-  assert.deepStrictEqual([sum().textContent, sum().className], ['3', 'g-sum'], 'and goes plain again');
+  assert.deepStrictEqual([sum().textContent, sum().className], ['', 'g-sum'], 'and goes empty again');
   assert.deepStrictEqual(errors, []);
   dom.window.close();
   console.log('PASS a folded More counts its rows or its hot rows and its tooltip names the rows that need attention');

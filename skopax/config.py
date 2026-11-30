@@ -301,6 +301,7 @@ class Settings:
     embed_max_vectors: int = 300000
     embed_sources: tuple[str, ...] = EMBED_SOURCES
     investigate_similar_in_brief: bool = True
+    search_hybrid: bool = True
     archive_hours: int = 48
     history_keep_days: int = 365
     recurring_count: int = 3
@@ -953,6 +954,7 @@ def load_settings(fetch: Callable[[], dict[str, str]] | None = None, env: Mappin
         embed_max_vectors=clamped('embed.max-vectors', get('embed.max-vectors', 'SKOPAX_EMBED_MAX_VECTORS', '300000').strip(), 1000, 2000000, 300000),
         embed_sources=sources_of(get('embed.sources', 'SKOPAX_EMBED_SOURCES', ', '.join(EMBED_SOURCES))),
         investigate_similar_in_brief=get('investigate.similar-in-brief', 'INVESTIGATE_SIMILAR_IN_BRIEF', 'true').strip().lower() == 'true',
+        search_hybrid=get('search.hybrid', 'SEARCH_HYBRID', 'true').strip().lower() == 'true',
         archive_hours=int(get('cards.archive-hours', 'CARDS_ARCHIVE_HOURS', '48').strip() or 48),
         history_keep_days=int(get('history.keep-days', 'HISTORY_KEEP_DAYS', '365').strip() or 365),
         recurring_count=int(get('recurring.count', 'RECURRING_COUNT', '3').strip() or 3),

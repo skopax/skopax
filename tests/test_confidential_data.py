@@ -192,7 +192,7 @@ def test_the_confidential_data_section_keeps_the_cached_prefix_identical_across_
     second = inv.client.requests[0]
 
     # then
-    assert second['system'][0]['text'] == first and second['system'][0]['cache_control'] == {'type': 'ephemeral'}
+    assert second['system'][0]['text'] == first and second['system'][0]['cache_control'] == {'type': 'ephemeral', 'ttl': '1h'}
     assert SECTION not in json.dumps(second['messages'])
     assert chat_system(store)[1] == chat_system(store, question='Is it one client?', by='bea.cole@example.com')[1], 'another asker and question keep the chat system prefix'
     assert prompt.small_talk_prompt('', None, 'Rules.', 'adam').startswith(prompt.small_talk_prompt('', None, 'Rules.')), 'the asker line comes after the guard'

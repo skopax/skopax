@@ -296,7 +296,7 @@ def test_an_anthropic_run_is_unchanged_by_the_provider_layer(store: Store):
     sent = fake.requests[0]
     assert record['outcome'] == 'done' and sent['model'] == 'claude-opus-5-5'
     assert (sent['thinking'], sent['output_config'], sent['betas'], sent['extra_body']) == ({'type': 'adaptive'}, {'effort': 'medium'}, ['server-side-fallback-2026-07-01'], {'fallbacks': 'default'})
-    assert sent['system'][0]['cache_control'] == {'type': 'ephemeral'} and sent['messages'][0]['content'][-1]['cache_control'] == {'type': 'ephemeral'}
+    assert sent['system'][0]['cache_control'] == {'type': 'ephemeral', 'ttl': '1h'} and sent['messages'][0]['content'][-1]['cache_control'] == {'type': 'ephemeral'}
     assert {t['type'] for t in sent['tools'] if 'type' in t} == {'web_fetch_20250910', 'web_search_20250305'}
     assert store.ledger.find_one({'runId': record['id']})['provider'] == 'anthropic'
 

@@ -65,9 +65,11 @@ OPS = {
     'nodes': (),
     'node': ('name',),
     'daemonset': ('namespace', 'name'),
+    'jobs': ('namespaces', 'skip_namespaces'),
 }
+TOOL_OPS = tuple(op for op in OPS if op != 'jobs')
 REQUIRED = {'pods': ('namespace',), 'pod': ('namespace', 'name'), 'events': ('namespace',), 'rollout': ('namespace', 'deployment'),
-            'previous_logs': ('namespace', 'pod'), 'nodes': (), 'node': ('name',), 'daemonset': ('namespace', 'name')}
+            'previous_logs': ('namespace', 'pod'), 'nodes': (), 'node': ('name',), 'daemonset': ('namespace', 'name'), 'jobs': ()}
 INTS = ('since_minutes', 'tail')
 NOT_JSON = object()
 TARGET = re.compile(r'https://([a-z0-9.-]+)(:443)?', re.IGNORECASE | re.ASCII)
@@ -124,6 +126,8 @@ def run_kube(kube, op: str, args: dict, now: float):
         return kube.nodes()
     if op == 'node':
         return kube.node(args['name'], now)
+    if op == 'jobs':
+        return kube.jobs(args.get('namespaces'), args.get('skip_namespaces'), now)
     return kube.daemonset(args['namespace'], args['name'])
 
 
@@ -549,8 +553,8 @@ class RemoteAgent:
     def info(self) -> dict:
         return self._send('GET', INFO_PATH, None, INFO_TIMEOUT)
 
-    def kube(self, op: str, **args):
-        return self._send('POST', KUBE_PATH, {'op': op, 'args': {k: v for k, v in args.items() if v is not None}}, KUBE_TIMEOUT).get('data')
+    def kube(self, op: str, timeout: float | None = None, **args):
+        return self._send('POST', KUBE_PATH, {'op': op, 'args': {k: v for k, v in args.items() if v is not None}}, timeout or KUBE_TIMEOUT).get('data')
 
     def read(self, op: str, args: dict, timeout: float | None = None, instance: str = ''):
         return self._send('POST', READ_PATH, {'op': op, 'args': {k: v for k, v in (args or {}).items() if v is not None}} | ({'instance': instance} if instance else {}), timeout or READ_TIMEOUT).get('data')

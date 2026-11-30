@@ -32,7 +32,7 @@ def clean_learned():
 
 
 def conf(**over):
-    return dataclasses.replace(settings(), **({'embed_url': 'http://skopax-embed', 'semantic_search_on': True} | over))
+    return dataclasses.replace(settings(), **({'embed_url': 'http://skopax-embed', 'semantic_search_on': True, 'search_hybrid': False} | over))
 
 
 class Box:

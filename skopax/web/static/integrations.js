@@ -384,10 +384,10 @@ function intShown(h) {
   if (!h || typeof h.text !== 'string') return null;
   if (h.state === 'none') return {state: 'off', text: '', none: true};
   var when = h.state === 'ok' && typeof h.at === 'string' && h.at ? ago(h.at) : '';
-  return {state: INT_DOTS[h.state] || 'off', text: h.text + (when ? ' \u00b7 ' + when : '')};
+  return {state: INT_DOTS[h.state] || 'off', text: h.text + (when ? ' \u00b7 ' + when : ''), parts: [h.text], when: when};
 }
 function intHealthOf(p) {
-  if (!p.state) return {state: 'error', text: String(p.reason || '')};
+  if (!p.state) return {state: 'error', text: String(p.reason || ''), parts: [String(p.reason || '')], when: ''};
   return intShown(p.health);
 }
 function intInstHealth(p, inst) {
@@ -486,12 +486,18 @@ function intMatches(hay, q) {
   return foldCase(String(q || '').trim()).split(/\s+/).filter(Boolean).every(function (w) { return String(hay || '').indexOf(w) >= 0; });
 }
 function intLean(p) { return typeof p.knowing === 'boolean' && !(p.health && p.health.instances); }
-function intShort(p, h) {
-  var n = intCount(p);
-  if (n < 2) return h.text;
-  if (intLean(p)) return n + ' instances' + (h.state === 'error' || h.state === 'warn' ? '' : ' \u00b7 ' + h.text);
+function intShortParts(p, h) {
+  var n = intCount(p), when = h.when ? [{text: h.when, when: true}] : [], plain = h.parts.map(function (t) { return {text: t}; }).concat(when);
+  if (n < 2) return plain;
+  var count = {text: n + ' instances'};
+  if (intLean(p)) return [count].concat(h.state === 'error' || h.state === 'warn' ? [] : plain);
   var bad = intList(p.health && p.health.instances).filter(function (r) { return r && (r.state === 'error' || r.state === 'warn'); }).length;
-  return n + ' instances \u00b7 ' + (bad ? bad + (bad === 1 ? ' needs attention' : ' need attention') : h.text);
+  return [count].concat(bad ? [{text: bad + (bad === 1 ? ' needs attention' : ' need attention')}] : plain);
+}
+function intParts(box, list) {
+  box.classList.add('int-parts');
+  list.forEach(function (x) { box.appendChild(accText('span', 'int-part' + (x.when ? ' int-when' : ''), x.text)); });
+  return box;
 }
 function intWhy(p) {
   var rows = intList(p.health && p.health.instances).filter(function (r) { return r && (r.state === 'error' || r.state === 'warn') && typeof r.text === 'string' && r.text; });
@@ -524,20 +530,14 @@ function intTile(p) {
   dot.appendChild(accText('span', 'sr', need ? 'Needs attention' : st === 'on' ? 'On' : 'Off'));
   row.appendChild(dot);
   var kt = intKnowTagOf(ks), vt = intViaTag(p);
-  if (vt) {
-    row.classList.add('know');
-    row.appendChild(vt);
-  }
-  if (kt) {
-    row.classList.add('know');
-    row.appendChild(kt);
-  }
   open.appendChild(row);
   var custom = intIsCustom(p);
-  if (!need || custom) line.appendChild(accText('span', 'int-cat', need ? 'Custom' : intCatLabel(intCatOf(p)) + (custom ? ' \u00b7 Custom' : '')));
-  var healthText = h ? (h.none ? (intCount(p) > 1 ? intCount(p) + ' instances' : '') : intShort(p, h)) : '';
-  if (healthText && on && /^Off\b/.test(healthText)) healthText = 'On' + healthText.slice(3);
-  if (healthText) line.appendChild(accText('span', 'int-health', healthText));
+  if (!need || custom) line.appendChild(intParts(accText('span', 'int-cat'), need ? [{text: 'Custom'}] : custom ? [{text: intCatLabel(intCatOf(p))}, {text: 'Custom'}] : [{text: intCatLabel(intCatOf(p))}]));
+  if (vt) line.appendChild(vt);
+  if (kt) line.appendChild(kt);
+  var healthParts = h ? (h.none ? (intCount(p) > 1 ? [{text: intCount(p) + ' instances'}] : []) : intShortParts(p, h)) : [];
+  if (healthParts.length && on && /^Off\b/.test(healthParts[0].text)) healthParts[0].text = 'On' + healthParts[0].text.slice(3);
+  if (healthParts.length) line.appendChild(intParts(accText('span', 'int-health'), healthParts));
   var why = need && h && intCount(p) > 1 ? intWhy(p) : '';
   if (why) line.appendChild(accText('span', 'int-why', why));
   open.appendChild(line);
@@ -965,6 +965,7 @@ function intOpen(id, name, from) {
   if (!intPanelPaint()) return;
   intRemember(id);
   intRecentPaint();
+  if (typeof scrollLock === 'function') scrollLock('panel');
   w.hidden = false;
   document.addEventListener('keydown', intKeys);
   intFocusFirst();
@@ -1023,18 +1024,56 @@ function intSetup(p, panel, open) {
   }
   panel.appendChild(box);
 }
+function intSettingsLoad() {
+  var s = INT_PANEL;
+  if (!s || s.settings || ADMIN || !ADMIN_OK || intRO()) return;
+  s.settings = 'busy';
+  fetch('/api/admin/settings', {credentials: 'same-origin', headers: {'Accept': 'application/json'}}).then(function (r) { return r.ok ? r.json() : null; }, function () { return null; }).then(function (r) {
+    if (INT_PANEL !== s) return;
+    var good = !!r && Array.isArray(r.items);
+    s.settings = good ? 'done' : 'failed';
+    if (good && !ADMIN && ADMIN_OK) ADMIN = r;
+    intPanelRows();
+  });
+}
+function intSettingsFail(panel) {
+  var old = panel.querySelector('.int-plugset-fail');
+  if (old) return;
+  var box = el('div', 'int-plugset-fail muted');
+  box.setAttribute('role', 'status');
+  box.appendChild(accText('span', null, 'Settings could not be loaded'));
+  var again = accText('button', 'btn sec small', 'Retry');
+  again.type = 'button';
+  again.addEventListener('click', function () {
+    box.remove();
+    if (INT_PANEL) INT_PANEL.settings = '';
+    intSettingsLoad();
+  });
+  box.appendChild(again);
+  panel.appendChild(box);
+}
+document.addEventListener('skopax:admin', function () { if (INT_PANEL) intPanelRows(); });
 function intPanelRows(saved) {
   var panel = intPanelEl(), s = INT_PANEL;
   if (!panel) return;
   var shown = panel.querySelector('.int-plugset');
   if (intRO() && shown) shown.remove();
-  if (!s || intRO() || !ADMIN) return;
+  if (!s || intRO()) return;
+  if (!ADMIN) {
+    if (ADMIN_OK) { if (s.settings === 'failed') intSettingsFail(panel); else intSettingsLoad(); }
+    return;
+  }
+  var gone = panel.querySelector('.int-plugset-fail');
+  if (gone) gone.remove();
   var items = adminItems().filter(function (i) { return i.plugin === s.id; }), old = panel.querySelector('.int-plugset');
   if (!items.length) { if (old) old.remove(); return; }
-  var sec = el('section', 'adm-grp int-plugset');
-  sec.appendChild(accText('h3', null, 'Settings'));
-  admCards(sec, items);
-  if (old) old.replaceWith(sec); else panel.appendChild(sec);
+  adminKeep(panel, saved, function () {
+    var sec = el('section', 'adm-grp int-plugset');
+    sec.appendChild(accText('h3', null, 'Settings'));
+    admCards(sec, items);
+    sec.querySelectorAll('.adm-key').forEach(function (k) { k.title = k.textContent; });
+    if (old) old.replaceWith(sec); else panel.appendChild(sec);
+  });
   if (saved) { var row = adminRowEl(saved); if (row) row.classList.add('adm-hit'); setTimeout(function () { if (row) row.classList.remove('adm-hit'); }, 1200); }
 }
 function intPanelEnd() {

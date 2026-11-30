@@ -25,6 +25,7 @@ KEYS = {
     'embed.max-vectors': ('embed_max_vectors', 'int'),
     'embed.sources': ('embed_sources', 'list'),
     'investigate.similar-in-brief': ('investigate_similar_in_brief', 'bool'),
+    'search.hybrid': ('search_hybrid', 'bool'),
 }
 DEPLOYMENT_ONLY = ('embed.url', 'embed.api-key', 'embed.allow-public')
 BOUNDS = {
@@ -49,12 +50,13 @@ def test_the_defaults_are_off_and_follow_the_design():
     assert (s.embed_backfill_per_pass, s.embed_docs_per_pass, s.embed_max_vectors) == (200, 200, 300000)
     assert s.embed_sources == ('runs', 'cards', 'changes', 'knowledge', 'docs', 'logs') == EMBED_SOURCES
     assert s.investigate_similar_in_brief is True
+    assert s.search_hybrid is True
 
 
 def test_the_environment_names_follow_the_other_settings():
     # given
     env = {'SKOPAX_FEATURE_SEMANTIC_SEARCH': 'true', 'SKOPAX_EMBED_URL': ' http://skopax-embed/ ', 'SKOPAX_EMBED_API_KEY': 'k-secret', 'SKOPAX_EMBED_MODEL': 'org/other-model',
-           'SKOPAX_EMBED_ALLOW_PUBLIC': 'true', 'SKOPAX_EMBED_SOURCES': 'runs, cards', 'INVESTIGATE_SIMILAR_IN_BRIEF': 'false'}
+           'SKOPAX_EMBED_ALLOW_PUBLIC': 'true', 'SKOPAX_EMBED_SOURCES': 'runs, cards', 'INVESTIGATE_SIMILAR_IN_BRIEF': 'false', 'SEARCH_HYBRID': 'false'}
 
     # when
     s = load_settings(env=env)
@@ -62,7 +64,7 @@ def test_the_environment_names_follow_the_other_settings():
     # then
     assert s.semantic_search_on is True and s.embed_url == 'http://skopax-embed' and s.embed_api_key == 'k-secret'
     assert s.embed_model == 'org/other-model' and s.embed_allow_public is True
-    assert s.embed_sources == ('runs', 'cards') and s.investigate_similar_in_brief is False
+    assert s.embed_sources == ('runs', 'cards') and s.investigate_similar_in_brief is False and s.search_hybrid is False
 
 
 def test_the_config_service_wins_over_the_environment():

@@ -3,12 +3,14 @@ import json
 import os
 import re
 import ssl
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Callable
 from urllib.parse import quote, urlencode
 
+from skopax.kit import kubejobs
 from skopax.errkind import kind
 from skopax.redact import redact, redact_lines
 from skopax.remote import NoRedirect
@@ -45,6 +47,10 @@ NODE_LABELS = ('nodegroup', 'node.kubernetes.io/instance-type', 'topology.kubern
 PRESSURES = ('MemoryPressure', 'DiskPressure', 'PIDPressure', 'NetworkUnavailable')
 RESOURCES = ('cpu', 'memory', 'pods', 'ephemeral-storage')
 NODE_EVENT_MINUTES = 60
+JOBS_PAGE = 500
+JOBS_PAGES = 4
+GONE = 410
+MISSING = 404
 
 Transport = Callable[[str, dict[str, str], float], bytes]
 
@@ -229,6 +235,7 @@ class Kube:
         self.root = Path(root)
         self.base = (base or default_base()).rstrip('/')
         self.transport = transport or sender(self.root / 'ca.crt')
+        self.tick: Callable[[], float] = time.monotonic
 
     @property
     def enabled(self) -> bool:
@@ -400,6 +407,32 @@ class Kube:
         rows.sort(key=lambda r: when(r['last']) or 0, reverse=True)
         out['events'] = rows
         return out
+
+    def listing(self, path: str) -> tuple[list, bool, bool]:
+        items: list = []
+        token = None
+        deadline = self.tick() + kubejobs.LISTING_S
+        for _ in range(JOBS_PAGES):
+            if self.tick() >= deadline:
+                return items, False, True
+            try:
+                body = self.get(path, {'limit': JOBS_PAGE, 'continue': token})
+            except KubeError as e:
+                if e.code == GONE and items:
+                    return items, False, True
+                if e.code == MISSING:
+                    raise KubeError('the batch API was not found on this cluster') from None
+                raise
+            items += body.get('items') or []
+            token = (body.get('metadata') or {}).get('continue')
+            if not token:
+                return items, False, False
+        return items, True, False
+
+    def jobs(self, namespaces: str | None, skip: str | None, now: float) -> dict:
+        crons, more_crons, slow_crons = self.listing('/apis/batch/v1/cronjobs')
+        jobs, more_jobs, slow_jobs = self.listing('/apis/batch/v1/jobs')
+        return kubejobs.shape(crons, jobs, kubejobs.names(namespaces), kubejobs.names(skip), now, more_crons or more_jobs, slow_crons or slow_jobs)
 
     def daemonset(self, namespace: str, name: str) -> dict:
         ns, ds = checked(NAMESPACE, namespace, 'namespace'), checked(NAME, name, 'daemonset')

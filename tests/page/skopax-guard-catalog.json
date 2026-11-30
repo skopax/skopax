@@ -1554,6 +1554,22 @@
    "order": 810
   },
   {
+   "key": "search.hybrid",
+   "group": "Investigator",
+   "label": "Hybrid search",
+   "help": "Blends Search by meaning with word search, so an exact term such as a ticket key, an error code or a host name ranks first, and ranks the word search by relevance; off keeps the meaning-only order",
+   "kind": "bool",
+   "live": true,
+   "value": "true",
+   "base": "true",
+   "default": "true",
+   "source": "default",
+   "by": null,
+   "at": null,
+   "card": "Search by meaning",
+   "order": 811
+  },
+  {
    "key": "langfuse.trace-instance",
    "group": "Investigator",
    "label": "Langfuse instance",

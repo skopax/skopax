@@ -1,6 +1,6 @@
 (function () {
   var TAB = 'nodes', PERIOD_MIN = 5, DASH = '\u2013', DOT = ' \u00b7 ';
-  var state = null, section = null, open = Object.create(null);
+  var state = null, section = null, open = Object.create(null), jobsOpen = Object.create(null), FOLD_ROWS = 10;
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function hm(iso) {
     var d = iso ? new Date(iso) : null;
@@ -55,6 +55,75 @@
     var version = n.via === 'in-cluster' ? ownVersion() : n.version;
     return '<code' + (n.release ? ' title="' + esc('Release ' + n.release) + '"' : '') + '>' + esc(version || DASH) + '</code>';
   }
+  function through(n) {
+    var out = [];
+    ((typeof INTEG !== 'undefined' && INTEG && Array.isArray(INTEG.plugins)) ? INTEG.plugins : []).forEach(function (p) {
+      (Array.isArray(p.instances) ? p.instances : []).forEach(function (i) {
+        if (i && i.values && typeof i.values['via-node'] === 'string' && i.values['via-node'].trim() === n.name) out.push({p: p, i: i});
+      });
+    });
+    return out;
+  }
+  function reads(p) {
+    var ops = (Array.isArray(p.agentReads) ? p.agentReads : []).map(function (r) { return r && typeof r.op === 'string' ? r.op : ''; }).filter(Boolean);
+    return '<p class="muted node-reads">Reads through this node; scheduled checks do not run for it.</p>' + (ops.length ? '<p class="node-ops"><span class="muted">Reads</span> <code data-no-tx>' + esc(ops.join(', ')) + '</code></p>' : '');
+  }
+  function runRow(x) {
+    var p = x.p, i = x.i, h = typeof intInstHealth === 'function' ? intInstHealth(p, i) : null, icon = typeof intIcon === 'function' ? intIcon(p).outerHTML : '';
+    var name = typeof intName === 'function' ? intName(p) : p.name;
+    return '<li class="node-run" data-plugin="' + esc(p.id) + '" data-inst="' + esc(i.name) + '"><div class="node-run-h">' + icon + '<b data-no-tx>' + esc(name) + '</b> <code data-no-tx>' + esc(i.name) + '</code>' +
+      (h && h.text ? ' <span class="muted node-run-health">' + esc(h.text) + '</span>' : '') + '<button type="button" class="btn sec small node-job-edit" data-plugin="' + esc(p.id) + '" data-inst="' + esc(i.name) + '">Edit</button></div>' +
+      reads(p) + '</li>';
+  }
+  function runs(n) {
+    if (!admin() || n.role !== 'agent' || typeof INTEG === 'undefined' || !INTEG) return '';
+    var list = through(n);
+    return '<div class="node-runs"><h4>Runs through this node</h4>' + (list.length ? '<ul class="node-run-list">' + list.map(runRow).join('') + '</ul>' : '<p class="muted node-runs-none">Nothing runs through this node yet.</p>') + '</div>';
+  }
+  var CRON_TAG = {ok: 'k-ok', failed: 'k-crit', missed: 'k-warn', suspended: 'k-muted'};
+  var CRON_LABEL = {ok: 'On schedule', failed: 'Failed', missed: 'Run missed', suspended: 'Schedule paused'};
+  function rows(v) { return Array.isArray(v) ? v.filter(function (r) { return r && typeof r === 'object'; }) : []; }
+  function when(iso) { return iso ? hm(iso) + DOT + age(iso) : DASH; }
+  function note(text) { return '<p class="muted node-jobs-note">' + esc(text) + '</p>'; }
+  function cronRow(c) {
+    var cls = CRON_TAG[c.status] || 'k-muted';
+    var label = CRON_LABEL[c.status] || DASH;
+    return '<tr class="node-cron"><td class="nj-name"><b data-no-tx>' + esc(c.name) + '</b> <code data-no-tx>' + esc(c.namespace) + '</code></td><td><code data-no-tx>' + esc(c.schedule || DASH) + '</code></td>' +
+      '<td data-no-tx title="' + esc(c.lastSchedule || '') + '">' + esc(when(c.lastSchedule)) + '</td><td><span class="tag ' + cls + '" data-status="' + esc(c.status) + '">' + esc(label) + '</span></td></tr>';
+  }
+  function failedRow(j) {
+    return '<tr class="node-failed-job"><td><b data-no-tx>' + esc(j.name) + '</b> <code data-no-tx>' + esc(j.namespace) + '</code></td><td><code data-no-tx>' + esc(j.owner || DASH) + '</code></td>' +
+      '<td data-no-tx title="' + esc(j.started || '') + '">' + esc(when(j.started)) + '</td><td><code data-no-tx>' + esc(j.reason || DASH) + '</code></td></tr>';
+  }
+  function jobsTables(j) {
+    var crons = rows(j.cronJobs), failed = rows(j.failedJobs).sort(function (a, b) { return (Date.parse(b.started) || 0) - (Date.parse(a.started) || 0); });
+    var out = '';
+    if (crons.length) out += '<table class="ctable node-crons"><thead><tr><th>CronJob</th><th>Schedule</th><th>Last run</th><th>Status</th></tr></thead><tbody>' + crons.map(cronRow).join('') + '</tbody></table>';
+    if (failed.length) out += '<table class="ctable node-failed"><thead><tr><th>Failed Job</th><th>CronJob</th><th>Started</th><th>Reason</th></tr></thead><tbody>' + failed.map(failedRow).join('') + '</tbody></table>';
+    else if (j.jobCount > 0) out += note('No failed Jobs in the last 24 h.');
+    if (j.partial) out += note('Not everything could be read in time; some items may be missing.');
+    if (j.capped) out += note('Showing the most urgent items only.');
+    return out;
+  }
+  function jobsBody(n, j) {
+    if (j.state === 'forbidden') return note('Jobs cannot be read: add the rule "batch: jobs, cronjobs: get, list" to the permissions of this node.');
+    if (j.state === 'old-agent') return note('Update the agent to 0.8.1 to see Jobs.');
+    if (j.state !== 'ok') return note('Jobs could not be read.');
+    if (typeof j.cronJobs === 'number') return note('Sign in to see the Jobs.') + '<p class="muted node-jobs-counts"><span>CronJobs</span> <b data-no-tx>' + esc(j.cronJobs) + '</b>' + DOT + '<span>Failed Jobs</span> <b data-no-tx>' + esc(j.failedJobs) + '</b></p>';
+    if (!rows(j.cronJobs).length && !rows(j.failedJobs).length && !(j.jobCount > 0)) return note('No Jobs or CronJobs in the watched namespaces.');
+    return jobsTables(j);
+  }
+  function stale(n, j) {
+    return n.status !== 'Ready' && j.at ? '<span class="muted node-jobs-at"><span>Read at</span> <span data-no-tx>' + esc(hm(j.at)) + '</span></span>' : '';
+  }
+  function jobs(n) {
+    var j = n.jobs;
+    if (!j || typeof j !== 'object') return '';
+    var total = j.state === 'ok' ? rows(j.cronJobs).length + rows(j.failedJobs).length : 0, shown = jobsOpen[n.name] == null ? total <= FOLD_ROWS : !!jobsOpen[n.name];
+    var fold = total ? '<button type="button" class="btn sec small node-jobs-fold" aria-expanded="' + shown + '" data-node="' + esc(n.name) + '">' + (shown ? 'Hide' : 'Show') + '</button>' : '';
+    return '<div class="node-jobs" data-node="' + esc(n.name) + '"><div class="node-jobs-h"><h4>Jobs</h4>' + (total ? '<span class="muted" data-no-tx>' + total + '</span>' : '') + stale(n, j) + fold + '</div>' +
+      '<div class="node-jobs-body"' + (total && !shown ? ' hidden' : '') + '>' + jobsBody(n, j) + '</div></div>';
+  }
   function more(n) {
     var parts = [], relays = names(n.relaysFor);
     if (n.error) parts.push('<p class="node-err">' + esc(n.error) + '</p>');
@@ -68,6 +137,8 @@
       parts.push('<table class="ctable"><thead><tr><th>Cluster node</th><th>Status</th><th>Since</th><th>Pressure</th><th>Roles</th><th>Kubelet</th><th>Age</th></tr></thead><tbody>' +
         rows.map(clusterRow).join('') + '</tbody></table>');
     }
+    parts.push(runs(n));
+    parts.push(jobs(n));
     return parts.join('');
   }
   function admin() { return typeof ADMIN_OK !== 'undefined' && !!ADMIN_OK; }
@@ -140,6 +211,13 @@
     row.setAttribute('aria-expanded', String(open[name]));
     row.nextElementSibling.hidden = !open[name];
   }
+  function toggleJobs(button) {
+    var name = button.dataset.node, body = button.closest('.node-jobs').querySelector('.node-jobs-body'), shown = body.hidden;
+    jobsOpen[name] = shown;
+    body.hidden = !shown;
+    button.setAttribute('aria-expanded', String(shown));
+    button.textContent = typeof tx === 'function' ? tx(shown ? 'Hide' : 'Show') : shown ? 'Hide' : 'Show';
+  }
   async function openForm(name) {
     if (typeof intOpen !== 'function' || typeof loadIntegrations !== 'function') return;
     if (typeof INTEG === 'undefined' || !INTEG) { if (!(await loadIntegrations())) return; }
@@ -148,6 +226,10 @@
   }
   function wire(box) {
     box.addEventListener('click', function (e) {
+      var fold = e.target.closest('.node-jobs-fold');
+      if (fold) { e.stopPropagation(); toggleJobs(fold); return; }
+      var job = e.target.closest('.node-job-edit');
+      if (job) { e.stopPropagation(); if (typeof intOpen === 'function' && typeof intFind === 'function' && intFind(job.dataset.plugin)) intOpen(job.dataset.plugin, job.dataset.inst, {}); return; }
       var edit = e.target.closest('.node-edit'), add = e.target.closest('.node-add');
       if (edit || add) { e.stopPropagation(); openForm(edit ? edit.dataset.edit : null); return; }
       if (e.target.closest('a')) return;

@@ -7,7 +7,7 @@ from typing import Protocol
 from skopax import clock
 from skopax.agent import AgentError, RemoteAgent
 from skopax.contract import Context, HttpError, PassResult, Peer, ReadError, SourceDown, Sweep, Unreachable, anomaly, iso
-from skopax.kit import access, connection
+from skopax.kit import access, connection, kubejobs
 from skopax.kube import OFF, Kube, KubeError, cluster_summary
 from skopax.messages import msg
 
@@ -22,10 +22,17 @@ VERSION_LIMIT = 40
 RELEASE_LIMIT = 20
 WORKERS = 8
 SUMMARY_KEYS = ('total', 'ready', 'notReady', 'pressure', 'unschedulable', 'nodes')
-KEPT = ('startedAt', 'version', 'release', 'clusterSummary', 'seenBefore')
+KEPT = ('startedAt', 'version', 'release', 'clusterSummary', 'seenBefore', 'jobs')
 NAME = 'Kubernetes'
 NODES_RIGHT = 'list on nodes'
 ACCESS = f'{PASS}:access:'
+JOBS_TTL_S = 120
+JOBS_TIMEOUT = 15
+JOBS_NAMESPACES = 'jobs-namespaces'
+JOBS_SKIP = 'jobs-skip-namespaces'
+FAILED_SHOWN = 100
+CRON_SHOWN = 100
+CRON_ORDER = {'failed': 0, 'missed': 1, 'suspended': 2, 'ok': 3}
 
 
 class NodesContext(Context, Protocol):
@@ -64,6 +71,68 @@ def local_nodes(client: Kube) -> list[dict]:
         if e.code:
             raise HttpError(e.code, ID) from None
         raise Unreachable() from None
+
+
+def jobs_args(peer: Peer) -> dict[str, str]:
+    config = peer.info.config
+    args = {'namespaces': (config.get(JOBS_NAMESPACES) or '').strip(), 'skip_namespaces': (config.get(JOBS_SKIP) or '').strip()}
+    return {k: v for k, v in args.items() if v}
+
+
+def jobs_block(answer: object, now: float) -> dict:
+    found = kubejobs.bounded(answer)
+    if found is None:
+        return {'state': 'failed', 'at': iso(now)}
+    failed = [j for j in found['jobs'] if kubejobs.failed(j)]
+    failed.sort(key=kubejobs.newest_first)
+    crons = sorted(found['cronJobs'], key=lambda c: (CRON_ORDER.get(c['status'], len(CRON_ORDER)), c['namespace'], c['name']))
+    return {'state': 'ok', 'at': iso(now), 'cronJobs': crons[:CRON_SHOWN], 'failedJobs': failed[:FAILED_SHOWN], 'jobCount': len(found['jobs']), 'capped': found['capped'] or len(crons) > CRON_SHOWN, 'partial': found['partial']}
+
+
+def jobs_state(state: str, now: float) -> dict:
+    return {'state': state, 'at': iso(now)}
+
+
+def jobs_refusal(e: ReadError, now: float) -> dict:
+    if getattr(e, 'code', None) == access.FORBIDDEN:
+        return jobs_state('forbidden', now)
+    if e.status == 404:
+        return jobs_state('old-agent', now)
+    return jobs_state('failed', now)
+
+
+def jobs_fresh(prev: dict | None, now: float) -> dict | None:
+    held = (prev or {}).get('jobs')
+    at = parsed(held.get('at')) if isinstance(held, dict) else None
+    return held if at is not None and 0 <= now - at < JOBS_TTL_S else None
+
+
+def agent_jobs(ctx: NodesContext, peer: Peer, prev: dict | None) -> dict:
+    held = jobs_fresh(prev, ctx.now)
+    if held is not None:
+        return held
+    try:
+        return jobs_block(ctx.agent_of(peer).kube('jobs', JOBS_TIMEOUT, **jobs_args(peer)), ctx.now)
+    except ReadError as e:
+        return jobs_refusal(e, ctx.now)
+    except Exception:
+        return jobs_state('failed', ctx.now)
+
+
+def local_jobs(ctx: NodesContext, peer: Peer, prev: dict | None) -> dict | None:
+    held = jobs_fresh(prev, ctx.now)
+    if held is not None:
+        return held
+    client = ctx.local_kube()
+    if not client.enabled:
+        return None
+    args = jobs_args(peer)
+    try:
+        return jobs_block(client.jobs(args.get('namespaces'), args.get('skip_namespaces'), ctx.now), ctx.now)
+    except KubeError as e:
+        return jobs_state('forbidden' if e.code == access.FORBIDDEN else 'failed', ctx.now)
+    except Exception:
+        return jobs_state('failed', ctx.now)
 
 
 def reason(e: ReadError) -> str:
@@ -112,6 +181,9 @@ def master_row(ctx: NodesContext, peer: Peer, prev: dict | None) -> dict:
             row['refused'] = e.code
         elif not isinstance(e, SourceDown):
             row['failed'] = True
+    jobs = local_jobs(ctx, peer, prev)
+    if jobs is not None:
+        row['jobs'] = jobs
     return row
 
 
@@ -140,6 +212,8 @@ def agent_row(ctx: NodesContext, peer: Peer, prev: dict | None, card: dict | Non
         row['clusterSummary'] = summary(info['cluster'])
     elif info.get('clusterError'):
         row['clusterError'] = msg('kubernetes.nodes.no_cluster')
+    if info.get('kube'):
+        row['jobs'] = agent_jobs(ctx, peer, prev)
     return row
 
 

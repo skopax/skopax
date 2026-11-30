@@ -60,6 +60,12 @@ class FakeKube:
         self.calls.append(('node', name, now))
         return {'name': name}
 
+    def jobs(self, namespaces, skip, now):
+        self.calls.append(('jobs', namespaces, skip, now))
+        if namespaces == 'locked':
+            raise KubeError('jobs.batch is forbidden', 403)
+        return {'cronJobs': [], 'jobs': [], 'capped': False}
+
     def daemonset(self, namespace, name):
         self.calls.append(('daemonset', namespace, name))
         return {'name': name}

@@ -40,7 +40,7 @@ def test_a_run_calls_tools_until_the_model_answers_and_counts_spend(store: Store
     assert result.usage['input_tokens'] == 3000 and result.usage['cache_read_input_tokens'] == 1000
     assert store.spent(DAY) == pytest.approx(result.usd) and result.usd > 0
     first = client.requests[0]
-    assert (first['model'], first['system'], first['thinking'], first['output_config'], first['betas']) == ('claude-opus-5-5', [{'type': 'text', 'text': 'SYSTEM', 'cache_control': {'type': 'ephemeral'}}], {'type': 'adaptive'}, {'effort': 'medium'}, [FALLBACK_BETA])
+    assert (first['model'], first['system'], first['thinking'], first['output_config'], first['betas']) == ('claude-opus-5-5', [{'type': 'text', 'text': 'SYSTEM', 'cache_control': {'type': 'ephemeral', 'ttl': '1h'}}], {'type': 'adaptive'}, {'effort': 'medium'}, [FALLBACK_BETA])
     assert first['extra_body'] == {'fallbacks': 'default'}
     assert first['messages'][0]['content'] == [{'type': 'text', 'text': 'BRIEF', 'cache_control': {'type': 'ephemeral'}}], 'the brief carries the moving breakpoint on the first turn'
     second = client.requests[1]['messages']

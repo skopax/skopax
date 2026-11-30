@@ -30,6 +30,24 @@ async function open(hash, folds, width) {
 const grp = (doc, id) => doc.querySelector('#snav > .s-grp[data-grp="' + id + '"]');
 const btn = (doc, id) => grp(doc, id).querySelector('.g-btn');
 const seen = (w, doc, tab) => w.getComputedStyle(doc.getElementById('tab-' + tab)).display !== 'none';
+async function aFoldedMoreHoldingTheCurrentPageCountsIt() {
+  //given
+  const t = await open('#t=docs');
+  const doc = t.doc;
+
+  //when
+  if (btn(doc, 'more').getAttribute('aria-expanded') === 'true') btn(doc, 'more').click();
+  await wait(60);
+  const sum = btn(doc, 'more').querySelector('.g-sum');
+
+  //then
+  assert.strictEqual(btn(doc, 'more').getAttribute('aria-expanded'), 'false');
+  assert.deepStrictEqual([sum.textContent, sum.className], ['1', 'g-sum hot k-info'], 'the current page inside a folded More is counted');
+  assert.deepStrictEqual(t.errors, []);
+  t.w.close();
+  return 'a folded More holding the current page shows a count of one';
+}
+
 async function moreFoldsLikeTheOthers() {
   //given
   const fresh = await open('#t=anoms');
@@ -72,7 +90,7 @@ async function theHeadingFoldsFromTheKeyboardAndTheRailIgnoresIt() {
   const space = press(' ');
   press(' ', 'keyup');
   const afterSpace = b.getAttribute('aria-expanded');
-  doc.getElementById('tab-lat').classList.add('k-warn');
+  doc.getElementById('tab-lat').classList.add('k-warn', 'hot');
   doc.getElementById('tab-hist') && doc.getElementById('tab-lat').setAttribute('hidden', '');
   b.click();
   await wait(40);
@@ -84,7 +102,7 @@ async function theHeadingFoldsFromTheKeyboardAndTheRailIgnoresIt() {
 
   //then
   assert.deepStrictEqual([enter.defaultPrevented, afterEnter, space.defaultPrevented, afterSpace], [true, 'false', true, 'true'], 'Enter and Space toggle once');
-  assert.strictEqual(count, '4', 'the folded count leaves out the hidden row: ' + count);
+  assert.strictEqual(count, '', 'the folded count leaves out the hidden hot row: ' + count);
   assert.ok(/^Observe folded/.test(label), 'the tooltip names the group, not its id: ' + label);
   assert.deepStrictEqual([rb.getAttribute('tabindex'), rb.getAttribute('aria-expanded'), rb.getAttribute('aria-hidden')], ['-1', 'true', 'true'], 'in the rail the heading is not a tab stop and does not toggle');
   assert.deepStrictEqual(t.errors.concat(rail.errors), []);
@@ -116,7 +134,7 @@ async function theHeadingFoldsFromTheKeyboardAndTheRailIgnoresIt() {
   assert.deepStrictEqual(defaults, ['true', 'true', 'true', 'false'], 'More folded, the others open');
   assert.strictEqual(mainHasButton, false, 'the unlabelled group stays as it is');
   assert.ok(focused, 'the heading is a focusable button');
-  assert.deepStrictEqual(folded, ['false', false, true, true, '5'], 'Observe folds alone and its heading counts its rows');
+  assert.deepStrictEqual(folded, ['false', false, true, true, ''], 'Observe folds alone and its heading shows no number while nothing is flagged');
   assert.deepStrictEqual(reopened, ['true', true]);
   assert.deepStrictEqual(JSON.parse(stored), {observe: 'folded'});
 
@@ -152,5 +170,6 @@ async function theHeadingFoldsFromTheKeyboardAndTheRailIgnoresIt() {
   [fresh, again, onRow, rail].forEach((x) => x.w.close());
   console.log('PASS the labelled sidebar groups fold from a heading button, remember it, keep the active and hot rows visible, and the rail ignores folds');
   await moreFoldsLikeTheOthers();
+  console.log('PASS ' + await aFoldedMoreHoldingTheCurrentPageCountsIt());
   await theHeadingFoldsFromTheKeyboardAndTheRailIgnoresIt();
 })().catch((e) => { console.error('FAIL', e.message); console.error(e); process.exit(1); });

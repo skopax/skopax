@@ -93,7 +93,7 @@ async function pluginPagesGetOneFoldedGroupWhenThereAreMany() {
   assert.strictEqual(head(many.doc).querySelector('.g-t').textContent, 'Plug-ins');
   assert.ok(!inObserve, 'no plug-in row sits in Observe any more');
   assert.deepStrictEqual(rows, ['tab-demo0', 'tab-demo1', 'tab-demo2', 'tab-demo3', 'tab-demo4', 'tab-demo5']);
-  assert.deepStrictEqual([open(many.doc), shown(many.w, many.doc, 'demo0'), sum(many.doc)], ['false', false, '6'], 'more than four pages start folded and the header counts them');
+  assert.deepStrictEqual([open(many.doc), shown(many.w, many.doc, 'demo0'), sum(many.doc)], ['false', false, ''], 'more than four pages start folded and the header shows no number while nothing is flagged');
   assert.deepStrictEqual([open(few.doc), shown(few.w, few.doc, 'demo0')], ['true', true], 'four or fewer start open');
   assert.deepStrictEqual(many.errors.concat(few.errors), []);
   many.close(); few.close();
@@ -422,14 +422,13 @@ async function aFoldedHeaderTellsAnAlertFromATotal() {
   const more = t.doc.getElementById('side-more').querySelector('.g-sum').className;
 
   //then
-  assert.deepStrictEqual(total, ['6', 'g-sum'], 'nothing to flag: a plain muted total, no dot');
+  assert.deepStrictEqual(total, ['', 'g-sum'], 'nothing to flag: no number at all');
   assert.deepStrictEqual(alert, ['1', 'g-sum hot k-info'], 'an alert is a count with a dot and a colour');
   assert.strictEqual(calls.length, 1, 'a burst of changes across rows marks the headings once');
-  assert.strictEqual(more, 'g-sum', 'More follows the same rule');
-  assert.ok(/\.g-sum:not\(\.hot\) \{ background: transparent;/.test(text()), 'and the total is drawn differently from an alert');
+  assert.strictEqual(more, 'g-sum', 'More follows the same rule: a plain count of its pages flags nothing');
   assert.deepStrictEqual(t.errors, []);
   t.close();
-  return 'a folded header shows a plain muted total when nothing is flagged, and a dotted coloured count only for alerts, redrawn once per burst';
+  return 'a folded header shows nothing when nothing is flagged, and a dotted coloured count only for alerts, redrawn once per burst';
 }
 
 async function theGroupFoldsWhenItGrowsPastFourUnlessChosen() {

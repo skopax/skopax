@@ -34,7 +34,7 @@ class RunConfig:
     effort: str
     max_tool_calls: int
     max_seconds: float = 900
-    cache_ttl: str | None = None
+    cache_ttl: str | None = '1h'
     role: str = 'card'
     capabilities: frozenset[str] | None = None
     advisor: advisor.Plan | None = None

@@ -113,6 +113,7 @@ def test_a_turn_goes_to_the_regional_endpoint_with_cache_marks_and_no_field_vert
     assert 'model' not in sent['body'] and sent['body']['anthropic_version']
     assert sent['body']['system'] == [{'type': 'text', 'text': 'SYSTEM', 'cache_control': {'type': 'ephemeral', 'ttl': '1h'}}]
     assert sent['body']['messages'] == [{'role': 'user', 'content': [{'type': 'text', 'text': 'BRIEF', 'cache_control': {'type': 'ephemeral'}}]}]
+    assert 'ttl' not in str(sent['body']['messages']) and str(sent['body']).count("'ttl': '1h'") == 1
     assert [(t.get('type'), t['name']) for t in sent['body']['tools']] == [(None, 'list_pods'), (SEARCH_TYPE, 'web_search')]
     assert sent['body']['thinking'] == {'type': 'adaptive'} and sent['body']['output_config'] == {'effort': 'high'}
     assert not {'fallbacks', 'betas', 'anthropic_beta'} & set(sent['body']) and 'anthropic-beta' not in sent['headers']

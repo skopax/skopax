@@ -39,6 +39,11 @@ def wanted(settings, searcher) -> bool:
         return False
 
 
+def rank_of(hit) -> float | None:
+    fused = getattr(hit, 'fused', None)
+    return fused if fused is not None else hit.score
+
+
 def gathered(searcher, ctx, cards: list[dict], run_id: str | None, clock: Callable[[], float], deadline: float) -> list:
     own = {history.doc_id(c['key'], c['firstSeen']) for c in cards if c.get('key') and c.get('firstSeen')}
     found: dict[tuple[str, str], object] = {}
@@ -52,12 +57,12 @@ def gathered(searcher, ctx, cards: list[dict], run_id: str | None, clock: Callab
         if not getattr(result, 'semantic', False):
             continue
         for hit in result.items:
-            if hit.score is None or hit.kind not in KINDS or hit.ref == run_id or (hit.kind == 'card' and hit.ref in own):
+            if rank_of(hit) is None or hit.kind not in KINDS or hit.ref == run_id or (hit.kind == 'card' and hit.ref in own):
                 continue
             key = (hit.kind, hit.ref)
-            if key not in found or found[key].score < hit.score:
+            if key not in found or rank_of(found[key]) < rank_of(hit):
                 found[key] = hit
-    return sorted(found.values(), key=lambda h: -h.score)[:SHOWN]
+    return sorted(found.values(), key=lambda h: -rank_of(h))[:SHOWN]
 
 
 def search(searcher, ctx, cards: list[dict], run_id: str | None, clock: Callable[[], float] = time.monotonic, budget: float = BUDGET) -> list:

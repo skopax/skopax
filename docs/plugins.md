@@ -372,7 +372,7 @@ The Kubernetes plug-in's node and agent heartbeat.
 
 - **Set it up:**
 
-  1. Mode `This cluster`: Skopax reads with the service account of its own pod. Bind that account to a ClusterRole that allows get and list on nodes and pods, get on `pods/log`, list on events, get on deployments and daemonsets and list on replicasets.
+  1. Mode `This cluster`: Skopax reads with the service account of its own pod. Bind that account to a ClusterRole that allows get and list on nodes and pods, get on `pods/log`, list on events, get on deployments and daemonsets, list on replicasets, and get and list on batch `jobs` and `cronjobs` (the Nodes page shows them).
   2. A Role per namespace covers pods, events and rollouts, but the node checks and the node read need nodes, and pods and events in all namespaces, so those stay in a ClusterRole.
   3. Mode `Through an agent`: run the agent image in the other cluster with `SKOPAX_MODE=agent`, `SKOPAX_AGENT_TOKEN` and a service account with the same permissions. Enter the agent address in `URL` and its token in `Token`.
   4. `Relay` (advanced): name another agent instance that passes the calls to this agent. Press `Test connection`.
@@ -402,6 +402,9 @@ rules:
   - apiGroups: ["apps"]
     resources: ["replicasets"]
     verbs: ["list"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -417,6 +420,9 @@ roleRef:
   name: skopax-reader
 ```
 
+- **Jobs and CronJobs:** an expanded node on the Nodes page has a Jobs section after "Runs through this node". It lists every CronJob of the cluster with its schedule, last run and status (`ok`, `failed`, `missed` or `suspended`), and the Jobs that failed in the last 24 hours, newest first. A CronJob is `failed` when its last run did not succeed and no run is active, `missed` when a run scheduled more than 5 minutes ago never started, and `suspended` when `suspend` is set. A schedule Skopax cannot read is never called missed. The section folds, and starts folded when it has more than 10 rows. Everyone who can see the Nodes page sees it, viewers included. Skopax sends and keeps only a summary: for a CronJob the namespace, name, schedule, suspend, last schedule and last success times and the active count, for a Job the namespace, name, owner CronJob, start and completion time, succeeded, failed and active counts and the reason of its failed condition. Pod specs, env, args, labels and annotations are never read into the summary, and a cluster is cut to 500 items (failed Jobs and problem CronJobs are kept first). It is read with the node heartbeat, giving each of the two lists at most 8 seconds (the section says when it could not read everything in time), and cached for 2 minutes, so the node list never waits for it. The node row keeps at most 100 CronJobs (failed first, then missed, suspended and ok) and 100 failed Jobs, and says when it dropped more. A Job counts as failed only when Kubernetes gave it the Failed condition, not while it retries. Readers who are not signed in see only the counts, never the names.
+- **Jobs fields:** `jobs-namespaces` (comma-separated namespaces to show, empty means all) and `jobs-skip-namespaces` (namespaces to leave out), each at most 200 characters, set on the Kubernetes instance (the in-cluster one, or the agent's).
+- **Jobs access:** `get` and `list` on `jobs` and `cronjobs` in the `batch` group, as in the example above; no `watch`, no write verb and no access to Secrets. Without it the section names the rule to add (`batch: jobs, cronjobs: get, list`) and the node stays Ready. An agent image older than 0.8.1 does not know the read: the section says "Update the agent to 0.8.1 to see Jobs." Upgrade note: add the `batch` rule to the role of the Skopax pod and of every agent, then update the agent image.
 - **Check** `nodes`, every 5 minutes, runs once, on the primary Kubernetes instance, and reaches every Kubernetes instance from there, so its keys are `nodes:<agent>` whichever instance is primary. Every Kubernetes instance that is switched on is pinged, whatever its own "What it watches" says; switch the instance off to stop it. Switching an agent off, deleting it, parking it or moving it to `in-cluster` closes its node card at the next pass. Turned back on, it starts like a new agent: an agent that has never answered gets its card after 24 hours, one that answered before after 5 minutes down. Section `nodes`; page Nodes.
 - In Settings > Integrations, an agent instance shows the health of its row in that heartbeat: Healthy with the time of the last pass, a warning when its cluster cannot be read, an error with the reason when the agent is down, and pending until the first pass has run. When the primary's `nodes` check is switched off, the agent instances show no health of their own.
 - **Access:** `list on nodes` in each cluster (part `nodes of <instance>`). An in-cluster primary raises the warn card; an agent whose own cluster read is refused shows `cluster not read` on its Nodes row instead of a card.

@@ -374,6 +374,7 @@ STATIC = (
     T('embed.max-vectors', 'embed_max_vectors', INV, 'Index size limit', 'Most vectors one pod keeps in memory for Search by meaning, 1000 to 2000000; the oldest are left out above it', 'int', 1000, 2000000),
     T(EMBED_SOURCES_KEY, 'embed_sources', INV, 'Indexed sources', 'What Search by meaning indexes, separated by commas: ' + ', '.join(EMBED_SOURCES) + '. Documentation pages also need the index switch of their integration', 'list'),
     T('investigate.similar-in-brief', 'investigate_similar_in_brief', INV, 'Similar earlier incidents', 'Adds a short list of similar earlier incidents to the brief of a card investigation while Search by meaning is on and answering', 'bool'),
+    T('search.hybrid', 'search_hybrid', INV, 'Hybrid search', 'Blends Search by meaning with word search, so an exact term such as a ticket key, an error code or a host name ranks first, and ranks the word search by relevance; off keeps the meaning-only order', 'bool'),
     T(TRACE_INSTANCE_KEY, 'langfuse_trace_instance', INV, 'Langfuse instance', 'The Langfuse instance (Settings \u203a Integrations) that {product} sends its own traces to. Pick one for a separate Langfuse project, for example one named skopax, '
       'not the project of an app {product} watches: the picked instance stops being watched. Its keys must be allowed to write traces; a read-only key cannot. '
       'None sends nothing. Turn tracing on in Settings \u203a AI & Investigator \u203a Tracing & search', 'choice', choices=trace_instances, choice_labels={'': 'None'}),

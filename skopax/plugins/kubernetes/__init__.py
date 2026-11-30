@@ -3,9 +3,10 @@ from pathlib import Path
 from typing import Protocol
 
 from skopax import kube as cluster
-from skopax.agent import OPS, REQUIRED, RemoteAgent, run_kube, status_of
+from skopax.agent import OPS, REQUIRED, TOOL_OPS, RemoteAgent, run_kube, status_of
 from skopax.contract import Capabilities, Check, Context, Field, HttpError, Knowledge, Panel, Plugin, ReadError, SourceDown, TestResult, Tool, Setup
 from skopax.kit import access, connection
+from skopax.kit.kubejobs import list_problem
 from skopax.kube import LOG_TAIL_MAX, OFF, Kube, KubeError
 from skopax.messages import msg
 from skopax.plugins.kubernetes.nodes import ID, NAME, NODES_RIGHT, PASS, PERIOD, local_nodes, run as nodes_run
@@ -29,7 +30,7 @@ DESCRIPTION = ('Read-only Kubernetes API of a cluster, for what Prometheus canno
                'op daemonset (name): desired, current, ready, updated, unavailable and misscheduled pods, conditions, node selector and tolerations, and each pod with its node. '
                'cluster: the instance to read (default: the primary instance); a failed call says so, then fall back to a metrics query, when a metrics tool is offered, for what it counts. Times are UTC.')
 SCHEMA = {'type': 'object',
-          'properties': {'op': {'type': 'string', 'enum': list(OPS)}, 'namespace': STR, 'selector': STR, 'name': STR, 'object': STR,
+          'properties': {'op': {'type': 'string', 'enum': list(TOOL_OPS)}, 'namespace': STR, 'selector': STR, 'name': STR, 'object': STR,
                          'since_minutes': {'type': 'integer', 'minimum': 1, 'maximum': 1440}, 'deployment': STR, 'pod': STR, 'container': STR,
                          'tail': {'type': 'integer', 'minimum': 1, 'maximum': LOG_TAIL_MAX}},
           'required': ['op'], 'additionalProperties': False}
@@ -57,8 +58,8 @@ def in_cluster(ctx: Context) -> bool:
 
 def kube(ctx: HostContext, args: dict) -> object:
     op = args.get('op')
-    if op not in OPS:
-        raise ReadError(400, f"op must be one of {', '.join(OPS)}")
+    if op not in TOOL_OPS:
+        raise ReadError(400, f"op must be one of {', '.join(TOOL_OPS)}")
     wanted = {k: args[k] for k in OPS[op] if args.get(k) not in (None, '')}
     for key in REQUIRED[op]:
         if key not in wanted:
@@ -102,7 +103,7 @@ def test(ctx: HostContext) -> TestResult:
 PLUGIN = Plugin(
     setup=Setup(
         steps=(
-            'Mode This cluster: Skopax reads with the service account of its own pod. Bind that account to a ClusterRole that allows get and list on nodes and pods, get on pods/log, list on events, get on deployments and daemonsets and list on replicasets.',
+            'Mode This cluster: Skopax reads with the service account of its own pod. Bind that account to a ClusterRole that allows get and list on nodes and pods, get on pods/log, list on events, get on deployments and daemonsets, list on replicasets, and get and list on batch jobs and cronjobs (the Nodes page shows them).',
             'A Role per namespace covers pods, events and rollouts, but the node checks and the node read need nodes, and pods and events in all namespaces, so those stay in a ClusterRole.',
             'Mode Through an agent: run the agent image in the other cluster with SKOPAX_MODE=agent, SKOPAX_AGENT_TOKEN and a service account with the same permissions. Enter the agent address in URL and its token in Token.',
             'Relay (advanced): name another agent instance that passes the calls to this agent. Press Test connection.',
@@ -115,7 +116,9 @@ PLUGIN = Plugin(
     fields=(Field('mode', 'Mode', 'choice', required=True, default='agent', choices=('in-cluster', 'agent'), choice_labels={'in-cluster': 'This cluster', 'agent': 'Through an agent'}, help='Read the cluster this service runs in, or a cluster through a remote agent.'),
             Field('url', 'URL', 'url', required=True, show_if=('mode', 'agent'), help='Address of the remote agent.'),
             Field('token', 'Token', 'secret', required=True, show_if=('mode', 'agent'), help='Bearer token the remote agent expects.'),
-            Field('via', 'Relay', 'instance', choices=(ID,), show_if=('mode', 'agent'), group='advanced', help='Name of another agent instance that relays the calls to this agent.')),
+            Field('via', 'Relay', 'instance', choices=(ID,), show_if=('mode', 'agent'), group='advanced', help='Name of another agent instance that relays the calls to this agent.'),
+            Field('jobs-namespaces', 'Jobs namespaces', 'text', default='', group='scope', check=list_problem, help='Comma separated namespaces whose Jobs and CronJobs the Nodes page shows. Empty means every namespace.'),
+            Field('jobs-skip-namespaces', 'Jobs skip namespaces', 'text', default='', group='scope', check=list_problem, help='Comma separated namespaces the Nodes page leaves out when it shows Jobs and CronJobs.')),
     env_instances=env_instances, test=test,
     checks=(Check(PASS, 'Node and agent heartbeat', PERIOD, 165, (PASS,), nodes_run, sections=(PASS,), section_help=SECTION_HELP, once=True),),
     tools=(Tool('kube', DESCRIPTION, SCHEMA, kube, instance_input='cluster'),),

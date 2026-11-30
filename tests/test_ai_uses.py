@@ -203,7 +203,7 @@ def test_caching_marks_are_unchanged_for_an_anthropic_run(store: Store):
     # then
     sent = claude.requests[0]
     assert record['outcome'] == 'done' and sent['model'] == 'claude-opus-5-5'
-    assert sent['system'][0]['cache_control'] == {'type': 'ephemeral'} and sent['messages'][0]['content'][-1]['cache_control'] == {'type': 'ephemeral'}
+    assert sent['system'][0]['cache_control'] == {'type': 'ephemeral', 'ttl': '1h'} and sent['messages'][0]['content'][-1]['cache_control'] == {'type': 'ephemeral'}
     assert (sent['thinking'], sent['betas'], sent['extra_body']) == ({'type': 'adaptive'}, ['server-side-fallback-2026-07-01'], {'fallbacks': 'default'})
     assert {t['type'] for t in sent['tools'] if 'type' in t} == {'web_fetch_20250910', 'web_search_20250305'}
 

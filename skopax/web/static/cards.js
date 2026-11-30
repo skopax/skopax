@@ -1210,6 +1210,7 @@ function fbSheet(on, quiet) {
   var wrap = document.getElementById('board-filters'), btn = document.getElementById('fb-sheet-btn'), sheet = document.getElementById('fb-sheet'), done = document.getElementById('fb-sheet-close');
   if (!wrap || !btn || !sheet) return;
   wrap.classList.toggle('fs-open', on);
+  if (typeof scrollSync === 'function') scrollSync();
   btn.setAttribute('aria-expanded', on ? 'true' : 'false');
   if (on) { sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-modal', 'true'); } else { sheet.setAttribute('role', 'group'); sheet.removeAttribute('aria-modal'); }
   if (on && done) done.focus();
@@ -1538,6 +1539,7 @@ function showDrawer(a, quiet) {
   var card = drawerArticle(a);
   wrap.querySelector('.cd-panel').appendChild(card);
   root.appendChild(wrap);
+  if (typeof scrollSync === 'function') scrollSync();
   cardOpen(card, true);
   root.querySelectorAll('.tile').forEach(function (t) { t.classList.toggle('on', t.dataset.key === key); });
   drawerWide(wrap, load(DRAWER_WIDE_KEY) === '1');

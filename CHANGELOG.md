@@ -2,6 +2,29 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.8.1 (2026-11-30)
+
+### Added
+
+- The Nodes page shows the Kubernetes Jobs and CronJobs of each cluster in a node's expanded detail: every CronJob with its schedule, last run and status (on schedule, failed, run missed or schedule paused) and the Jobs that failed in the last 24 hours, newest first, in a section that folds. It reads a bounded summary (no pod specs, env, args, labels or annotations) with the node heartbeat, through the agent for remote clusters, and can be limited with the Kubernetes fields `jobs-namespaces` and `jobs-skip-namespaces`. Signed-out readers see only the counts. Upgrade note: the agent and the Skopax service account need `get` and `list` on `jobs` and `cronjobs` in the `batch` group (the Helm chart's role has it); until then Nodes names the rule to add, and an agent still on the old image says to update it.
+- Hybrid search (`search.hybrid`, `SEARCH_HYBRID`, on by default; Settings > AI & Investigator > Tracing & search). Search by meaning now also runs a word search and blends the two, so an exact term such as a ticket key, an error code, a card number, a version or a host name comes first. It applies to the search box, the History search, the investigator's similar-incident search and the similar earlier incidents in the brief, and each hit says whether it matched by meaning, by words or both. Turn it off for the old order.
+- The Nodes page shows, for admins, what runs through an agent node: the integration instances that read through it and their health.
+
+### Changed
+
+- Word search, used while Search by meaning is off or down, is now ordered by how well the words match instead of newest first.
+- The prompt cache of the investigator keeps the system prompt and tool list for one hour instead of five minutes (Anthropic, Vertex and Bedrock), so runs spread over an hour reuse it; the rest of each run still uses the five-minute cache.
+- The weekly digest (mail and Slack) goes out from Monday 10:00 instead of 08:00.
+- A folded sidebar group shows a number only when something inside needs attention or holds the current page.
+- Integration tiles have one line for the name and switch, one for the category and one for health, with even heights and no line starting with a separator.
+
+### Fixed
+
+- "Open the Investigator menu" on Settings > AI & Investigator > Overview & mode opens the menu again; with the investigator switched off the page says so instead.
+- A plug-in's own settings in the Integrations panel stack the title above the rows instead of crushing them into a narrow column, can be edited and saved there, and show a retry when they fail to load.
+- The page behind an open drawer, panel or dialog no longer scrolls with it.
+- The Other workspaces list on Settings > Workspace uses the whole card width, and its buttons no longer overlap the address.
+
 ## 0.8.0 (2026-11-29)
 
 ### Added

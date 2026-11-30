@@ -16,7 +16,7 @@ SLACK_RUN = 'weekly-digest-slack'
 MAIL_WHAT = 'weekly digest'
 PERIOD = 300
 OFFSET = 195
-SEND_HOUR = 8
+SEND_HOUR = 10
 WEEK_DAYS = 7
 TOP_SOURCES = 5
 
