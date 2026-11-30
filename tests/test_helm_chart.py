@@ -121,7 +121,7 @@ def test_the_chart_version_is_pinned_to_the_current_release_like_the_package():
     meta = chart()
 
     # then
-    assert meta['version'] == meta['appVersion'] == skopax.__version__ == '0.8.0'
+    assert meta['version'] == meta['appVersion'] == skopax.__version__ == '0.8.1'
 
 
 def test_the_values_schema_is_valid_json_schema_and_the_default_and_example_values_pass_it():
@@ -280,6 +280,22 @@ def test_the_read_only_role_matches_the_kubernetes_plugin_example_exactly():
     assert all(set(rule['verbs']) <= {'get', 'list'} for rule in rules)
     assert 'ClusterRoleBinding' in rbac and 'kind: ServiceAccount' in rbac
     assert '.Values.serviceAccount.automount' in template('deployment.yaml') and '.Values.rbac.create' in template('deployment.yaml')
+
+
+def test_the_read_only_role_lets_the_nodes_page_read_jobs_and_cronjobs_and_nothing_more_there():
+    # given
+    rbac = template('rbac.yaml')
+    rules = yaml.safe_load('rules:\n' + rbac.split('rules:\n', 1)[1].split('---', 1)[0])['rules']
+
+    # when
+    batch = [rule for rule in rules if 'batch' in rule['apiGroups']]
+    touched = {(group, resource) for rule in rules for group in rule['apiGroups'] for resource in rule['resources']}
+
+    # then
+    assert batch == [{'apiGroups': ['batch'], 'resources': ['jobs', 'cronjobs'], 'verbs': ['get', 'list']}]
+    assert not any(verb in json.dumps(rules) for verb in ('watch', 'create', 'update', 'patch', 'delete', 'deletecollection', 'impersonate', 'escalate', 'bind', '*'))
+    assert ('', 'secrets') not in touched and ('batch', 'pods') not in touched and ('', 'pods') in touched
+    assert [rule['verbs'] for rule in rules if 'pods' in rule['resources'] and '' in rule['apiGroups']] == [['get', 'list']]
 
 
 def test_the_network_policy_needs_named_sources_and_closes_egress_only_when_asked():

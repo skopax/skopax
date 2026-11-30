@@ -25,8 +25,8 @@ def at(day: int, hour: int = 0, minute: int = 0, month: int = 11) -> float:
     return dt.datetime(2026, month, day, hour, minute, tzinfo=dt.timezone.utc).timestamp()
 
 
-MON_0759, MON_0800, MON_0805, TUE, WED = at(23, 7, 59), at(23, 8), at(23, 8, 5), at(24, 10), at(25, 10)
-NEXT_MON = at(30, 9)
+MON_0959, MON_1000, MON_1005, TUE, WED = at(23, 9, 59), at(23, 10), at(23, 10, 5), at(24, 11), at(25, 11)
+NEXT_MON = at(30, 11)
 KEY = 'weekly-digest:2026-W47'
 NEXT_KEY = 'weekly-digest:2026-W48'
 CANARY_QUESTION, CANARY_ANSWER, CANARY_TITLE, CANARY_CHAT, CANARY_PERSON = 'canary-question-7731', 'canary-held-answer-7731', 'canary-card-title-7731', 'canary-chat-7731', 'canary.person.7731@example.com'
@@ -76,7 +76,7 @@ def lines(one: dict) -> list[str]:
     return one['text'].splitlines()
 
 
-def sent_once(d: Digest, now: float = MON_0800) -> dict:
+def sent_once(d: Digest, now: float = MON_1000) -> dict:
     d.digest.run_once(now)
     return d.box.sent[0]
 
@@ -89,7 +89,7 @@ def test_it_is_off_by_default_and_takes_no_claim_and_asks_no_question(store: Sto
     d = Digest(store, on=False)
 
     # when
-    sent = d.digest.run_once(MON_0800)
+    sent = d.digest.run_once(MON_1000)
 
     # then
     assert sent == 0 and d.digest.scheduled is False and d.box.tried == [] and asked == [] and not store.has_run(KEY)
@@ -120,22 +120,22 @@ def test_the_tunable_sits_right_after_the_cost_alert_in_spend_and_limits(client)
 
 
 @pytest.mark.parametrize('zone, now, week', [
-    ('UTC', MON_0759, None),
-    ('UTC', MON_0800, ('2026-11-16', '2026-11-22')),
+    ('UTC', MON_0959, None),
+    ('UTC', MON_1000, ('2026-11-16', '2026-11-22')),
     ('UTC', at(22, 23, 59), ('2026-11-09', '2026-11-15')),
     ('UTC', at(29, 23, 59), ('2026-11-16', '2026-11-22')),
-    ('UTC', at(30, 8), ('2026-11-23', '2026-11-29')),
-    ('Asia/Tokyo', at(22, 22, 59), None),
-    ('Asia/Tokyo', at(22, 23), ('2026-11-16', '2026-11-22')),
+    ('UTC', at(30, 10), ('2026-11-23', '2026-11-29')),
+    ('Asia/Tokyo', at(23, 0, 59), None),
+    ('Asia/Tokyo', at(23, 1), ('2026-11-16', '2026-11-22')),
     ('Asia/Tokyo', at(22, 14, 59), ('2026-11-09', '2026-11-15')),
-    ('Asia/Tokyo', at(29, 22, 59), None),
-    ('Asia/Tokyo', at(29, 23), ('2026-11-23', '2026-11-29')),
-    ('Europe/Berlin', at(26, 6, 59, month=10), None),
-    ('Europe/Berlin', at(26, 7, month=10), ('2026-10-19', '2026-10-25')),
-    ('Europe/Berlin', at(30, 5, 59, month=3), None),
-    ('Europe/Berlin', at(30, 6, month=3), ('2026-03-23', '2026-03-29')),
+    ('Asia/Tokyo', at(30, 0, 59), None),
+    ('Asia/Tokyo', at(30, 1), ('2026-11-23', '2026-11-29')),
+    ('Europe/Berlin', at(26, 8, 59, month=10), None),
+    ('Europe/Berlin', at(26, 9, month=10), ('2026-10-19', '2026-10-25')),
+    ('Europe/Berlin', at(30, 7, 59, month=3), None),
+    ('Europe/Berlin', at(30, 8, month=3), ('2026-03-23', '2026-03-29')),
 ])
-def test_the_covered_week_is_the_last_full_local_week_and_goes_out_from_monday_eight(zone, now, week):
+def test_the_covered_week_is_the_last_full_local_week_and_goes_out_from_monday_ten(zone, now, week):
     # given
     clock.set_zone(zone)
 
@@ -146,28 +146,28 @@ def test_the_covered_week_is_the_last_full_local_week_and_goes_out_from_monday_e
     assert (None if found is None else (found[0].isoformat(), found[1].isoformat())) == week
 
 
-def test_nothing_goes_before_monday_eight_and_it_goes_at_eight_in_utc(store: Store):
+def test_nothing_goes_before_monday_ten_and_it_goes_at_ten_in_utc(store: Store):
     # given
     d = Digest(store)
 
     # when
-    early = d.digest.run_once(MON_0759)
+    early = d.digest.run_once(MON_0959)
     claimed_early = store.has_run(KEY)
-    d.digest.run_once(MON_0800)
+    d.digest.run_once(MON_1000)
 
     # then
     assert early == 0 and claimed_early is False and store.has_run(KEY) and [m['to'] for m in d.box.sent] == [[ALICE], [BOB]]
 
 
-def test_the_monday_eight_rule_follows_the_install_time_zone(store: Store):
+def test_the_monday_ten_rule_follows_the_install_time_zone(store: Store):
     # given
     clock.set_zone('Asia/Tokyo')
     d = Digest(store)
 
     # when
-    d.digest.run_once(at(22, 22, 59))
+    d.digest.run_once(at(23, 0, 59))
     early = list(d.box.sent)
-    d.digest.run_once(at(22, 23))
+    d.digest.run_once(at(23, 1))
 
     # then
     assert early == [] and len(d.box.sent) == 2 and store.has_run(KEY) and '16 to 22 Nov' in d.box.sent[0]['subject']
@@ -178,8 +178,8 @@ def test_a_later_run_in_the_same_week_does_not_send_again(store: Store):
     d = Digest(store)
 
     # when
-    d.digest.run_once(MON_0800)
-    d.digest.run_once(MON_0805)
+    d.digest.run_once(MON_1000)
+    d.digest.run_once(MON_1005)
     d.digest.run_once(TUE)
     d.digest.run_once(at(28, 23, 59))
 
@@ -192,7 +192,7 @@ def test_the_next_week_sends_its_own_digest(store: Store):
     d = Digest(store)
 
     # when
-    d.digest.run_once(MON_0800)
+    d.digest.run_once(MON_1000)
     d.digest.run_once(NEXT_MON)
 
     # then
@@ -204,8 +204,8 @@ def test_two_instances_send_once(store: Store):
     one, two = Digest(store), Digest(store)
 
     # when
-    one.digest.run_once(MON_0800)
-    two.digest.run_once(MON_0800)
+    one.digest.run_once(MON_1000)
+    two.digest.run_once(MON_1000)
     two.digest.run_once(TUE)
 
     # then
@@ -242,7 +242,7 @@ def test_only_active_admins_with_an_address_get_it_whatever_other_mail_settings_
     with running(store, tmp_path, plugins=(WEEKLY,), investigate_weekly_digest=True, tags_mail=False) as c:
         found = c.app.state.week_digest
         scheduled = found.scheduled
-        found.run_once(MON_0800)
+        found.run_once(MON_1000)
 
     # then
     expected = costalert.admin_addresses(Users(store.db).list())
@@ -268,7 +268,7 @@ def test_nothing_is_sent_or_claimed_without_a_mail_server(store: Store, tmp_path
     # when
     with running(store, tmp_path, plugins=(WEEKLY,), investigate_weekly_digest=True) as c:
         found = c.app.state.week_digest
-        found.run_once(MON_0800)
+        found.run_once(MON_1000)
         scheduled = found.scheduled
 
     # then
@@ -280,7 +280,7 @@ def test_a_box_that_is_not_ready_sends_and_claims_nothing(store: Store):
     d = Digest(store, box=Box(ready=False))
 
     # when
-    sent = d.digest.run_once(MON_0800)
+    sent = d.digest.run_once(MON_1000)
 
     # then
     assert sent == 0 and d.box.tried == [] and not store.has_run(KEY)
@@ -292,7 +292,7 @@ def test_with_no_admin_address_nothing_is_sent_and_the_week_stays_claimed(store:
     caplog.set_level(logging.INFO, 'skopax.weekdigest')
 
     # when
-    d.digest.run_once(MON_0800)
+    d.digest.run_once(MON_1000)
     d.people.append(ALICE)
     d.digest.run_once(TUE)
 
@@ -368,7 +368,7 @@ def test_a_week_that_spans_two_months_names_both(store: Store):
     d = Digest(store, admins=(ALICE,))
 
     # when
-    d.digest.run_once(at(7, 9, month=12))
+    d.digest.run_once(at(7, 11, month=12))
 
     # then
     assert d.box.sent[0]['subject'] == '[Skopax] Weekly digest, 30 Nov to 6 Dec' and store.has_run('weekly-digest:2026-W49')
@@ -397,7 +397,7 @@ def test_the_mail_has_no_question_answer_chat_card_title_or_name(store: Store):
     d = Digest(store)
 
     # when
-    d.digest.run_once(MON_0800)
+    d.digest.run_once(MON_1000)
 
     # then
     assert d.box.sent
@@ -415,7 +415,7 @@ def test_a_ledger_read_that_hits_its_row_cap_is_logged_and_the_mail_still_goes(s
     d = Digest(store)
 
     # when
-    sent = d.digest.run_once(MON_0800)
+    sent = d.digest.run_once(MON_1000)
 
     # then
     assert sent == 2 and 'row cap' in caplog.text
@@ -428,7 +428,7 @@ def test_a_ledger_read_under_its_row_cap_logs_no_warning(store: Store, caplog):
     d = Digest(store)
 
     # when
-    sent = d.digest.run_once(MON_0800)
+    sent = d.digest.run_once(MON_1000)
 
     # then
     assert sent == 2 and 'row cap' not in caplog.text
@@ -440,8 +440,8 @@ def test_a_failed_send_never_raises_keeps_the_week_claimed_and_is_not_tried_agai
     caplog.set_level(logging.WARNING)
 
     # when
-    first = d.digest.run_once(MON_0800)
-    second = d.digest.run_once(MON_0805)
+    first = d.digest.run_once(MON_1000)
+    second = d.digest.run_once(MON_1005)
 
     # then
     assert first == 0 and second == 0 and d.box.tried == [ALICE] and store.has_run(KEY) and ALICE not in caplog.text and BOB not in caplog.text
@@ -454,10 +454,10 @@ def test_a_build_that_fails_logs_the_kind_only_and_releases_the_claim_for_the_ne
     caplog.set_level(logging.WARNING, 'skopax.weekdigest')
 
     # when
-    out = d.digest.run_once(MON_0800)
+    out = d.digest.run_once(MON_1000)
     claimed = store.has_run(KEY)
     monkeypatch.undo()
-    d.digest.run_once(MON_0805)
+    d.digest.run_once(MON_1005)
 
     # then
     assert out == 0 and claimed is False and 'secret-detail-7731' not in caplog.text and 'RuntimeError' in caplog.text and len(d.box.sent) == 2
@@ -470,7 +470,7 @@ def test_a_store_that_fails_never_escapes_the_job(store: Store, caplog, monkeypa
     caplog.set_level(logging.WARNING, 'skopax.weekdigest')
 
     # when
-    out = d.digest.run_once(MON_0800)
+    out = d.digest.run_once(MON_1000)
 
     # then
     assert out == 0 and d.box.tried == [] and 'db-down-7731' not in caplog.text and caplog.messages
@@ -481,7 +481,7 @@ def test_one_refused_recipient_does_not_stop_the_others(store: Store):
     d = Digest(store, box=Box(refuse=(ALICE,)))
 
     # when
-    d.digest.run_once(MON_0800)
+    d.digest.run_once(MON_1000)
 
     # then
     assert d.box.tried == [ALICE, BOB] and [m['to'] for m in d.box.sent] == [[BOB]]
@@ -493,7 +493,7 @@ def test_an_activity_line_records_the_count_and_nothing_else(store: Store):
     d = Digest(store)
 
     # when
-    d.digest.run_once(MON_0800)
+    d.digest.run_once(MON_1000)
 
     # then
     found = [a for a in store.list_activity(None, 20) if 'Weekly digest' in str(a)]
@@ -545,4 +545,4 @@ def test_the_docs_describe_the_setting_in_ascii():
     line = next(x for x in configuration.splitlines() if x.startswith('- `INVESTIGATE_WEEKLY_DIGEST`'))
 
     # then
-    assert '`investigate.weekly-digest`' in line and 'default `false`' in line and 'Monday 08:00' in line and 'Upgrading to' not in line and line.isascii()
+    assert '`investigate.weekly-digest`' in line and 'default `false`' in line and 'Monday 10:00' in line and 'Upgrading to' not in line and line.isascii()

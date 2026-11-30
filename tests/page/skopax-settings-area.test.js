@@ -57,7 +57,7 @@ async function boot(who, hash, opts) {
         if (p.startsWith('/api/me') && opts.meDelay) await wait(opts.meDelay);
         if (p.startsWith('/api/me') && opts.meGate) await opts.meGate;
         if (opts.locked && !p.startsWith('/api/me')) return no(401);
-        if (p.startsWith('/api/me')) return ok(signed ? Object.assign({loginEnabled: true, user: 'dora.lane@example.com', teams: [], tags: []}, role) : {loginEnabled: true, user: null, teams: [], tags: [], operator: false, admin: false});
+        if (p.startsWith('/api/me')) return ok(signed ? Object.assign({loginEnabled: true, user: 'dora.lane@example.com', teams: [], tags: []}, role, opts.features ? {features: opts.features, featureOff: {investigator: true}} : {}) : {loginEnabled: true, user: null, teams: [], tags: [], operator: false, admin: false});
         if (p === '/api/integrations') return signed ? ok({edition: 'community', readOnly: !role.admin, plugins: [plugin(), mcpPlugin()].map(lean)}) : no(401);
         if (p.startsWith('/api/admin')) {
           if (!role || !role.admin) return no(403);
@@ -69,6 +69,7 @@ async function boot(who, hash, opts) {
           if (p.startsWith('/api/admin/history')) return ok([]);
           return ok([]);
         }
+        if (p.startsWith('/api/server')) return ok(opts.investigate === null ? {} : {investigate: opts.investigate || {mode: 'shadow', cap: 10, spentToday: 1.5, stopped: null, lastRun: null}});
         if (p.startsWith('/api/rev')) return ok({rev: 1});
         if (p.startsWith('/api/nodes')) return ok({nodes: []});
         if (p.startsWith('/api/actions') || p.startsWith('/api/deploy-reports') || p.startsWith('/api/requests')) return ok([]);
@@ -293,6 +294,73 @@ async function theOverviewShowsTheStateAndPointsAtTheInvestigatorMenu() {
   return 'Overview & mode shows the mode, state, spend and model, and sends Stop and Resume to the Investigator menu';
 }
 
+async function theOverviewButtonOpensTheInvestigatorMenuAndItStaysOpen() {
+  //given
+  const t = await boot('admin', '#t=settings/ai-overview');
+  const pop = t.doc.getElementById('inv-pop');
+
+  //when
+  t.doc.getElementById('set-inv-menu').dispatchEvent(new t.w.MouseEvent('click', {bubbles: true, cancelable: true}));
+  await wait(50);
+
+  //then
+  assert.strictEqual(pop.hidden, false, 'the Investigator menu is open after the click');
+  assert.strictEqual(t.doc.getElementById('inv-btn').getAttribute('aria-expanded'), 'true');
+  assert.deepStrictEqual(t.errors, []);
+  t.dom.window.close();
+  return 'Open the Investigator menu on Overview & mode opens the menu and it stays open';
+}
+
+async function withTheModeOffTheOverviewSaysWhyThereIsNoMenuButton() {
+  //given
+  const t = await boot('admin', '#t=settings/ai-overview', {investigate: {mode: 'off', cap: 10, spentToday: 0, stopped: null, lastRun: null}});
+
+  //then
+  assert.strictEqual(t.doc.getElementById('set-inv-menu'), null, 'no button that could do nothing');
+  const note = t.doc.getElementById('set-inv-off');
+  assert.ok(note && !note.hidden && /mode is off/.test(note.textContent), 'a line says why');
+  assert.strictEqual(t.doc.getElementById('inv-btn').hidden, true);
+  assert.deepStrictEqual(t.errors, []);
+  t.dom.window.close();
+  return 'with the mode off the Overview shows a line instead of a button that would do nothing';
+}
+
+async function theOverviewShowsNeitherButtonNorNoteUntilTheStatusIsKnownAndSaysWhenTheFeatureIsOff() {
+  //given
+  const unknown = await boot('admin', '#t=settings/ai-overview', {investigate: null});
+  const off = await boot('admin', '#t=settings/ai-overview', {features: {investigator: false, chat: true}});
+
+  //then
+  assert.ok(!unknown.doc.getElementById('set-inv-menu') && !unknown.doc.getElementById('set-inv-off'), 'before the status is known nothing is claimed');
+  const said = off.doc.getElementById('set-inv-off');
+  assert.ok(said && /switched off/.test(said.textContent) && !/mode is off/.test(said.textContent), 'a switched-off feature says so');
+  assert.ok(!off.doc.getElementById('set-inv-menu'));
+
+  //when
+  unknown.w.INV_INFO = {mode: 'shadow', cap: 10, spentToday: 0, stopped: null, lastRun: null};
+  unknown.w.setOverview();
+
+  //then
+  assert.ok(unknown.doc.getElementById('set-inv-menu'), 'and the button appears once the status arrives');
+  assert.deepStrictEqual(unknown.errors.concat(off.errors), []);
+  unknown.dom.window.close();
+  off.dom.window.close();
+  return 'the Overview claims nothing before the status is known, names a switched-off feature, and repaints when the status arrives';
+}
+
+async function aPluginSettingsRowStacksItsLabelAboveItsControlInTheNarrowPanel() {
+  //given
+  const css = fs.readFileSync(TEMPLATE, 'utf8');
+  const rule = (sel) => { const at = css.indexOf(sel + ' {'); return at < 0 ? '' : css.slice(at, css.indexOf('}', at)); };
+
+  //then
+  assert.ok(/grid-template-columns: minmax\(0, 1fr\);/.test(rule('#int-panel .int-plugset .adm-row, #int-panel .int-plugset .adm-row:has(> .adm-m)')), 'one column in the panel, so the head is above the rows');
+  assert.ok(/grid-column: 1;[^}]*grid-row: auto;/.test(rule('#int-panel .int-plugset .adm-row:has(> .adm-m) > .adm-l > *, #int-panel .int-plugset .adm-row:has(> .adm-m) > .adm-l > .adm-n, #int-panel .int-plugset .adm-row:has(> .adm-m) > .adm-l > .adm-key, #int-panel .int-plugset .adm-row:has(> .adm-m) > .adm-m, #int-panel .int-plugset .adm-row:has(> .adm-m) > .adm-c')), 'label, key, meta and control share that column');
+  assert.ok(/overflow-wrap: anywhere;/.test(rule('#int-panel .int-plugset .adm-key, #int-panel .int-plugset .adm-help, #int-panel .int-plugset .adm-n b')), 'long keys and help wrap');
+  assert.ok(/position: static;[^}]*clip-path: none;/.test(rule('#int-panel .int-plugset .adm-acts, #int-panel .int-plugset .adm-row:has(> .adm-m) .adm-acts')), 'Save and the message are always in view');
+  return 'a plug-in settings row stacks its label above its control, wraps long keys and keeps Save in view inside the panel';
+}
+
 async function pluginSettingsAreInThePanelForAnAdminAndNotInTheReadOnlyView() {
   //given
   const admin = await boot('admin', '#t=settings/integrations', {settle: 700});
@@ -351,6 +419,6 @@ async function thePaletteListsEveryPageAndOpensIt() {
 (async () => {
   for (const test of [aViewerAndAnOperatorSeeOnlyYouAndIntegrationsAndSaveNothing, adminPagesAreClosedToThemByLinkWithTheReasonShown, aSignedOutReaderKeepsAppearanceOnly, anAdminSeesEveryPageAndTheHomeIsOverview,
     everyOldLinkOpensItsNewPage, theTailsOfOldLinksDoTheirWork, aSignedOutReaderGetsNoAdminContentOrCallsWithOrWithoutReadingRights, aDeepLinkWaitsForTheProbeAndShowsNothingAdminMeanwhile,
-    thePaletteOffersNoAdminPageOrKeyToAViewerOrAnOperator, namesFromTheObjectPrototypeFallBackSafelyAsPagesTabsAndKeys, aStoredOldTabAndTheSourceFallbackAlsoLandInSettings, theOverviewShowsTheStateAndPointsAtTheInvestigatorMenu, pluginSettingsAreInThePanelForAnAdminAndNotInTheReadOnlyView,
+    thePaletteOffersNoAdminPageOrKeyToAViewerOrAnOperator, namesFromTheObjectPrototypeFallBackSafelyAsPagesTabsAndKeys, aStoredOldTabAndTheSourceFallbackAlsoLandInSettings, theOverviewShowsTheStateAndPointsAtTheInvestigatorMenu, theOverviewButtonOpensTheInvestigatorMenuAndItStaysOpen, withTheModeOffTheOverviewSaysWhyThereIsNoMenuButton, theOverviewShowsNeitherButtonNorNoteUntilTheStatusIsKnownAndSaysWhenTheFeatureIsOff, aPluginSettingsRowStacksItsLabelAboveItsControlInTheNarrowPanel, pluginSettingsAreInThePanelForAnAdminAndNotInTheReadOnlyView,
     thePaletteListsEveryPageAndOpensIt]) console.log('PASS ' + await test());
 })().catch((e) => { console.error('FAIL', e.message); console.error(e); process.exit(1); });

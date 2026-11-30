@@ -174,7 +174,7 @@ async function aReadOnlyRowWithSeveralInstancesShowsOnlyTheCount() {
 
   //then
   assert.strictEqual(tile.dataset.instances, '3');
-  assert.ok(tile.textContent.includes('3 instances \u00b7 1 needs attention'));
+  assert.strictEqual([...tile.querySelectorAll('.int-health .int-part')].map((x) => x.textContent).join(' \u00b7 '), '3 instances \u00b7 1 needs attention');
   assert.ok(!/secret\.example|\bmain\b/.test(doc.getElementById('integrations').innerHTML), 'no instance names or values');
   assert.ok(tile.classList.contains('need'));
   assert.ok(doc.querySelector('#integrations .int-sub').textContent.endsWith('1 needs attention'));

@@ -701,6 +701,7 @@ function loadInvestigations() {
     INV_USAGE = usage;
     INV_ROWS = rows;
     INV_INFO = info;
+    if (typeof setOverview === 'function') setOverview();
     costsCount();
     INV = {};
     INV_SPEND = {};

@@ -33,7 +33,7 @@ def test_the_admin_form_and_routes_take_every_field_an_agent_instance_accepts(st
         stored = c.app.state.instances.get('kubernetes', 'east')
 
     # then
-    assert [f['key'] for f in row['fields']] == ['mode', 'url', 'token', 'via', 'echo.url', 'echo.token', 'questions']
+    assert [f['key'] for f in row['fields']] == ['mode', 'url', 'token', 'via', 'jobs-namespaces', 'jobs-skip-namespaces', 'echo.url', 'echo.token', 'questions']
     assert [f['kind'] for f in row['fields'][-3:-1]] == ['url', 'secret']
     assert tested.status_code == 200 and set(tested.json()) == {'ok', 'summary', 'ms'}
     assert (added.status_code, edited.status_code) == (201, 200)

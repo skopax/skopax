@@ -81,7 +81,7 @@ def test_the_plugin_declares_its_fields_and_host_capabilities():
     fields = {f.key: f for f in kubernetes.PLUGIN.fields}
 
     # then
-    assert list(fields) == ['mode', 'url', 'token', 'via']
+    assert list(fields) == ['mode', 'url', 'token', 'via', 'jobs-namespaces', 'jobs-skip-namespaces']
     assert fields['mode'].kind == 'choice' and fields['mode'].choices == ('in-cluster', 'agent')
     assert (fields['url'].kind, fields['url'].show_if) == ('url', ('mode', 'agent'))
     assert (fields['token'].kind, fields['token'].show_if) == ('secret', ('mode', 'agent'))
@@ -89,7 +89,8 @@ def test_the_plugin_declares_its_fields_and_host_capabilities():
     assert kubernetes.PLUGIN.capabilities.hosts == ('@url', 'kubernetes.default.svc') and kubernetes.PLUGIN.capabilities.secrets == ('token',)
     assert kubernetes.PLUGIN.tools[0].instance_input == 'cluster' and [(c.id, c.once) for c in kubernetes.PLUGIN.checks] == [('nodes', True)]
     assert [(p.tab, p.script, p.label, p.group) for p in kubernetes.PLUGIN.panels] == [('nodes', 'panel.js', 'Nodes', 'connect')]
-    assert set(AGENT_HOST_FIELDS) == set(fields)
+    assert set(AGENT_HOST_FIELDS) < set(fields) and set(fields) - set(AGENT_HOST_FIELDS) == {'jobs-namespaces', 'jobs-skip-namespaces'}
+    assert (fields['jobs-namespaces'].kind, fields['jobs-namespaces'].show_if, fields['jobs-skip-namespaces'].default) == ('text', None, '')
 
 
 def test_local_instance_appears_in_cluster_only(store, monkeypatch, tmp_path):
@@ -427,8 +428,8 @@ def test_fields_of_lists_each_plugins_own_fields_and_kubernetes_also_every_agent
 
     # then
     assert [f['key'] for f in mine] == ['note'] and mine[0] == field_view(own.fields[0])
-    assert [f['key'] for f in kube] == ['mode', 'url', 'token', 'via', 'echo.url', 'echo.token', 'questions']
-    assert [(f['required'], f['showIf']) for f in kube[4:6]] == [(False, ['mode', 'agent'])] * 2
+    assert [f['key'] for f in kube] == ['mode', 'url', 'token', 'via', 'jobs-namespaces', 'jobs-skip-namespaces', 'echo.url', 'echo.token', 'questions']
+    assert [(f['required'], f['showIf']) for f in kube[6:8]] == [(False, ['mode', 'agent'])] * 2
     assert runtime.fields_of('nope') == [] and gone.fields_of('Bad Id') == []
     assert [f.key for f in runtime.agent_fields('kubernetes')] == ['echo.url', 'echo.token'] and runtime.agent_fields('echoer') == ()
 

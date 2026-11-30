@@ -204,6 +204,32 @@ async function openingMoreScrollsItsRowsIntoView() {
   return 'opening More scrolls its rows into view, smoothly unless reduced motion is asked for, and closing it or opening one of its pages does not';
 }
 
+async function foldingAGroupChecksTheFadeAgainWithoutAnyTextChange() {
+  //given
+  const {dom, w, doc, errors} = await boot({hash: '#t=anoms'});
+  const nav = doc.getElementById('snav'), box = {scrollTop: 0, clientHeight: 400, scrollHeight: 400};
+  sized(nav, box);
+  const group = nav.querySelector('.s-grp[data-grp="observe"]') || nav.querySelectorAll('.s-grp')[1];
+  const before = group.querySelector('.g-sum').textContent;
+
+  //when
+  box.scrollHeight = 700;
+  group.querySelector('.g-btn').click();
+  await null;
+  const folded = nav.classList.contains('more-below');
+  box.scrollHeight = 400;
+  group.querySelector('.g-btn').click();
+  await null;
+
+  //then
+  assert.strictEqual(before, '', 'the heading shows no number, so no text changes on a fold');
+  assert.strictEqual(folded, true, 'the fade is checked again when a group folds');
+  assert.strictEqual(nav.classList.contains('more-below'), false);
+  assert.deepStrictEqual(errors, []);
+  dom.window.close();
+  return 'folding a group checks the fade again even when no text changes';
+}
+
 async function theNavFadesWhileRowsAreBelowTheFold() {
   //given
   const {dom, w, doc, errors} = await boot({hash: '#t=anoms'});
@@ -532,6 +558,7 @@ async function theTopBarHoldsTheCrumbAndTheLastCheck() {
   console.log('PASS ' + await moreFoldsAndOpensForItsRows());
   console.log('PASS ' + await openingMoreScrollsItsRowsIntoView());
   console.log('PASS ' + await theNavFadesWhileRowsAreBelowTheFold());
+  console.log('PASS ' + await foldingAGroupChecksTheFadeAgainWithoutAnyTextChange());
   console.log('PASS ' + await theRailIsRememberedAndShowsLabelsAsTips());
   console.log('PASS ' + await aRailTipCarriesTheRowBadges());
   console.log('PASS ' + await onAPhoneTheHamburgerOpensTheDrawer());

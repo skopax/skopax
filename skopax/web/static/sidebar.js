@@ -164,6 +164,7 @@ function sideFold(id, folded, keep) {
   if (btn) btn.setAttribute('aria-expanded', folded ? 'false' : 'true');
   if (keep) { sideFoldSave(id, !folded); delete box.dataset.auto; }
   sideMarkFolds();
+  sideFade();
 }
 function sideFollows(g, id) { return Object.prototype.hasOwnProperty.call(SIDE_FOLLOW, g) && (SIDE_FOLLOW[g] === null || SIDE_FOLLOW[g].indexOf(id) >= 0); }
 function sideFollow(id) {
@@ -206,9 +207,9 @@ function sideMarkFolds() {
     if (!btn) return;
     var rows = [].filter.call(box.children, function (c) { return c.matches('a.tab') && !c.hidden; }), rail = sideRailOn && !sidePhone();
     var hot = rows.filter(sideRowHot);
-    var counted = box.dataset.grp === SIDE_PLUGIN_GROUP ? rows.filter(function (t) { return hot.indexOf(t) < 0 && (t.getAttribute('aria-current') === 'page' || sideRowAlert(t)); }) : [];
+    var plugins = box.dataset.grp === SIDE_PLUGIN_GROUP, counted = rows.filter(function (t) { return hot.indexOf(t) < 0 && (t.getAttribute('aria-current') === 'page' || (plugins && sideRowAlert(t))); });
     var folded = box.classList.contains('folded'), sum = btn.querySelector('.g-sum'), k = hot.some(function (t) { return t.classList.contains('k-crit'); }) ? 'k-crit' : hot.some(function (t) { return t.classList.contains('k-high'); }) ? 'k-high' : hot.length ? 'k-warn' : '';
-    var alerts = hot.length + counted.length, text = folded ? String(alerts || rows.length) : '';
+    var alerts = hot.length + counted.length, text = folded && alerts ? String(alerts) : '';
     if (sum.textContent !== text) sum.textContent = text;
     var cls = 'g-sum' + (folded && alerts ? ' hot ' + (k || 'k-info') : '');
     if (sum.className !== cls) sum.className = cls;

@@ -70,7 +70,9 @@ def item_of(hit, semantic: bool) -> dict | None:
     title, sub, when, link = shaper(hit.row)
     if not title or (not link and hit.kind not in LINKLESS):
         return None
-    item = {'kind': group, 'title': title, 'sub': sub, 'when': when, 'link': link, 'match': 'meaning' if semantic else 'words'}
+    item = {'kind': group, 'title': title, 'sub': sub, 'when': when, 'link': link, 'match': 'meaning' if semantic and tuple(hit.why) != ('words',) else 'words'}
+    if hit.why:
+        item['why'] = list(hit.why)
     if semantic and hit.score is not None:
         item['score'] = hit.score
     return item

@@ -1,4 +1,5 @@
 const assert = require('assert');
+const fs = require('fs');
 const {boot, links, typeIn, puts, wait, pack} = require('./skopax-admin-lists-kit');
 
 const TEMPLATE = process.argv[2];
@@ -271,9 +272,25 @@ async function theSectionIsTranslatedAndKeyboardReachable() {
   console.log('PASS the Workspaces section reads in de, es, fr and tr');
 }
 
+async function theRowsUseTheWholeCardWidthAndTheButtonsGoUnderTheFieldsWhenNarrow() {
+  //given
+  const css = fs.readFileSync(TEMPLATE, 'utf8');
+  const rule = (sel) => { const at = css.indexOf('\n' + sel + ' {'); return at < 0 ? '' : css.slice(at, css.indexOf('}', at)); };
+  const narrow = css.indexOf('@container ws-rows (max-width: 640px)');
+  const block = narrow < 0 ? '' : css.slice(narrow, css.indexOf('\n', narrow));
+
+  //then
+  assert.ok(/display: block;/.test(rule('.adm-row.ws-list')), 'the list is not squeezed into the right half of a two-column settings row');
+  assert.ok(/container: ws-rows \/ inline-size;/.test(rule('.ws-rows')), 'the rows measure their own width');
+  assert.ok(/\.ws-row \{ grid-template-columns: minmax\(0, 1fr\) minmax\(0, 2fr\); \}/.test(block), 'when narrow, name and address share the first line');
+  assert.ok(/\.ws-row \.ws-acts \{ grid-column: 1 \/ -1; \}/.test(block), 'and the buttons get a line of their own under them');
+  assert.ok(/flex-wrap: nowrap;/.test(rule('.ws-acts')) && /white-space: nowrap;/.test(rule('.ws-acts .btn')), 'the buttons never break into a two-by-two block');
+  console.log('PASS the rows use the whole card width and the buttons go under the fields when narrow');
+}
+
 (async () => {
   const tests = [instancesAreTheirOwnAdminSectionWithTheDeploymentNameAndTheListRows, theWorkspaceNameHelpNamesTheWorkspaceLabelVariable, addingValidatingReorderingAndRemovingRowsSendsTheSameNameEqualsUrlText, moreThanTenInstancesIsRefusedAndAddStops, aCommaOnlyListIsNotUnsavedAtLoadAndTheCountRuleStopsTheEleventhRow, aRevertFromChangesRefreshesTheDraftAndRemovingTheLastRowFocusesAdd, theLimitsTheResetTitleAndTheAtMostSentenceReadInGerman,
-    aListFromTheServiceConfigurationIsEditableDirectlyAndNamesItsRealSource, resetGoesBackToTheConfigurationList, aRefusedSaveShowsTheServerReasonAndKeepsTheRows, theSectionIsTranslatedAndKeyboardReachable];
+    aListFromTheServiceConfigurationIsEditableDirectlyAndNamesItsRealSource, resetGoesBackToTheConfigurationList, aRefusedSaveShowsTheServerReasonAndKeepsTheRows, theSectionIsTranslatedAndKeyboardReachable, theRowsUseTheWholeCardWidthAndTheButtonsGoUnderTheFieldsWhenNarrow];
   for (const t of tests) {
     try { await t(); } catch (e) { console.log('FAIL ' + (e && e.message ? e.message : e)); console.log(e && e.stack); process.exitCode = 1; return; }
   }

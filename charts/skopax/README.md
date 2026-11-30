@@ -94,7 +94,7 @@ The example NetworkPolicy of the service allows ingress from pods labelled `app.
 
 ## Reading the cluster
 
-Skopax can read the cluster it runs in (Kubernetes plug-in, mode This cluster). Set `serviceAccount.create` and `rbac.create`. The chart then makes a ClusterRole that allows only what the plug-in reads: get and list on nodes and pods, get on `pods/log`, list on events, get on deployments and daemonsets and list on replicasets. It binds the role to the chart's service account and turns the service account token on for the pod. Nothing here can write, and it has no access to Secrets. Skopax also reads the token for Vault Kubernetes sign-in and Vertex AI federation: for those, set `serviceAccount.automount` instead.
+Skopax can read the cluster it runs in (Kubernetes plug-in, mode This cluster). Set `serviceAccount.create` and `rbac.create`. The chart then makes a ClusterRole that allows only what the plug-in reads: get and list on nodes and pods, get on `pods/log`, list on events, get on deployments and daemonsets, list on replicasets, and get and list on batch `jobs` and `cronjobs`. It binds the role to the chart's service account and turns the service account token on for the pod. Nothing here can write, and it has no access to Secrets. Skopax also reads the token for Vault Kubernetes sign-in and Vertex AI federation: for those, set `serviceAccount.automount` instead.
 
 ## Values
 

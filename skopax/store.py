@@ -544,6 +544,7 @@ class Store:
         ttl_index(self.investigations, 'startedAtDt', self.investigate_days * 86400)
         self.investigations.create_index([('keys', ASCENDING), ('startedAt', DESCENDING)])
         self.investigations.create_index([('mode', ASCENDING), ('startedAt', DESCENDING)])
+        self.investigations.create_index([('startedAt', DESCENDING), ('_id', DESCENDING)])
         self.investigations.create_index([('outcome', ASCENDING), ('held.until', ASCENDING)])
         self.anomalies.create_index([('slackPost.channel', ASCENDING), ('slackPost.ts', ASCENDING)])
         self.anomalies.create_index([('threadSeenAt', ASCENDING)], sparse=True)

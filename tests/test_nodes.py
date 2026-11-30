@@ -348,7 +348,7 @@ def test_agents_are_asked_side_by_side_and_keep_their_order(store):
 
     # then
     assert [(r['name'], r['status']) for r in rows] == [('local', 'Ready'), ('east', 'Ready'), ('north', 'Ready'), ('west', 'Ready')]
-    assert len(seen) == 3
+    assert len([u for u in seen if u.endswith('/api/agent')]) == 3
 
 
 def test_the_check_runs_once_every_five_minutes_and_declares_its_section():

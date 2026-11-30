@@ -31,7 +31,7 @@ CARDS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
         ('Follow-up checks', ('investigate.follow-up-hours', 'investigate.follow-up-days', 'investigate.follow-up-close-hours', 'investigate.settle-max-per-day')),
         ('Langfuse tracing', ('langfuse.trace-instance', 'langfuse.trace-content', 'langfuse.trace-sample')),
         ('Search by meaning', ('embed.model', 'embed.query-prefix', 'embed.passage-prefix', 'embed.timeout-seconds', 'embed.batch-timeout-seconds', 'embed.batch', 'embed.backfill-per-pass',
-                               'embed.docs-per-pass', 'embed.max-vectors', 'embed.sources', 'investigate.similar-in-brief')),
+                               'embed.docs-per-pass', 'embed.max-vectors', 'embed.sources', 'investigate.similar-in-brief', 'search.hybrid')),
         ('MCP questions', ('mcp.dive-cap', 'mcp.wait-seconds')),
     ),
     'Slack': (

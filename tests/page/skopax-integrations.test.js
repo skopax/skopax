@@ -8,6 +8,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const iso = (min) => new Date(Date.now() - min * 60000).toISOString();
 const EVIL = '<img src=x onerror=alert(1)>"\'';
 const DOT = '\u00b7';
+const partsText = (el) => el.querySelector('.int-part') ? [...el.querySelectorAll('.int-part')].map((x) => x.textContent).join(' ' + DOT + ' ') : el.textContent;
 
 const FIELDS = [
   {key: 'url', label: 'URL', kind: 'url', required: true, default: '', help: 'Where it listens', choices: [], low: null, high: null, showIf: null, ui: true},
@@ -147,17 +148,17 @@ async function theTilesShowEveryConnectedPluginWithItsStateHealthAndIcon() {
   const acme = tile(doc, 'acme');
   assert.strictEqual(acme.querySelector('img.ico').getAttribute('src'), '/plugins/acme/icon.svg');
   assert.strictEqual(acme.querySelector('img.ico').getAttribute('alt'), '');
-  assert.deepStrictEqual([acme.querySelector('.int-name').textContent, acme.querySelector('.int-cat').textContent], ['Acme metrics', 'Metrics']);
+  assert.deepStrictEqual([acme.querySelector('.int-name').textContent, partsText(acme.querySelector('.int-cat'))], ['Acme metrics', 'Metrics']);
   assert.deepStrictEqual([acme.querySelector('.int-switch').getAttribute('role'), acme.querySelector('.int-switch').getAttribute('aria-checked'), acme.querySelector('.int-switch').getAttribute('aria-label')], ['switch', 'true', 'Switch Acme metrics']);
-  assert.strictEqual(acme.querySelector('.int-health').textContent, '2 instances ' + DOT + ' Healthy ' + DOT + ' 2 min ago');
+  assert.strictEqual(partsText(acme.querySelector('.int-health')), '2 instances ' + DOT + ' Healthy ' + DOT + ' 2 min ago');
   assert.strictEqual(acme.title, 'Healthy ' + DOT + ' 2 min ago', 'the full health text is in the tooltip');
   assert.ok(acme.querySelector('.int-dot.ok'), 'a green dot');
-  assert.strictEqual(tile(doc, 'pager').querySelector('.int-health').textContent, 'Token rejected (403)');
+  assert.strictEqual(partsText(tile(doc, 'pager').querySelector('.int-health')), 'Token rejected (403)');
   assert.ok(tile(doc, 'pager').querySelector('.int-dot.error'), 'the error text with a red dot');
   assert.ok(tile(doc, 'evil').classList.contains('off') && !acme.classList.contains('off'), 'an off plug-in is styled off');
-  assert.strictEqual(tile(doc, 'evil').querySelector('.int-health').textContent, OFF);
+  assert.strictEqual(partsText(tile(doc, 'evil').querySelector('.int-health')), OFF);
   assert.strictEqual(tile(doc, 'cracked').querySelector('.int-name').textContent, 'cracked');
-  assert.ok(/RuntimeError/.test(tile(doc, 'cracked').querySelector('.int-health').textContent) && tile(doc, 'cracked').querySelector('.int-dot.error'), 'a broken plug-in shows why');
+  assert.ok(/RuntimeError/.test(partsText(tile(doc, 'cracked').querySelector('.int-health'))) && tile(doc, 'cracked').querySelector('.int-dot.error'), 'a broken plug-in shows why');
   assert.ok(!tile(doc, 'gold').querySelector('img') && tile(doc, 'gold').querySelector('.int-mono').textContent === 'G', 'no icon: a letter tile, never an inlined image');
   assert.ok(!doc.querySelector('#integrations .int-tile svg'), 'no inline svg in a tile');
   assert.ok(/generated/.test(doc.querySelector('#adm-notices [data-id="secret-key"]').textContent), 'the generated-key warning shows in the notices strip at the top');
@@ -200,7 +201,7 @@ async function theSubtitleCountsAndTheChipsFilterTheTiles() {
   const u = await boot({catalog: one});
   await open(u);
   assert.strictEqual(u.doc.querySelector('#integrations .int-sub').textContent, '3 connected ' + DOT + ' 1 needs attention');
-  assert.strictEqual(tile(u.doc, 'prometheus').querySelector('.int-health').textContent, 'Waiting for the first check');
+  assert.strictEqual(partsText(tile(u.doc, 'prometheus').querySelector('.int-health')), 'Waiting for the first check');
   assert.ok(tile(u.doc, 'prometheus').querySelector('.int-dot.pending'));
   u.w.close();
   console.log('PASS Integrations: the subtitle counts what is connected and what needs attention, and the chips filter the tiles');
@@ -1191,9 +1192,9 @@ async function instanceNamesSourcesFieldsAndNotesAreEscapedToo() {
   assert.strictEqual(tab.textContent, EVIL);
   assert.ok(text.includes(EVIL), 'the hostile text shows as text in the panel');
   assert.strictEqual(tile(t.doc, 'lean').dataset.cat, EVIL, 'a category the page does not know is kept as its id');
-  assert.strictEqual(tile(t.doc, 'calm').querySelector('.int-cat').textContent, EVIL, 'a healthy tile shows the unknown category as text');
-  assert.strictEqual(tile(t.doc, 'calm').querySelector('.int-cat').children.length, 0, 'and never as markup');
-  assert.strictEqual(tile(t.doc, 'lean').querySelector('.int-health').textContent, '2 instances ' + DOT + ' 1 needs attention');
+  assert.strictEqual(partsText(tile(t.doc, 'calm').querySelector('.int-cat')), EVIL, 'a healthy tile shows the unknown category as text');
+  assert.strictEqual(tile(t.doc, 'calm').querySelectorAll('.int-cat *:not(.int-part)').length + [...tile(t.doc, 'calm').querySelectorAll('.int-part')].filter((x) => x.children.length).length, 0, 'and never as markup');
+  assert.strictEqual(partsText(tile(t.doc, 'lean').querySelector('.int-health')), '2 instances ' + DOT + ' 1 needs attention');
   assert.strictEqual(tile(t.doc, 'lean').title, EVIL, 'the hostile health text is the tooltip, as text');
   assert.strictEqual(tile(t.doc, 'gold').querySelector('.int-switch').title, EVIL);
   assert.ok(t.doc.getElementById('integrations').textContent.includes(EVIL), 'and on the tiles and in the catalog');
@@ -1737,7 +1738,7 @@ async function aRefusedPluginShowsNoAccessAndNeedsAttention() {
   //then
   const prom = tile(t.doc, 'prometheus');
   assert.ok(prom.querySelector('.int-dot.warn'), 'an amber dot, not a green one');
-  assert.ok(prom.querySelector('.int-health').textContent.startsWith('No access'));
+  assert.ok(partsText(prom.querySelector('.int-health')).startsWith('No access'));
   assert.strictEqual(t.doc.querySelector('#integrations .int-sub').textContent, '2 connected ' + DOT + ' 1 needs attention');
   const css = require('fs').readFileSync(TEMPLATE, 'utf8');
   assert.ok(/\.int-dot\.warn\s*\{[^}]*var\(--warn\)/.test(css), 'the dot takes the theme warn colour in both themes');
@@ -1807,7 +1808,7 @@ async function twoInstancesWithoutChecksShowTheCountOnlyAndNotCheckedYetOnlyWher
   const cards = [...panel(t.doc).querySelectorAll('.int-ilist .int-icard')];
 
   //then
-  assert.strictEqual(tl.querySelector('.int-health').textContent, '2 instances');
+  assert.strictEqual(partsText(tl.querySelector('.int-health')), '2 instances');
   assert.strictEqual(tl.querySelector('.int-dot').className, 'int-dot off');
   assert.strictEqual(cards.length, 2);
   assert.strictEqual(cards[0].querySelector('.int-icard-l'), null, 'a neutral instance has no health label');
@@ -2155,15 +2156,15 @@ async function aCustomPluginIsMarkedOnItsTileWithATooltipAndAnOrigin() {
 
   //then
   assert.deepStrictEqual(tiles(doc).map((x) => [x.dataset.id, x.dataset.origin]), [['pager', 'package'], ['cracked', 'env'], ['evil', 'env'], ['acme', 'builtin'], ['gold', 'builtin']]);
-  assert.strictEqual(tile(doc, 'acme').querySelector('.int-cat').textContent, 'Metrics', 'a built-in tile looks as before');
+  assert.strictEqual(partsText(tile(doc, 'acme').querySelector('.int-cat')), 'Metrics', 'a built-in tile looks as before');
   assert.ok(!tile(doc, 'acme').querySelector('.int-open').title && !tile(doc, 'acme').querySelector('.int-open').hasAttribute('aria-describedby'), 'no tooltip on a built-in');
-  assert.strictEqual(tile(doc, 'pager').querySelector('.int-cat').textContent, 'Custom', 'a tile that needs attention keeps only the Custom marker');
+  assert.strictEqual(partsText(tile(doc, 'pager').querySelector('.int-cat')), 'Custom', 'a tile that needs attention keeps only the Custom marker');
   const said = 'Custom plug-in by Pat Pager, version 2.3.1, from acme_pager';
   assert.deepStrictEqual(desc('pager'), [said, said]);
-  assert.strictEqual(tile(doc, 'evil').querySelector('.int-cat').textContent, 'Other ' + DOT + ' Custom');
+  assert.strictEqual(partsText(tile(doc, 'evil').querySelector('.int-cat')), 'Other ' + DOT + ' Custom');
   const eve = 'Custom plug-in by Eve, version 0.0.1, from local.evil';
   assert.deepStrictEqual(desc('evil'), [eve, eve]);
-  assert.strictEqual(tile(doc, 'cracked').querySelector('.int-cat').textContent, 'Custom', 'a broken custom plug-in is marked too');
+  assert.strictEqual(partsText(tile(doc, 'cracked').querySelector('.int-cat')), 'Custom', 'a broken custom plug-in is marked too');
   assert.deepStrictEqual(t.errors, []);
   t.w.close();
   console.log('PASS Integrations: a custom plug-in reads Custom on its tile with a tooltip and an accessible description, a built-in is unchanged');
@@ -2388,6 +2389,34 @@ async function aSlashDoesNotStealFocusFromAFieldOrTheOpenDrawer() {
   console.log('PASS Integrations: / leaves fields, the open drawer and the picker alone, and does nothing off the page');
 }
 
+async function aTileKeepsOneStructureWithTheTagsOnTheCategoryLineAndTheTimeInItsOwnPart() {
+  //given
+  const c = viaCatalog();
+  const redis = c.plugins.filter((x) => x.id === 'redis')[0];
+  redis.instances.push(instance('west'));
+  redis.health = health('ok', 'Healthy', new Date(Date.now() - (22 * 60 + 3) * 60000).toISOString(), [{name: 'main', state: 'ok', text: 'Healthy', at: iso(2)}, {name: 'west', state: 'ok', text: 'Healthy', at: iso(2)}]);
+  const t = await boot({catalog: c});
+  const css = TEMPLATE_CSS();
+
+  //when
+  await open(t);
+  const r = tile(t.doc, 'redis');
+  const kids = (x) => [...x.children].map((k) => k.className.split(' ')[0]);
+
+  //then
+  assert.deepStrictEqual(kids(r.querySelector('.int-row1')), ['int-name', 'int-st'], 'line 1 holds only the name and the dot, beside the icon and the switch');
+  assert.deepStrictEqual(kids(r.querySelector('.int-line')), ['int-cat', 'tag', 'int-health'], 'line 2 is the category with its tag, line 3 the health');
+  assert.deepStrictEqual([...r.querySelectorAll('.int-health .int-part')].map((x) => x.textContent), ['2 instances', 'Healthy', '22 h 3 min ago']);
+  assert.deepStrictEqual([...r.querySelectorAll('.int-health .int-when')].map((x) => x.textContent), ['22 h 3 min ago'], 'the time is one unbroken part');
+  assert.ok(!r.querySelector('.int-health').textContent.includes(DOT), 'the separators are not in the text');
+  assert.ok(/\.int-grid \{[^}]*align-items: stretch;/.test(css), 'tiles in one row share a height');
+  assert.ok(/\.int-tile-top \{[^}]*align-items: flex-start;/.test(css), 'the switch sits on the top line in every tile');
+  assert.ok(/\.int-when \{[^}]*white-space: nowrap;/.test(css));
+  assert.deepStrictEqual(t.errors, []);
+  t.w.close();
+  console.log('PASS Integrations: a tile has the same three lines whatever tags it carries, with separators drawn by CSS and the time unbroken');
+}
+
 async function theTilesAreCompactWithAStatusDotAShortHealthLineAndTheRestInTheTooltip() {
   //given
   const cat = catalog();
@@ -2403,7 +2432,7 @@ async function theTilesAreCompactWithAStatusDotAShortHealthLineAndTheRestInTheTo
   const acme = tile(doc, 'acme'), gold = tile(doc, 'gold'), evil = tile(doc, 'evil'), pager = tile(doc, 'pager');
   const row = (x) => [...x.querySelector('.int-tile-top').children].map((c) => c.className.split(' ')[0]);
   const st = (x) => [x.querySelector('.int-row1 .int-st .int-dot').className, x.querySelector('.int-row1 .int-st .sr').textContent];
-  const line = (x) => [x.querySelector('.int-line .int-cat') ? x.querySelector('.int-line .int-cat').textContent : '', x.querySelector('.int-line .int-health').textContent];
+  const line = (x) => [x.querySelector('.int-line .int-cat') ? partsText(x.querySelector('.int-line .int-cat')) : '', partsText(x.querySelector('.int-line .int-health'))];
 
   //then
   assert.deepStrictEqual(row(acme), ['int-ico', 'int-open', 'int-switch'], 'one row: icon, name with its dot, and the switch');
@@ -2438,15 +2467,16 @@ async function aTileThatNeedsAttentionDropsItsCategoryAndAMultiInstanceTileShows
   //when
   await open(t);
   const {doc} = t;
-  const line = (x) => [...x.querySelectorAll('.int-line > span')].map((c) => c.className.split(' ')[0] + ':' + c.textContent);
+  const line = (x) => [...x.querySelectorAll('.int-line > span')].map((c) => c.className.split(' ')[0] + ':' + partsText(c));
 
   //then
   assert.deepStrictEqual(line(tile(doc, 'acme')), ['int-health:3 instances ' + DOT + ' 2 need attention', 'int-why:Token rejected (403)'], 'no category, and the first failing server text is on the tile');
   assert.deepStrictEqual(line(tile(doc, 'pager')), ['int-cat:Custom', 'int-health:Token rejected (403)'], 'a custom marker stays, the category goes');
   assert.deepStrictEqual(line(tile(doc, 'evil')), ['int-cat:Other', 'int-health:' + OFF], 'a tile that is fine keeps its category');
   assert.ok(!tile(doc, 'pager').querySelector('.int-why'), 'a single instance has no extra text');
-  assert.ok(/\.int-line \.int-cat \+ \.int-health::before/.test(css), 'the dot separator only follows a category');
-  assert.ok(/\.int-line \.int-why::before/.test(css), 'the server text has its own separator');
+  assert.ok(/\.int-part \+ \.int-part::before \{[^}]*content: "\\00b7";/.test(css) && /\.int-parts \{[^}]*overflow: hidden;/.test(css), 'the separator is drawn by CSS between parts and a wrapped part loses it');
+  assert.ok(![...tile(doc, 'acme').querySelectorAll('.int-line > span')].some((c) => c.textContent.includes(DOT)), 'no separator is in the text');
+  assert.ok(/\.int-when \{[^}]*white-space: nowrap;/.test(css), 'a time phrase never breaks');
   assert.deepStrictEqual(t.errors, []);
   t.w.close();
   console.log('PASS Integrations: a tile that needs attention drops the category and a multi-instance tile shows the first server text');
@@ -3093,6 +3123,7 @@ async function recentlyOpenedSurvivesABrokenStoreAndIsNotShownReadOnly() {
   await aSlashDoesNotStealFocusFromAFieldOrTheOpenDrawer();
   await theTilesAreCompactWithAStatusDotAShortHealthLineAndTheRestInTheTooltip();
   await aTileThatNeedsAttentionDropsItsCategoryAndAMultiInstanceTileShowsTheFirstServerText();
+  await aTileKeepsOneStructureWithTheTagsOnTheCategoryLineAndTheTimeInItsOwnPart();
   await darkBrandIconsGetALightBackplateInDarkModeOnly();
   await thePickerListsRowsWithDescriptionsAndWhatIsAddedAndMovesByKeyboard();
   await theDrawerListsInstancesAsCardsUnderAHeaderWithTheAddButton();

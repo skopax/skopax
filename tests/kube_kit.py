@@ -37,10 +37,12 @@ def echoer(timeout: int = 75):
 class FakeKube:
     enabled = True
 
-    def __init__(self, answer=None, fail: str | None = None, code: int | None = None):
+    def __init__(self, answer=None, fail: str | None = None, code: int | None = None, jobs_answer=None, jobs_code: int | None = None):
         self.answer = answer
         self.fail = fail
         self.code = code
+        self.jobs_answer = jobs_answer
+        self.jobs_code = jobs_code
         self.asked: list[tuple] = []
 
     def _reply(self, *call):
@@ -72,6 +74,12 @@ class FakeKube:
 
     def daemonset(self, namespace, name):
         return self._reply('daemonset', namespace, name)
+
+    def jobs(self, namespaces, skip, now):
+        self.asked.append(('jobs', namespaces, skip, now))
+        if self.jobs_code:
+            raise KubeError('jobs are forbidden', self.jobs_code)
+        return self.jobs_answer if self.jobs_answer is not None else {'cronJobs': [], 'jobs': [], 'capped': False}
 
 
 class Seen:

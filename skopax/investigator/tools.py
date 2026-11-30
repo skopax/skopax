@@ -266,7 +266,8 @@ READ_TOOLS = [
                              'detail': {'type': 'boolean'}, 'id': STR}, [])},
     {'name': 'find_similar', 'description': 'Search earlier incidents, plug-in notes and pages by meaning, so other wording or another language still finds them. '
                                             'kinds: incidents = earlier runs, cards (closed and open) and deploy changes; knowledge = plug-in notes and pages; errors = error templates; leave it out for all. '
-                                            'service narrows to one service. Each row has a kind and a score (0 to 1) that shows how close the text is, not whether it is true. '
+                                            'service narrows to one service. Each row has a kind, a why (meaning, words, or both: found by meaning, by its exact words such as a ticket key or an error code, or by both) and a score (0 to 1) that shows how close the text is, not whether it is true; '
+                                            'the score is null for a row found only by its words. '
                                             'A run row: id, at, cards, question, answer clipped (ask past_runs with detail and id for the whole answer). '
                                             'A card row: num, key, firstSeen, outcomeText, decidedBy, cause (ask past_cards with detail and key and firstSeen, or num). '
                                             'A knowledge row: id, title, excerpt (read it whole with plugin_knowledge when the id is one of its entries). '
@@ -1085,7 +1086,7 @@ def similar_row(hit) -> dict | None:
         head = {k: row.get(k) for k in SIMILAR_SHOWN[kind]}
     else:
         return None
-    return {'kind': kind} | {k: v for k, v in head.items() if v is not None and v != '' and v != []} | {'score': hit.score}
+    return {'kind': kind} | {k: v for k, v in head.items() if v is not None and v != '' and v != []} | {'score': hit.score} | ({'why': list(hit.why)} if hit.why else {})
 
 
 def past_run_row(d: dict, searched: Callable[[object], bool], full: bool = False) -> dict:

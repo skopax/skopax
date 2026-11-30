@@ -378,11 +378,23 @@ function setOverview() {
   sec.appendChild(list);
   var line = accText('p', 'adm-help', 'Stop and Resume are in the Investigator menu at the top.');
   sec.appendChild(line);
-  var open = accText('button', 'btn sec small', 'Open the Investigator menu');
-  open.type = 'button';
-  open.id = 'set-inv-menu';
-  open.addEventListener('click', function () { if (typeof invMenuOpen === 'function') invMenuOpen(); });
-  sec.appendChild(open);
+  var known = typeof INV_INFO !== 'undefined' && !!INV_INFO;
+  if (off) {
+    var gone = accText('p', 'adm-help', 'The AI investigator is switched off');
+    gone.id = 'set-inv-off';
+    sec.appendChild(gone);
+  } else if (known && i.mode && i.mode !== 'off') {
+    var open = accText('button', 'btn sec small', 'Open the Investigator menu');
+    open.type = 'button';
+    open.id = 'set-inv-menu';
+    open.setAttribute('data-inv-open', '');
+    open.addEventListener('click', function (e) { if (typeof openInvMenu === 'function') openInvMenu(e); });
+    sec.appendChild(open);
+  } else if (known) {
+    var note = accText('p', 'adm-help', 'The Investigator menu is hidden while the mode is off. Set a mode on this page and the menu appears at the top.');
+    note.id = 'set-inv-off';
+    sec.appendChild(note);
+  }
   box.appendChild(sec);
   if (keep && document.getElementById(keep)) document.getElementById(keep).focus();
 }

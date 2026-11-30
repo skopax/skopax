@@ -582,3 +582,69 @@ function cardRun(key, run, opts) {
     throw e;
   });
 }
+var SCROLL_HOLD = {}, SCROLL_AT = 0, SCROLL_DRAWER = '(max-width: 899px)';
+function scrollHeld() { return Object.keys(SCROLL_HOLD).length > 0; }
+function scrollLock(token) {
+  if (SCROLL_HOLD[token]) return;
+  var first = !scrollHeld();
+  SCROLL_HOLD[token] = 1;
+  if (!first) return;
+  var s = document.body.style;
+  SCROLL_AT = window.pageYOffset || document.documentElement.scrollTop || 0;
+  s.position = 'fixed';
+  s.top = '-' + SCROLL_AT + 'px';
+  s.left = '0';
+  s.right = '0';
+  s.width = '100%';
+  s.overflowY = 'scroll';
+}
+function scrollUnlock(token) {
+  if (!SCROLL_HOLD[token]) return;
+  delete SCROLL_HOLD[token];
+  if (scrollHeld()) return;
+  var s = document.body.style;
+  s.position = '';
+  s.top = '';
+  s.left = '';
+  s.right = '';
+  s.width = '';
+  s.overflowY = '';
+  window.scrollTo(0, SCROLL_AT);
+}
+function scrollMatch(q) { return !!(window.matchMedia && window.matchMedia(q).matches); }
+function scrollLayers() {
+  var out = {}, shown = function (n) { return !!n && !n.hidden && !n.closest('[hidden]'); };
+  if (document.querySelector('.card-drawer') && scrollMatch(SCROLL_DRAWER)) out.drawer = 1;
+  if (shown(document.getElementById('int-wrap'))) out.panel = 1;
+  var bf = document.getElementById('board-filters');
+  if (bf && bf.classList.contains('fs-open') && typeof FB_PHONE === 'string' && scrollMatch(FB_PHONE)) out.filters = 1;
+  if ([].some.call(document.querySelectorAll('.modal-wrap, #pal'), shown)) out.dialog = 1;
+  return out;
+}
+var SCROLL_DUE = false;
+function scrollSync() {
+  SCROLL_DUE = false;
+  var want = scrollLayers();
+  Object.keys(want).forEach(scrollLock);
+  Object.keys(SCROLL_HOLD).forEach(function (t) { if (!want[t]) scrollUnlock(t); });
+}
+function scrollSoon() {
+  if (SCROLL_DUE) return;
+  SCROLL_DUE = true;
+  Promise.resolve().then(scrollSync);
+}
+var SCROLL_HOSTS = '.card-drawer, .modal-wrap, #pal, #int-wrap';
+function scrollHost(n) { return !!n && n.nodeType === 1 && (n.matches(SCROLL_HOSTS) || !!n.querySelector(SCROLL_HOSTS)); }
+(function () {
+  if (typeof MutationObserver !== 'function') return;
+  new MutationObserver(function (records) {
+    for (var i = 0; i < records.length; i++) {
+      var r = records[i];
+      if (r.type === 'attributes') { if (scrollHost(r.target)) return scrollSoon(); continue; }
+      if ([].some.call(r.addedNodes, scrollHost) || [].some.call(r.removedNodes, scrollHost)) return scrollSoon();
+    }
+  }).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['hidden']});
+  var bf = document.getElementById('board-filters');
+  if (bf) new MutationObserver(scrollSoon).observe(bf, {attributes: true, attributeFilter: ['class']});
+  window.addEventListener('resize', scrollSoon);
+})();

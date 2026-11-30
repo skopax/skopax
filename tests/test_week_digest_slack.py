@@ -8,7 +8,7 @@ from tests.conftest import AUTH
 from tests.fake_slack import fake_slack
 from tests.test_page_scan_seams import running
 from tests.test_part_mail import Box
-from tests.test_week_digest import (ALICE, BASE, CANARY_ANSWER, CANARY_CHAT, CANARY_PERSON, CANARY_QUESTION, CANARY_TITLE, KEY, MON_0759, MON_0800, NEXT_KEY, NEXT_MON, TUE, WED,
+from tests.test_week_digest import (ALICE, BASE, CANARY_ANSWER, CANARY_CHAT, CANARY_PERSON, CANARY_QUESTION, CANARY_TITLE, KEY, MON_0959, MON_1000, NEXT_KEY, NEXT_MON, TUE, WED,
                                     hold, seed)
 from skopax import messages, partmail, weekdigest
 from skopax.config import load_settings
@@ -69,7 +69,7 @@ def test_off_by_default_nothing_is_posted_and_no_claim_is_taken(store: Store):
     b = Both(store, slack_on=False)
 
     # when
-    b.digest.run_once(MON_0800)
+    b.digest.run_once(MON_1000)
 
     # then
     assert b.digest.scheduled is False and b.post.calls == [] and not store.has_run(SLACK_KEY)
@@ -81,7 +81,7 @@ def test_on_with_autosend_off_nothing_is_posted_and_no_claim_is_taken(store: Sto
     b = Both(store, autosend=False)
 
     # when
-    b.digest.run_once(MON_0800)
+    b.digest.run_once(MON_1000)
 
     # then
     assert b.digest.scheduled is False and b.post.calls == [] and not store.has_run(SLACK_KEY)
@@ -93,19 +93,19 @@ def test_with_slack_not_configured_nothing_is_posted_and_no_claim_is_taken(store
     b = Both(store, slack=(Closed(), None, None))
 
     # when
-    b.digest.run_once(MON_0800)
+    b.digest.run_once(MON_1000)
 
     # then
     assert b.digest.scheduled is False and not store.has_run(SLACK_KEY)
 
 
-def test_nothing_is_posted_before_monday_eight(store: Store):
+def test_nothing_is_posted_before_monday_ten(store: Store):
     # given
     seed(store)
     b = Both(store)
 
     # when
-    b.digest.run_once(MON_0759)
+    b.digest.run_once(MON_0959)
 
     # then
     assert b.post.calls == [] and not store.has_run(SLACK_KEY)
@@ -118,8 +118,8 @@ def test_it_posts_once_on_mondays_first_run_and_a_second_pod_or_run_does_not_pos
     second = Both(store, slack=(first.slack, first.post, first.api))
 
     # when
-    first.digest.run_once(MON_0800)
-    second.digest.run_once(MON_0800)
+    first.digest.run_once(MON_1000)
+    second.digest.run_once(MON_1000)
     first.digest.run_once(TUE)
     first.digest.run_once(WED)
 
@@ -134,7 +134,7 @@ def test_the_next_week_posts_again_under_its_own_claim(store: Store):
     b = Both(store)
 
     # when
-    b.digest.run_once(MON_0800)
+    b.digest.run_once(MON_1000)
     b.digest.run_once(NEXT_MON)
 
     # then
@@ -151,7 +151,7 @@ def test_the_message_has_the_numbers_of_the_week_and_the_costs_link(store: Store
     b = Both(store)
 
     # when
-    b.digest.run_once(MON_0800)
+    b.digest.run_once(MON_1000)
 
     # then
     assert b.text().splitlines() == [
@@ -170,7 +170,7 @@ def test_the_message_holds_no_question_answer_card_title_chat_or_person(store: S
     b = Both(store)
 
     # when
-    b.digest.run_once(MON_0800)
+    b.digest.run_once(MON_1000)
 
     # then
     text = b.text()
@@ -184,7 +184,7 @@ def test_an_unsafe_base_url_leaves_the_link_out(store: Store):
     b = Both(store, base_url='https://skopax.example.com/a b')
 
     # when
-    b.digest.run_once(MON_0800)
+    b.digest.run_once(MON_1000)
 
     # then
     assert 'Open Costs' not in b.text() and len(b.post.posted) == 1
@@ -196,7 +196,7 @@ def test_an_ampersand_in_the_base_url_reaches_slack_escaped(store: Store):
     b = Both(store, base_url='https://skopax.example.com/?a=1&b=2')
 
     # when
-    b.digest.run_once(MON_0800)
+    b.digest.run_once(MON_1000)
 
     # then
     assert 'a=1&amp;b=2' in b.text() and 'a=1&b=2' not in b.text()
@@ -209,7 +209,7 @@ def test_a_heading_with_slack_markup_is_escaped(store: Store, monkeypatch):
     b = Both(store)
 
     # when
-    b.digest.run_once(MON_0800)
+    b.digest.run_once(MON_1000)
 
     # then
     assert 'Guard &lt;!channel&gt;' in b.text() and '<!channel>' not in b.text()
@@ -222,7 +222,7 @@ def test_a_text_that_is_not_ascii_safe_for_slack_is_escaped(store: Store, monkey
     b = Both(store)
 
     # when
-    b.digest.run_once(MON_0800)
+    b.digest.run_once(MON_1000)
 
     # then
     assert '- Runs &lt;b&gt; &amp; 4' in b.text()
@@ -234,7 +234,7 @@ def test_mail_only_still_mails_and_posts_nothing(store: Store):
     b = Both(store, mail_on=True, slack_on=False)
 
     # when
-    sent = b.digest.run_once(MON_0800)
+    sent = b.digest.run_once(MON_1000)
 
     # then
     assert sent == 1 and len(b.box.sent) == 1 and b.post.calls == [] and store.has_run(KEY) and not store.has_run(SLACK_KEY)
@@ -246,7 +246,7 @@ def test_slack_only_posts_and_sends_no_mail(store: Store):
     b = Both(store)
 
     # when
-    sent = b.digest.run_once(MON_0800)
+    sent = b.digest.run_once(MON_1000)
 
     # then
     assert sent == 0 and b.box.tried == [] and len(b.post.posted) == 1 and store.has_run(SLACK_KEY) and not store.has_run(KEY)
@@ -258,7 +258,7 @@ def test_both_channels_each_go_out_once_under_their_own_claim(store: Store):
     b = Both(store, mail_on=True)
 
     # when
-    b.digest.run_once(MON_0800)
+    b.digest.run_once(MON_1000)
     b.digest.run_once(TUE)
 
     # then
@@ -271,7 +271,7 @@ def test_with_slack_on_and_no_mail_server_slack_posts_and_the_mail_goes_out_late
     b = Both(store, mail_on=True, box=Box(ready=False))
 
     # when
-    b.digest.run_once(MON_0800)
+    b.digest.run_once(MON_1000)
     unclaimed = not store.has_run(KEY)
     b.box.is_ready = True
     b.digest.run_once(TUE)
@@ -287,7 +287,7 @@ def test_with_mail_on_and_slack_off_until_tuesday_mail_goes_first_and_slack_foll
     b = Both(store, mail_on=True, slack_on=False)
 
     # when
-    b.digest.run_once(MON_0800)
+    b.digest.run_once(MON_1000)
     b.slack_on = True
     b.digest.run_once(TUE)
 
@@ -302,7 +302,7 @@ def test_a_refused_post_is_logged_and_not_retried_that_week(store: Store, caplog
     caplog.set_level(logging.WARNING, 'skopax.weekdigest')
 
     # when
-    b.digest.run_once(MON_0800)
+    b.digest.run_once(MON_1000)
     b.post.fail = False
     b.digest.run_once(TUE)
 
@@ -320,7 +320,7 @@ def test_a_post_that_may_have_reached_slack_is_logged_and_not_retried_that_week(
     caplog.set_level(logging.WARNING, 'skopax.weekdigest')
 
     # when
-    b.digest.run_once(MON_0800)
+    b.digest.run_once(MON_1000)
     b.post.fail = False
     b.digest.run_once(TUE)
 
@@ -338,7 +338,7 @@ def test_a_post_that_did_not_reach_slack_is_tried_again_on_a_later_pass(store: S
     caplog.set_level(logging.WARNING, 'skopax.weekdigest')
 
     # when
-    b.digest.run_once(MON_0800)
+    b.digest.run_once(MON_1000)
     unclaimed = not store.has_run(SLACK_KEY)
     b.post.fail = False
     b.digest.run_once(TUE)
@@ -355,7 +355,7 @@ def test_an_unexpected_post_failure_never_escapes_and_is_not_retried_that_week(s
     caplog.set_level(logging.WARNING, 'skopax.weekdigest')
 
     # when
-    sent = b.digest.run_once(MON_0800)
+    sent = b.digest.run_once(MON_1000)
     b.post.fail = False
     b.digest.run_once(TUE)
 
@@ -369,7 +369,7 @@ def test_a_failed_post_does_not_hold_back_the_mail(store: Store):
     b = Both(store, mail_on=True, slack=fake_slack(post_fail=SlackError('ratelimited', code='ratelimited')))
 
     # when
-    sent = b.digest.run_once(MON_0800)
+    sent = b.digest.run_once(MON_1000)
 
     # then
     assert sent == 1 and len(b.box.sent) == 1
@@ -384,7 +384,7 @@ def test_a_digest_that_cannot_be_built_releases_the_slack_claim_and_is_tried_aga
     monkeypatch.setattr(store, 'ledger_between', lambda *a: (_ for _ in ()).throw(RuntimeError('boom')))
 
     # when
-    b.digest.run_once(MON_0800)
+    b.digest.run_once(MON_1000)
     broken = (store.has_run(SLACK_KEY), len(b.post.calls))
     monkeypatch.setattr(store, 'ledger_between', real)
     b.digest.run_once(TUE)
@@ -399,7 +399,7 @@ def test_the_post_is_noted_in_the_activity_log(store: Store):
     b = Both(store)
 
     # when
-    b.digest.run_once(MON_0800)
+    b.digest.run_once(MON_1000)
 
     # then
     assert any(a.get('text') == 'Weekly digest posted' for a in store.list_activity(None, 20))
@@ -426,7 +426,7 @@ def test_the_slack_message_reads_in_the_installed_language(store: Store, lang, m
 
     # when
     with messages.speaking(lang):
-        b.digest.run_once(MON_0800)
+        b.digest.run_once(MON_1000)
     messages.set_catalogs([])
 
     # then
