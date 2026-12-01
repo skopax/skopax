@@ -312,6 +312,7 @@
 "slack.label.keep": "Garder ouverte",
 "slack.followup.fixed": "Semble corrigé : {evidence}. Fermeture comme Corrigé à {at}, sauf si quelqu'un la rouvre ou agit.{who}",
 "slack.followup.handled": "Semble terminé : {evidence}. Fermeture comme Aucune action nécessaire à {at}, sauf si quelqu'un la rouvre ou agit.{who}",
+"slack.followup.quiet": "Calme depuis son arrêt : {evidence}. Fermeture comme Corrigé à {at}, sauf si elle se redéclenche ou si quelqu'un appuie sur Garder ouverte.{who}",
 "slack.label.mute": "Sourdine {hours} h",
 "slack.label.progress": "En cours · {who}",
 "slack.label.resolve": "Résoudre",

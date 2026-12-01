@@ -38,7 +38,7 @@ FEATURES: tuple[Feature, ...] = (
     Feature('warn-digest', 'core.warn-digest', 'Daily warnings digest',
             'Posts one message a day, Monday to Friday, at the time in Slack, to the main Slack channel that lists the open Warning cards nobody is assigned to or working on, and mails each tag responsible those of their tags. The Slack post needs Slack and auto-send; the mail to responsibles needs a Mail server and Mail responsibles their part', 'alert'),
     Feature('settle', 'core.settle', 'Settle waiting cards',
-            'Lets the investigator review a stopped card that people took or were assigned to, investigated or not, once its auto-resolve window has passed, and announce, in its Slack thread when it has one, when it will close it; it needs the investigator in live mode', 'check'),
+            'Lets the investigator review a stopped card that people took or were assigned to, investigated or not, once its auto-resolve window has passed, and announce, in its Slack thread when it has one, when it will close it; the review needs the investigator in live mode, but a taken card that stayed quiet for 3 times its window is announced and closed by rule without it', 'check'),
     Feature('langfuse-tracing', 'core.langfuse-tracing', 'Langfuse tracing',
             'Sends every AI call of {product} (runs, chat answers, topic checks, self-review and plug-in AI helpers) to a Langfuse project as a trace with its model calls, tool calls, tokens, cost and timing; pick the Langfuse instance in Settings \u203a AI & Investigator \u203a Tracing & search', 'pulse'),
     Feature('semantic-search', 'core.semantic-search', 'Search by meaning',

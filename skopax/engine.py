@@ -563,14 +563,14 @@ def pending_done(a: dict, now: float, days: int) -> bool:
 
 
 def auto_resolve(state: dict, now: float, hours: int, windows: tuple = (), by_severity: Mapping[str, int] | None = None, business: tzinfo | None = None,
-                 follow_up_days: int = FOLLOW_UP_DAYS) -> list[dict]:
+                 follow_up_days: int = FOLLOW_UP_DAYS, checks_run: bool = True) -> list[dict]:
     t = iso(now)
     out = []
     cards = state.get('anomalies') or []
     by_key = {a['key']: a for a in cards}
     for a in summary.waiting_cards(cards):
         window = (by_severity or {}).get(a.get('sev'), hours)
-        if window <= 0 or a.get('triage') == 'investigating' or a.get('autoResolvedAt') or not a.get('clearedAt') or window_for(a, windows) or pending_done(a, now, follow_up_days):
+        if window <= 0 or a.get('triage') == 'investigating' or a.get('autoResolvedAt') or not a.get('clearedAt') or window_for(a, windows) or (checks_run and pending_done(a, now, follow_up_days)):
             continue
         window *= OWNED_WINDOWS if has_owner(a) else 1
         cleared = parse_iso(a['clearedAt'])
@@ -774,7 +774,7 @@ def apply(store: Store, results: list[PassResult], now: float, links: Callable[[
           recurring_count: int = history.RECURRING_COUNT, recurring_days: int = history.RECURRING_DAYS, tag_rules: tuple | None = None,
           alert_twins: tuple[str, ...] = (), screen: Callable[[dict, list[PassResult]], list[PassResult]] | None = None,
           clusters: Mapping[str, tuple[str | None, ...]] | None = None, kind_windows: tuple = (),
-          severity_hours: Mapping[str, int] | None = None, business: tzinfo | None = None, alerts_warn: tuple[str, ...] = (), follow_up_days: int = FOLLOW_UP_DAYS) -> Applied | None:
+          severity_hours: Mapping[str, int] | None = None, business: tzinfo | None = None, alerts_warn: tuple[str, ...] = (), follow_up_days: int = FOLLOW_UP_DAYS, checks_run: bool = True) -> Applied | None:
     all_results = results
     hooks = tags.text_hooks() if tag_rules is not None else []
     texts = None
@@ -809,7 +809,7 @@ def apply(store: Store, results: list[PassResult], now: float, links: Callable[[
         given = dict(severity_hours or {})
         given.setdefault(severity.HIGH, given.get(severity.WARN, auto_resolve_hours))
         by_severity = {sev: given.get(sev, auto_resolve_hours) for sev in SEVERITIES}
-        resolved = (auto_resolve_kinds(state, now, kind_windows, business) + auto_resolve(state, now, auto_resolve_hours, kind_windows, by_severity, business, follow_up_days)
+        resolved = (auto_resolve_kinds(state, now, kind_windows, business) + auto_resolve(state, now, auto_resolve_hours, kind_windows, by_severity, business, follow_up_days, checks_run)
                     + (follow_parents(state, now) if any(h > 0 for h in by_severity.values()) else []))
         rows = store.history_rows([a['key'] for a in state['anomalies']])
         if rows is not None:

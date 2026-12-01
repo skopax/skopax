@@ -223,20 +223,17 @@ def test_the_daily_cap_limits_the_queue_oldest_first_and_the_cost_cap_stops_it(s
     assert sorted(a['key'] for a in reviews(store)) == sorted([OTHER, THIRD])
 
 
-def test_the_job_does_nothing_while_the_investigator_is_off_or_not_live(store: Store):
+def test_the_job_queues_no_review_while_the_investigator_is_off_or_not_live(store: Store):
     # given
     seeded(store, waiting_card(followUp=follow()))
 
     # when
-    announced_close = {'closeAt': ago(H), 'closeKind': 'fixed', 'closeRef': 'Verified: x', 'announcedAt': ago(7 * H)}
-    store.set_tagging(KEY, {'followUp': follow() | announced_close | {'basis': followup.basis(card(store))}})
     pod(store, on=False).run_once()
     pod(store, mode='shadow').run_once()
     pod(store, halted='off').run_once()
 
     # then
     assert reviews(store) == []
-    assert card(store).get('triage') != 'handled'
 
 
 def test_two_pods_queue_one_review(store: Store):
