@@ -312,6 +312,7 @@
  "slack.label.keep": "Açık tut",
  "slack.followup.fixed": "Düzelmiş görünüyor: {evidence}. Biri yeniden açmazsa ya da işlem yapmazsa {at} saatinde Düzeltildi olarak kapanacak.{who}",
  "slack.followup.handled": "Bitmiş görünüyor: {evidence}. Biri yeniden açmazsa ya da işlem yapmazsa {at} saatinde İşlem gerekmiyor olarak kapanacak.{who}",
+ "slack.followup.quiet": "Durduğundan beri sessiz: {evidence}. Yeniden tetiklenmezse ya da biri Açık tut düğmesine basmazsa {at} saatinde Düzeltildi olarak kapanacak.{who}",
  "slack.label.mute": "{hours} saat sessize al",
  "slack.label.progress": "Üzerinde çalışılıyor · {who}",
  "slack.label.resolve": "Çözüldü",

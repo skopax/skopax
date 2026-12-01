@@ -2,6 +2,20 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.8.3 (2026-12-01)
+
+### Added
+
+- Cards that someone took and that stopped firing now close by themselves. After three times the auto-resolve window with no new alert, no linked ticket and no Keep open or keeping note, Skopax says so in the Slack thread and tells the assignee, then closes the card as Fixed after the usual delay unless it fires again or someone acts. This needs no investigator, so it works with the AI off, and an announced close now completes even when the investigator is off or stopped. At most 5 cards are announced per pass, so a backlog drains gradually. It follows the Settle waiting cards switch.
+
+### Changed
+
+- Settle reviews that keep a card open now back off: the wait for the next review of the same card doubles after each keep or ticket verdict, from 6 up to 96 hours, and starts over when the card fires again and stops, is reopened or is assigned again. The daily review cap and the AI budget no longer go to the same cards every few hours.
+
+### Fixed
+
+- A stopped card with a pending done-condition is no longer held for up to 7 days when nobody can check it. While the investigator is off, in shadow mode or stopped, or the settle cap is 0, the card follows its normal auto-resolve window (or the quiet close of a taken card) instead.
+
 ## 0.8.2 (2026-11-30)
 
 ### Added

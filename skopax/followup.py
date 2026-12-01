@@ -6,7 +6,7 @@ from typing import Callable
 from skopax import clock, history, information, severity, summary
 from skopax.actors import POD_BY, SYSTEM
 from skopax.businesstime import business_add, elapsed
-from skopax.engine import has_owner, iso, mute_for, parse_iso, wait_start, window_for
+from skopax.engine import OWNED_WINDOWS, english_window, has_owner, iso, mute_for, parse_iso, pending_done, wait_start, window_for
 from skopax.errkind import kind as error_kind
 from skopax.messages import msg
 from skopax.notices import holder
@@ -53,6 +53,13 @@ PERSON_NOTE = ('', 'person')
 KEEP_WORDS = re.compile(r"\b(?:keep|leave)\s+(?:it\s+|this\s+|the\s+card\s+)?open\b|\b(?:do\s+not|don[\u2019']?t|never)\s+(?:auto[\s-]?)?close\b|\bnot\s+(?:yet\s+)?(?:done|fixed)\b|\bpending\b|\bwaiting\s+(?:on|for)\b", re.I)
 WEEKDAYS = ('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')
 PERSON_ACTIONS = ('dive', 'ask')
+QUIET = 'quiet'
+QUIET_MAX = 5
+QUIET_KEEPS = ('keep', 'ticket', NOT_DONE)
+LIFTING_HALTS = ('off', 'stopped')
+BACKOFF_KEEPS = (KEEP, 'ticket')
+BACKOFF_MAX_HOURS = 96
+BACKOFF_MAX_STEPS = 10
 
 
 def zone_of(business: bool):
@@ -150,6 +157,43 @@ def severity_hours(s) -> dict[str, int]:
     return {'crit': s.auto_resolve_hours_crit, 'high': s.auto_resolve_hours_high, 'warn': s.auto_resolve_hours_warn}
 
 
+def checks_can_run(investigator, s, now: float) -> bool:
+    try:
+        if s.investigate_settle_max_per_day <= 0:
+            return False
+        if not investigator.enabled or investigator.mode != 'live':
+            return False
+        return investigator.why_halted(now) not in LIFTING_HALTS
+    except Exception as e:
+        log.warning('follow-up checks are taken as able to run, the investigator did not answer: %s', error_kind(e))
+        return True
+
+
+def settle_start(card: dict) -> float | None:
+    cleared = stamp(card.get('clearedAt'))
+    return None if cleared is None else wait_start(card, cleared)
+
+
+def keeps_of(fu: dict, start: float | None) -> int:
+    count = fu.get('keeps')
+    if start is None or fu.get('keepsFrom') != iso(start) or not isinstance(count, int) or isinstance(count, bool) or count < 0:
+        return 0
+    return min(count, BACKOFF_MAX_STEPS)
+
+
+def keeps_fields(card: dict) -> dict:
+    start = settle_start(card)
+    if start is None:
+        return {}
+    fu = card.get(FIELD) if isinstance(card.get(FIELD), dict) else {}
+    return {'keeps': keeps_of(fu, start) + 1, 'keepsFrom': iso(start)}
+
+
+def settle_wait_hours(s, keeps: int) -> int:
+    base = s.investigate_follow_up_hours
+    return min(base * 2 ** keeps, max(base, BACKOFF_MAX_HOURS))
+
+
 def settle_due(card: dict, by_key: dict, state: dict, now: float, s, windows: tuple, zone) -> bool:
     if card.get('status') != 'cleared' or card.get('sev') not in SEVERITIES or card.get('muted') or information.is_item(card) or merged(card, by_key) or mute_for(state, card['key'], now):
         return False
@@ -165,7 +209,42 @@ def settle_due(card: dict, by_key: dict, state: dict, now: float, s, windows: tu
     if fu.get('closeAt') or kept(card):
         return False
     last = stamp(fu.get('checkedAt'))
-    return last is None or now - last >= s.investigate_follow_up_hours * HOUR_S
+    if last is None:
+        return True
+    return elapsed(last, now, zone) >= settle_wait_hours(s, keeps_of(fu, settle_start(card))) * HOUR_S
+
+
+def quiet_start(card: dict) -> float | None:
+    cleared = stamp(card.get('clearedAt'))
+    if cleared is None:
+        return None
+    return max(wait_start(card, cleared), stamp(card.get('triagedAt')) or cleared)
+
+
+def quiet_window(card: dict, s) -> int:
+    return severity_hours(s).get(card.get('sev'), s.auto_resolve_hours)
+
+
+def quiet_due(card: dict, by_key: dict, state: dict, now: float, s, windows: tuple, zone, checks: bool = True) -> float | None:
+    if card.get('status') != 'cleared' or card.get('triage') != 'progress' or card.get('sev') not in SEVERITIES or card.get('muted') or information.is_item(card) or merged(card, by_key):
+        return None
+    if mute_for(state, card['key'], now) or window_for(card, windows) or card.get('autoResolvedAt') or information.human_ticket(card):
+        return None
+    window = quiet_window(card, s)
+    start = quiet_start(card)
+    if window <= 0 or start is None or elapsed(start, now, zone) <= window * OWNED_WINDOWS * HOUR_S:
+        return None
+    fu = card.get(FIELD) if isinstance(card.get(FIELD), dict) else {}
+    if fu.get('closeAt') or fu.get('untold') or kept(card) or kept_by_note(card) or (checks and pending_done(card, now, s.investigate_follow_up_days)):
+        return None
+    cancelled = fu.get('cancelled') if isinstance(fu.get('cancelled'), dict) else {}
+    stopped = stamp(cancelled.get('at'))
+    if cancelled and (stopped is None or stopped >= start):
+        return None
+    checked = stamp(fu.get('checkedAt'))
+    if fu.get('lastResult') in QUIET_KEEPS and checked is not None and checked >= start:
+        return None
+    return start
 
 
 class FollowUps:
@@ -192,16 +271,69 @@ class FollowUps:
 
     def run_once(self, now: float | None = None) -> dict:
         now = self.clock() if now is None else now
-        if not self.enabled or self.investigator.why_halted(now) in ('off', 'stopped'):
-            return {}
         s = self.settings()
         state = self.store.load()
         cards = state.get('anomalies') or []
         closed = self._closes(cards, now)
-        queued = self._queue(state, cards, now, s)
-        if queued:
-            self.investigator.kick(now)
-        return {'closed': closed, 'queued': queued}
+        quiet = self._quiet(state, cards, now, s)
+        queued = []
+        if self.enabled and self.investigator.why_halted(now) not in ('off', 'stopped'):
+            if quiet:
+                state = self.store.load()
+                cards = state.get('anomalies') or []
+            queued = self._queue(state, cards, now, s)
+            if queued:
+                self.investigator.kick(now)
+        return {'closed': closed, 'quiet': quiet, 'queued': queued}
+
+    def _busy(self) -> set:
+        return {a.get('key') for st in OPEN_STATES for a in self.store.list_actions(st, 500) if a.get('type') == REVIEW} | self.store.held_review_keys()
+
+    def _quiet(self, state: dict, cards: list[dict], now: float, s) -> list[str]:
+        if not self.feature_on('settle'):
+            return []
+        zone = zone_of(s.business_days)
+        if zone is not None and clock.local(now).weekday() >= WEEKEND:
+            return []
+        by_key = {c['key']: c for c in cards}
+        windows = tuple(self.windows() or ())
+        busy = None
+        due = []
+        checks = checks_can_run(self.investigator, s, now)
+        for c in cards:
+            start = quiet_due(c, by_key, state, now, s, windows, zone, checks)
+            if start is None:
+                continue
+            busy = self._busy() if busy is None else busy
+            if c['key'] in busy or not self._audience(c):
+                continue
+            due.append((start, c))
+        due.sort(key=lambda pair: (pair[0], pair[1]['key']))
+        told = []
+        for start, c in due:
+            if len(told) >= QUIET_MAX:
+                break
+            key = c['key']
+            if not self.store.claim_run(f'quiet-close:{key}:{int(now // HOUR_S)}'):
+                continue
+            if self._quiet_close(c, now, s, zone):
+                told.append(key)
+        if told:
+            log.info('quiet closes announced for %d cards', len(told))
+        return told
+
+    def _quiet_close(self, card: dict, now: float, s, zone) -> bool:
+        key = card['key']
+        reason = f"did not recur for {english_window(quiet_window(card, s) * OWNED_WINDOWS, zone is not None)} after it stopped"
+        close_at = business_add(now, s.investigate_follow_up_close_hours * HOUR_S, zone)
+        when = close_at_text(close_at, now)
+        fields = {'closeAt': iso(close_at), 'closeKind': 'fixed', 'closeRef': (REF_HEAD[SETTLE] + reason)[:history.REF_LIMIT], 'announcedAt': iso(now), 'announced': None,
+                  'basis': basis(card), 'cancelled': None, 'lastEvidence': reason, 'flavor': QUIET}
+        if not self.store.follow_up_unclosed(key, fields):
+            return False
+        self.store.add_activity(ACTIVITY, POD_BY, f'Quiet close: closes as Fixed at {when} unless it fires again or a person acts \u00b7 {reason}'[:300], key=key)
+        self._tell(card, 'fixed', reason, close_at, now, iso(close_at), flavor=QUIET)
+        return True
 
     def _once(self, mark: str, text: str, *args) -> None:
         if mark in self._said:
@@ -217,7 +349,7 @@ class FollowUps:
         waiting = {c['key'] for c in summary.waiting_cards(cards) if not mute_for(state, c['key'], now)}
         windows = tuple(self.windows() or ())
         settle_on = self.feature_on('settle')
-        busy = {a.get('key') for st in OPEN_STATES for a in self.store.list_actions(st, 500) if a.get('type') == REVIEW} | self.store.held_review_keys()
+        busy = self._busy()
         due = []
         for c in cards:
             if c['key'] in busy:
@@ -304,6 +436,8 @@ class FollowUps:
         evidence = flat(evidence, EVIDENCE_LIMIT)
         fields = {'checkedAt': at, 'lastResult': kind, 'lastEvidence': evidence, 'lastRun': run_id, 'flavor': flavor}
         if kind not in CLOSING:
+            if flavor == SETTLE and kind in BACKOFF_KEEPS:
+                fields |= keeps_fields(card)
             fields['owner'] = flat(owner, OWNER_LIMIT) or None if kind == KEEP else None
             self.store.follow_up_set(key, fields)
             self.store.add_activity(ACTIVITY, POD_BY, f'{CHECKED[kind]} \u00b7 {evidence}'[:300], key=key, runId=run_id)
@@ -316,11 +450,11 @@ class FollowUps:
             self.store.follow_up_set(key, fields)
             return 'not closed: a person pressed Keep open on this card, it stays with people'
         if fu.get('flagged'):
-            self.store.follow_up_set(key, fields | {'lastResult': KEEP})
+            self.store.follow_up_set(key, fields | {'lastResult': KEEP} | (keeps_fields(card) if flavor == SETTLE else {}))
             self.store.add_activity(ACTIVITY, POD_BY, 'Not closed: the done-condition came from a run that read planted text, the card stays with people', key=key, runId=run_id)
             return 'not closed: the done-condition of this card was written by a run that read planted text, so it never closes the card'
         if kept_by_note(card):
-            self.store.follow_up_set(key, fields | {'lastResult': KEEP, 'owner': None})
+            self.store.follow_up_set(key, fields | {'lastResult': KEEP, 'owner': None} | (keeps_fields(card) if flavor == SETTLE else {}))
             self.store.add_activity(ACTIVITY, POD_BY, 'Not closed: a person wrote a note on this card that keeps it with people', key=key, runId=run_id)
             return 'not closed: a person wrote a note on this card while it waited or asked to keep it open; it stays with people'
         if card.get('status') != 'cleared' or card.get('triage') == 'handled' or card.get('muted'):
@@ -334,7 +468,7 @@ class FollowUps:
         close_kind = CLOSE_KIND[kind]
         when = close_at_text(close_at, now)
         fields |= {'closeAt': iso(close_at), 'closeKind': close_kind, 'closeRef': (REF_HEAD.get(flavor, REF_HEAD[SETTLE]) + evidence)[:history.REF_LIMIT],
-                   'announcedAt': at, 'announced': None, 'basis': basis(card), 'cancelled': None}
+                   'announcedAt': at, 'announced': None, 'basis': basis(card), 'cancelled': None, 'keeps': None, 'keepsFrom': None}
         self.store.follow_up_set(key, fields)
         name = CLOSE_NAME[close_kind]
         self.store.add_activity(ACTIVITY, POD_BY, f'Follow-up check: closes as {name} at {when} unless it fires again or a person acts \u00b7 {evidence}'[:300], key=key, runId=run_id)
@@ -346,9 +480,9 @@ class FollowUps:
         thread = self.slack is not None and bool(self.slack.enabled) and bool(post.get('ts')) and bool(post.get('channel')) and not post.get('threadOf')
         return thread or bool(holder(card))
 
-    def _tell(self, card: dict, close_kind: str, evidence: str, close_at: float, now: float, close_iso: str, current: str | None = None, extra: dict | None = None) -> bool:
+    def _tell(self, card: dict, close_kind: str, evidence: str, close_at: float, now: float, close_iso: str, current: str | None = None, extra: dict | None = None, flavor: str | None = None) -> bool:
         key = card['key']
-        posted = self._announce(card, close_kind, evidence, close_at, now)
+        posted = self._announce(card, close_kind, evidence, close_at, now, flavor)
         noticed = 0
         try:
             noticed = self.notices.add({holder(card)}, 'closing', POD_BY, card, f'{CLOSE_NAME[close_kind]} at {close_at_text(close_at, now)}')
@@ -368,7 +502,7 @@ class FollowUps:
             if self.store.follow_up_if(card['key'], fu['closeAt'], {f'{FIELD}.closeAt': None, f'{FIELD}.untold': True}):
                 self.store.add_activity(ACTIVITY, 'server', 'Auto-close dropped: nobody could be told (no Slack post, no assignee), so the auto-resolve rule decides', key=card['key'])
             return
-        self._tell(card, fu.get('closeKind') or 'fixed', str(fu.get('lastEvidence') or ''), close_at, now, iso(close_at), fu['closeAt'], {f'{FIELD}.closeAt': iso(close_at), f'{FIELD}.announcedAt': iso(now)})
+        self._tell(card, fu.get('closeKind') or 'fixed', str(fu.get('lastEvidence') or ''), close_at, now, iso(close_at), fu['closeAt'], {f'{FIELD}.closeAt': iso(close_at), f'{FIELD}.announcedAt': iso(now)}, fu.get('flavor') if fu.get('flavor') == QUIET else None)
 
     def _who(self, card: dict) -> str:
         owner = str(card.get('owner') or '').strip()
@@ -377,12 +511,13 @@ class FollowUps:
             return ''
         return ' ' + person(owner, self.mention, self.name_of, str(held.get('email') or ''))
 
-    def _announce(self, card: dict, close_kind: str, evidence: str, close_at: float, now: float) -> bool | None:
+    def _announce(self, card: dict, close_kind: str, evidence: str, close_at: float, now: float, flavor: str | None = None) -> bool | None:
         post = card.get('slackPost') if isinstance(card.get('slackPost'), dict) else {}
         if self.slack is None or not self.slack.enabled or not post.get('ts') or not post.get('channel') or post.get('threadOf'):
             return None
         key = card['key']
-        text = msg('slack.followup.fixed' if close_kind == 'fixed' else 'slack.followup.handled', evidence=esc(evidence), at=close_at_text(close_at, now), who=self._who(card))
+        name = 'slack.followup.quiet' if flavor == QUIET else 'slack.followup.fixed' if close_kind == 'fixed' else 'slack.followup.handled'
+        text = msg(name, evidence=esc(evidence), at=close_at_text(close_at, now), who=self._who(card))
         call = {'key': key, 'action': KEEP}
         try:
             offer = self.store.add_action({'type': OFFER_TYPE, 'source': 'slack', 'key': key, 'target': f'{OFFER_TYPE}:{key}', 'label': f'Slack keep-open offer: {key}'[:300], 'requestedBy': 'server',

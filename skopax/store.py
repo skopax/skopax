@@ -2301,6 +2301,14 @@ class Store:
                 self.anomalies.update_one({'_id': doc['_id']}, update)
             return rev
 
+    def follow_up_unclosed(self, key: str, fields: dict) -> bool:
+        update = {}
+        for field, value in fields.items():
+            update.setdefault('$unset' if value is None else '$set', {})[f'followUp.{field}'] = '' if value is None else value
+        with self._locked():
+            self._claim(None)
+            return bool(self.anomalies.update_one({'_id': key, '$or': [{'followUp.closeAt': {'$exists': False}}, {'followUp.closeAt': None}, {'followUp.closeAt': ''}]}, update).modified_count)
+
     def follow_up_if(self, key: str, close_at: str, fields: dict) -> bool:
         update = {}
         for field, value in fields.items():

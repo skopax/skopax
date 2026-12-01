@@ -312,6 +312,7 @@
  "slack.label.keep": "Offen lassen",
  "slack.followup.fixed": "Sieht behoben aus: {evidence}. Wird um {at} als Behoben geschlossen, falls niemand die Karte wieder öffnet oder bearbeitet.{who}",
  "slack.followup.handled": "Sieht erledigt aus: {evidence}. Wird um {at} als Keine Aktion nötig geschlossen, falls niemand die Karte wieder öffnet oder bearbeitet.{who}",
+ "slack.followup.quiet": "Seit dem Stopp ruhig: {evidence}. Wird um {at} als Behoben geschlossen, es sei denn, sie löst wieder aus oder jemand drückt auf Offen lassen.{who}",
  "slack.label.mute": "{hours} h stumm",
  "slack.label.progress": "In Bearbeitung · {who}",
  "slack.label.resolve": "Lösen",

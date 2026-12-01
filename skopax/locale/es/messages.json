@@ -312,6 +312,7 @@
  "slack.label.keep": "Mantener abierta",
  "slack.followup.fixed": "Parece resuelto: {evidence}. Se cerrará como Corregido a las {at} salvo que alguien la reabra o actúe.{who}",
  "slack.followup.handled": "Parece terminado: {evidence}. Se cerrará como Sin acción necesaria a las {at} salvo que alguien la reabra o actúe.{who}",
+ "slack.followup.quiet": "Tranquila desde que se detuvo: {evidence}. Se cerrará como Corregido a las {at} salvo que vuelva a dispararse o alguien pulse Mantener abierta.{who}",
  "slack.label.mute": "Silenciar {hours} h",
  "slack.label.progress": "En curso · {who}",
  "slack.label.resolve": "Resolver",

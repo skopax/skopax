@@ -111,6 +111,7 @@ MESSAGES: dict[str, str] = {
     'slack.label.keep': 'Keep open',
     'slack.followup.fixed': 'Looks fixed: {evidence}. Closing as Fixed at {at} unless someone reopens or acts.{who}',
     'slack.followup.handled': 'Looks over: {evidence}. Closing as No action needed at {at} unless someone reopens or acts.{who}',
+    'slack.followup.quiet': 'Quiet since it stopped: {evidence}. Closing as Fixed at {at} unless it fires again or someone presses Keep open.{who}',
     'slack.label.mute': 'Mute {hours} h',
     'slack.label.progress': 'In progress \u00b7 {who}',
     'slack.label.resolve_as': 'Resolve \u00b7 {kind}',
