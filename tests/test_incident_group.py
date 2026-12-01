@@ -18,11 +18,11 @@ BFF = 'log|web-bff|ERROR|Rest error occurred. Url: https://reports-service.east.
 FRESH = 'out-err|reports/id-gateway'
 LATER = 'log|reports-service|ERROR|TrackHub request failed after 3 retries'
 OTHER = 'log|checkout-service|ERROR|NullPointerException in CartService'
-CAUSE = 'ShipCorp/TrackHub gateway 522'
+CAUSE = 'reports-service gateway 522'
 
 
 def seeded(store: Store, **parent) -> Store:
-    cards = [stored(PARENT, src='prom', **{'svc': 'reports-service', 'ns': 'reports', 'triage': 'dived', 'num': 144, **parent}),
+    cards = [stored(PARENT, src='prom', **{'svc': 'reports-service', 'ns': 'reports', 'label': 'errors from reports-service', 'triage': 'dived', 'num': 144, **parent}),
              stored(FRESH, src='prom', svc='id-gateway', ns='reports'),
              stored(TRACKHUB, src='logs'), stored(SOAP, src='logs'), stored(BFF, src='logs'),
              stored(OTHER, src='logs')]
@@ -190,7 +190,7 @@ def test_an_investigated_card_of_another_service_is_the_parent_when_the_call_nam
 def test_the_cause_line_follows_the_investigators_card_language(store: Store, language: str, line: str, monkeypatch):
     # given
     monkeypatch.setitem(tools.CAUSE_LINES, 'de', 'Gleicher Vorfall, {ref}: {cause}')
-    seed(store, anomaly(KEY), stored(PARENT, src='prom', **{'svc': 'reports-service', 'triage': 'dived', 'num': 144}),
+    seed(store, anomaly(KEY, msg='call to reports-service failed'), stored(PARENT, src='prom', **{'svc': 'reports-service', 'label': 'errors from reports-service', 'triage': 'dived', 'num': 144}),
          history=[{'t': iso(INV_NOW - 300), 'key': KEY, 'ev': 'new', 'sev': 'warn', 'text': KEY, 'muted': False}])
     inv = investigator(store, [reply(tool('group', {'parent': PARENT, 'children': [KEY], 'cause': CAUSE})), reply(text('Same incident as #144.'), stop='end_turn')],
                        investigate_language=language)

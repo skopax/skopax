@@ -6,7 +6,7 @@ from skopax import history, information, severity, tickets
 from skopax import clock
 from skopax.contract import Refused as ClientRefused
 from skopax.enrich import SourceDown
-from skopax.engine import parent_name
+from skopax.engine import BACK_AT, STALE_AFTER_RESOLVE, parent_name
 from skopax.errkind import Authored, kind as error_kind, text_of
 from skopax.jiralinks import ticket_pattern
 from skopax.messages import msg
@@ -160,7 +160,9 @@ def apply(store: Store, action: dict, jira=None, settings=None, base_url: str = 
             store.triage(key, None)
         if system_note(doc):
             store.drop_note(key)
-        store.set_tagging(key, {'reopenedAt': iso(utc_now())})
+        at = iso(utc_now())
+        back = {BACK_AT: at} | {x: None for x in STALE_AFTER_RESOLVE} if doc.get('triage') == 'handled' else {}
+        store.set_tagging(key, {'reopenedAt': at} | back)
         return 'reopened'
     if kind == 'resolve':
         ticket = (action.get('ticket') or '').strip()

@@ -283,7 +283,7 @@ async function tilesAndRowsTitleACardByItsMessageOrItsBusinessSentence() {
   const east = w.tile({key: 'no-access|-/argo|applications', svc: 'argo', label: 'Argo CD cannot read applications', sev: 'warn', status: 'open', cluster: 'east', firstSeen: new Date().toISOString()});
 
   //then
-  assert.deepStrictEqual(got, ['Store not found', 'Store not found', 'OrderDetailPage \u00b7 getStoreDetails', 'Error in HTTP response', 'Recommended: change "a.b" to "a. b" in the copy.', '']);
+  assert.deepStrictEqual(got, ['Store not found', 'Store not found', 'OrderDetailPage \u00b7 getStoreDetails', 'Error in HTTP response', '', '']);
   assert.strictEqual(info, 'The sale page is down for visitors.', 'an info sentence is not a recommendation');
   assert.ok(east.querySelector('.tile-sig').textContent.endsWith('instance east') && east.querySelector('.tile-open').title.includes('instance east') && !east.title, 'the tile names the instance');
   assert.deepStrictEqual([tileOfNew.querySelector('.tile-title').textContent, tileOfNew.querySelector('.tile-sig').textContent], ['boom', 'checkout-service \u00b7 ERROR lines'], 'the tile leads with the message and puts the service and signal under it');
@@ -465,6 +465,49 @@ async function aDropAnywhereInAColumnMovesTheCardAndTheColumnsFillTheBoard() {
   return 'a drop on the empty area of a column, or on a column with no cards, moves the card, and the columns stretch to the board height';
 }
 
+async function aBusinessRecommendationNeverReplacesTheTitleOrWhatHappened() {
+  //given
+  const {w, doc, errors} = await boot('#t=anoms/all', {'skopax-card-view': 'board'});
+  const key = 'log|checkout-bff|ERROR|boom';
+  const card = {key, svc: 'checkout-bff', label: 'ERROR logs', what: 'ERROR lines rose from 2 to 40 in the last hour.', recommend: 'Roll back the release.', tags: [{id: 'bizdev'}],
+    business: {text: 'Back office: stop the campaign until checkout works again.', kind: 'action'}};
+  const info = Object.assign({}, card, {business: {text: 'Checkout is slow for visitors.', kind: 'info'}});
+  const bare = Object.assign({}, card, {recommend: ''});
+  const section = (a, cls) => { const d = doc.createElement('div'); d.innerHTML = w.whatHtml(a) + w.todoHtml(a, true); const n = d.querySelector(cls); return n ? n.querySelector('p').textContent : null; };
+
+  //when
+  const got = [w.cardTitle(card), w.cardTitle(bare), section(card, '.card-what'), section(card, '.card-todo'), section(bare, '.card-what'), section(bare, '.card-todo')];
+
+  //then
+  assert.deepStrictEqual(got, ['boom', 'boom', 'ERROR lines rose from 2 to 40 in the last hour.', 'Roll back the release.', 'ERROR lines rose from 2 to 40 in the last hour.', 'Back office: stop the campaign until checkout works again.']);
+  assert.strictEqual(w.cardTitle(info), 'Checkout is slow for visitors.', 'an info sentence still says what happened');
+  assert.strictEqual(section(info, '.card-what'), 'Checkout is slow for visitors.');
+  assert.deepStrictEqual(errors, []);
+  w.close();
+  return 'a recommendation for a business team never replaces the card title or What happened';
+}
+
+async function aPageTyposActionCardTileIsNeverBlankAndAStaleDraftIsNotShown() {
+  //given
+  const {w, errors} = await boot('#t=anoms/all', {'skopax-card-view': 'board'});
+  const typo = w.tile({key: 'page-typos|example.com/x', svc: 'example.com/x', label: 'typos', sev: 'warn', status: 'open', firstSeen: new Date().toISOString(), tags: [{id: 'bizdev'}],
+    business: {text: 'example.com/x: change "a.b" to "a. b" in the copy.', kind: 'action'}});
+  const old = '2026-01-01T08:00:00Z', back = '2026-01-01T18:00:00Z';
+  const draft = (extra) => Object.assign({text: 'Morning text.', at: old}, extra || {});
+
+  //when
+  const title = typo.querySelector('.tile-svc').textContent.trim();
+  const got = [w.draftOf({slackDraft: draft()}) !== null, w.draftOf({slackDraft: draft(), resolvedBackAt: back}), w.draftOf({slackDraft: draft({at: '2026-01-01T19:00:00Z'}), resolvedBackAt: back}) !== null,
+    w.draftOf({slackDraft: draft({at: '2026-01-01T19:00:00Z', since: old}), resolvedBackAt: back}), w.draftOf({slackDraft: draft({at: 'not a time'}), resolvedBackAt: back})];
+
+  //then
+  assert.ok(title.length > 0 && !title.startsWith('Recommended'), 'the tile of an action card keeps a title: ' + title);
+  assert.deepStrictEqual(got, [true, null, true, null, null]);
+  assert.deepStrictEqual(errors, []);
+  w.close();
+  return 'a page-typos action card keeps a title and a draft from before the card came back is not shown';
+}
+
 (async () => {
   console.log('PASS ' + await theBoardIsTheDefaultAndAllTopsTheMenu());
   console.log('PASS ' + await assigneeAndTagChipsFilterTheBoardTogetherAndALinkKeepsThem());
@@ -474,6 +517,8 @@ async function aDropAnywhereInAColumnMovesTheCardAndTheColumnsFillTheBoard() {
   console.log('PASS ' + await severityChangesFromTheCardAndAHandSetOneSaysSo());
   console.log('PASS ' + await movingAnInFlightCardToInformationSaysItStaysOnTheBoardUntilItIsDone());
   console.log('PASS ' + await tilesAndRowsTitleACardByItsMessageOrItsBusinessSentence());
+  console.log('PASS ' + await aBusinessRecommendationNeverReplacesTheTitleOrWhatHappened());
+  console.log('PASS ' + await aPageTyposActionCardTileIsNeverBlankAndAStaleDraftIsNotShown());
   console.log('PASS ' + await aCardWithNoChangeFor48HoursMovesToArchivedAndShowsNowhereElse());
   console.log('PASS ' + await theListHasColumnsAndARowStillOpensForDetails());
   console.log('PASS ' + await theBoardPutsCardsInStatusColumnsAndATileOpensTheCardInASidePanel());

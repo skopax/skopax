@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 from skopax import brand, causes, clock
 from skopax.contract import Knowledge, OrgPack
-from skopax.engine import parse_iso
+from skopax.engine import draft_current, parse_iso
 from skopax.history import HISTORY_LINE, HISTORY_TAIL, MACHINE, MUTE_KINDS, RESOLVE_KINDS, cut, kind_text, outcome_text, who_text
 from skopax.investigator.select import ANNOUNCE_WINDOW_S
 
@@ -455,8 +455,9 @@ def card_brief(x: dict, base: str, twin: dict | None = None) -> str:
         lines.append('  tags: ' + (on or 'none') + (f" \u00b7 removed by a person, leave off: {', '.join(flat(t) for t in x['tagsOff'])}" if x.get('tagsOff') else ''))
     if (x.get('business') or {}).get('text'):
         lines.append(f"  business sentence ({flat(x['business'].get('by'))}): {x['business']['text']!r}")
-    if (x.get('slackDraft') or {}).get('text') and not str((x.get('slackPost') or {}).get('at') or '') >= str(x['slackDraft'].get('at') or '~'):
-        lines.append(f"  Slack post waiting or kept for a person on the card ({flat(x['slackDraft'].get('by'))}): {x['slackDraft']['text']!r}")
+    held = draft_current(x)
+    if held.get('text') and not str((x.get('slackPost') or {}).get('at') or '') >= str(held.get('at') or '~'):
+        lines.append(f"  Slack post waiting or kept for a person on the card ({flat(held.get('by'))}): {held['text']!r}")
     if (x.get('slackPost') or {}).get('at'):
         numbers = (x.get('slackFallback') or {}).get('at')
         if numbers and str(x['slackPost']['at']) >= str(numbers):

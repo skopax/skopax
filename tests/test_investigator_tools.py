@@ -371,7 +371,7 @@ def test_group_may_take_an_investigated_open_card_of_the_same_service_as_parent(
 def test_a_card_with_no_service_groups_under_an_investigated_card_of_its_namespace(store: Store):
     # given
     alert = 'alert|AppHighErrorLogCount|namespace=members'
-    store.save_state(state(anomaly(alert, svc='-', ns='members'),
+    store.save_state(state(anomaly(alert, svc='-', ns='members', src='alert'),
                            anomaly('kafka-consume-err|members/email-service|in', svc='email-service', ns='members', triage='dived'),
                            anomaly('err|identity/auth-service', svc='auth-service', ns='identity', triage='dived'),
                            anomaly('alert|KubePodNotReady|namespace=identity', svc='-', ns='identity', triage='dived')), None)

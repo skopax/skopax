@@ -67,7 +67,7 @@ from skopax.autosend import AutoSend, Fallback, PostNow, fresh as fresh_cards, k
 from skopax.config import EMBED_MODEL, MCP_CLIENT_ID, ConfigurationError, Settings
 from skopax.contract import CodeHost, OrgPack, SourceDown
 from skopax import engine
-from skopax.engine import Applied, PassResult, apply, iso as epoch_iso, new_pushes
+from skopax.engine import Applied, PassResult, apply, draft_current, iso as epoch_iso, new_pushes
 from skopax.enrich import Enricher
 from skopax.investigator import HELD_OFFSET, HELD_PERIOD, JOB_OFFSET as INVESTIGATE_OFFSET, JOB_PERIOD as INVESTIGATE_PERIOD, Investigator, ReleaseFailed, ReleaseTaken, prompt, public_guard, public_run, select
 from skopax.investigator.gate import Gate, GateDown
@@ -884,7 +884,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     def post_anomaly_to_slack(key: str, by: str, base: str = '', skip_kept: bool = False) -> dict:
         anomaly = store.anomaly(key)
         link = card_url(base_url or base, key, anomaly.get('num'))
-        kept_out = {} if skip_kept and kept_text(anomaly) else anomaly.get('slackDraft') or {}
+        kept_out = {} if skip_kept and kept_text(anomaly) else draft_current(anomaly)
         draft = kept_out.get('text') or None
         shots = kept_out.get('screenshots') or []
         action = {'type': 'slack', 'key': key, 'target': f'slack:{key}', 'label': f"Send to Slack: {anomaly.get('svc')} {anomaly.get('label')}", 'requestedBy': by, 'draft': bool(draft)}

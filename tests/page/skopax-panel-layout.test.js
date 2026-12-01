@@ -85,7 +85,7 @@ async function theTopReadsPlainly() {
   const num = art.querySelector('.inc-head .num-link');
   assert.deepStrictEqual([num.textContent.trim().startsWith('#11'), num.getAttribute('href'), num.hasAttribute('target')], [true, '#c=11', false], 'the number opens the card in place');
   assert.ok(!/alone/.test(num.title), num.title);
-  assert.strictEqual(art.querySelector('.card-what p').textContent, 'Some shoppers cannot pay.');
+  assert.strictEqual(art.querySelector('.card-what p').textContent, '5 ERROR lines in 10 min', 'a recommended action sentence never replaces what happened');
   assert.strictEqual(art.querySelector('.card-todo p').textContent, 'Roll back the last deploy.');
   assert.ok(!art.querySelector('.card-what').closest('.tech-fold') && !art.querySelector('.card-todo').closest('.tech-fold'));
   const st = art.querySelector('.card-state');
@@ -93,14 +93,14 @@ async function theTopReadsPlainly() {
   assert.strictEqual(art.querySelector('.inc-title .c-status').textContent.trim(), 'Open', 'the badge says the status, the line only adds the time');
   const close = art.querySelector('.follow-close');
   assert.ok(close && /^Closes as Fixed at /.test(close.textContent), 'the announced close shows at the top');
-  assert.ok(art.querySelector('.tech-fold .what') && art.querySelector('.tech-fold .what').textContent === '5 ERROR lines in 10 min', 'the technical what moves into the fold');
+  assert.ok(!art.querySelector('.tech-fold .what'), 'the what is not repeated in the fold');
   assert.ok(!art.querySelector('.rec-line:not(.cause-line):not(.already-active)'), 'no second Next line');
   assert.ok(!/Recommendation/.test(topHeads(art).join(' ')));
   assert.ok(art.querySelector('.biz .biz-txt').hidden, 'the business block does not repeat the sentence as read-only text');
   assert.strictEqual(art.querySelector('.biz textarea').value, 'Some shoppers cannot pay.', 'the editor still holds it');
   assert.deepStrictEqual(errors, []);
   w.close();
-  return 'the top reads number and title, a state line, What happened (the business text) and What to do';
+  return 'the top reads number and title, a state line, What happened (the what text) and What to do';
 }
 
 async function noBusinessText() {

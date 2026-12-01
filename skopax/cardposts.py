@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from skopax import tags
 from skopax.actors import POD_BY, SYSTEM
 from skopax.cardlink import card_url, chat_url
-from skopax.engine import mute_for, parse_iso, window_text
+from skopax.engine import draft_current, mute_for, parse_iso, window_text
 from skopax.errkind import kind as error_kind
 from skopax.investigator.tools import DRAFT_LIMIT, POST_HEADLINE_LIMIT, draft_problem, post_headline
 from skopax.messages import language, msg
@@ -191,7 +191,7 @@ def note_parts(card: dict, check: Callable[[str], str | None]) -> tuple[str, str
 
 
 def summary_body(card: dict, check: Callable[[str], str | None]) -> dict | None:
-    draft = card.get('slackDraft') or {}
+    draft = draft_current(card)
     if draft.get('notAutoSent') or (card.get('autoSend') or {}).get('holdBy'):
         return None
     if draft.get('by') == POD_BY and str(draft.get('text') or '').strip():

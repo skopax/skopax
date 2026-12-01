@@ -2,7 +2,7 @@ import logging
 from collections.abc import Callable, Iterable
 
 from skopax import information, severity
-from skopax.engine import ALREADY_ACTIVE, SEV_RANK, parse_iso
+from skopax.engine import ALREADY_ACTIVE, SEV_RANK, draft_current, parse_iso
 
 log = logging.getLogger('skopax.investigator.select')
 
@@ -66,7 +66,7 @@ def merged(a: dict, by_key: dict) -> bool:
 
 
 def underway(x: dict) -> bool:
-    auto, draft = x.get('autoSend') or {}, x.get('slackDraft') or {}
+    auto, draft = x.get('autoSend') or {}, draft_current(x)
     return bool(draft.get('text')) and not draft.get('notAutoSent') and bool(auto.get('at') or auto.get('claimedAt')) and not (auto.get('failedAt') and auto.get('claimedAt'))
 
 
@@ -76,14 +76,14 @@ def announced_twin(card: dict, cards: list[dict], now: float) -> dict | None:
     for x in cards:
         if x['key'] == card['key'] or x.get('status') != 'open' or x.get('svc') != card.get('svc'):
             continue
-        at = (x.get('slackPost') or {}).get('at') or (x.get('slackDraft') or {}).get('at') if (x.get('slackPost') or {}).get('at') or underway(x) else None
+        at = (x.get('slackPost') or {}).get('at') or draft_current(x).get('at') if (x.get('slackPost') or {}).get('at') or underway(x) else None
         if at and now - parse_iso(at) < ANNOUNCE_WINDOW_S and SEV_RANK.get(x.get('sev'), 0) >= SEV_RANK.get(card.get('sev'), 0):
             return x
     return None
 
 
 def announced(card: dict, cards: list[dict], now: float) -> dict | None:
-    if (card.get('slackPost') or {}).get('at') or card.get('slackDraft'):
+    if (card.get('slackPost') or {}).get('at') or draft_current(card):
         return None
     twin = announced_twin(card, cards, now)
     return {'key': twin['key'], 'svc': card.get('svc'), 'posted': bool((twin.get('slackPost') or {}).get('ts'))} if twin else None

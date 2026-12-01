@@ -50,6 +50,7 @@ CARD_ACTION_TYPES = ('dive', 'take', 'resolve', 'mute', 'unmute', 'reopen', 'lin
 POST_STAMPS = ('reminder', 'clearNote', 'update', 'stateNote', 'head', 'drawn')
 ECHO_KEEP = 20
 MUTED_PRESET = history.MUTED_PRESET
+BACK_AT = 'resolvedBackAt'
 PROBE_ID = 'probe'
 PROXY_ID = 'proxy-warning'
 SLACK_SCOPES_ID = 'slack-scopes'
@@ -433,6 +434,16 @@ def deploy_gap(row: dict, d: dict) -> float:
 
 def same_deploy(row: dict, d: dict) -> bool:
     return not d.get('fromImage') or d['fromImage'] == row.get('fromImage') or deploy_gap(row, d) <= REDEPLOY_GAP_S
+
+
+def draft_current(card: dict) -> dict:
+    draft = card.get('slackDraft')
+    if not isinstance(draft, dict):
+        return {}
+    back = card.get(BACK_AT)
+    if back and str(draft.get('since') or draft.get('at') or '') < str(back):
+        return {}
+    return dict(draft)
 
 
 def glob_match(pattern: str, key: str) -> bool:
@@ -2073,7 +2084,7 @@ class Store:
     def slack_draft(self, key: str, text: str, by: str) -> tuple[int, dict | None, dict | None]:
         doc = self._anomaly(key)
         now = utc_now()
-        shots = (doc.get('slackDraft') or {}).get('screenshots')
+        shots = draft_current(doc).get('screenshots')
         draft = {'text': text, 'by': by, 'at': iso(now), **({'screenshots': shots} if shots else {})} if text else None
         auto = auto_send(draft, now) if draft and is_token(by) and doc.get('sev') in AUTO_SEND_SEVERITIES else None
         with self._locked():
@@ -2081,10 +2092,10 @@ class Store:
             self.anomalies.update_one({'_id': doc['_id']}, draft_update(draft, auto))
             return rev, draft, auto
 
-    def pod_slack_draft(self, key: str, text: str, by: str, screenshots: list[dict] | None = None, hold: str | None = None, headline: str | None = None) -> dict:
+    def pod_slack_draft(self, key: str, text: str, by: str, screenshots: list[dict] | None = None, hold: str | None = None, headline: str | None = None, since: str | None = None) -> dict:
         doc = self._anomaly(key)
         now = utc_now()
-        draft = {'text': text, 'by': by, 'at': iso(now), **({'screenshots': screenshots} if screenshots else {}), **({'notAutoSent': hold} if hold else {}), **({'headline': headline} if headline else {})}
+        draft = {'text': text, 'by': by, 'at': iso(now), **({'screenshots': screenshots} if screenshots else {}), **({'notAutoSent': hold} if hold else {}), **({'headline': headline} if headline else {}), **({'since': since} if since else {})}
         auto = None if hold else auto_send(draft, now)
         with self._locked():
             self._claim(None)

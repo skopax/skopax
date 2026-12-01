@@ -7,7 +7,7 @@ from typing import Callable
 from pymongo.errors import PyMongoError
 
 from skopax import clock, information, severity
-from skopax.engine import ALREADY_ACTIVE, SEV_RANK, Applied, fmt, iso as epoch_iso, parse_iso
+from skopax.engine import ALREADY_ACTIVE, SEV_RANK, Applied, draft_current, fmt, iso as epoch_iso, parse_iso
 from skopax.errkind import Authored, kind as error_kind
 from skopax.investigator.select import EVENT_WINDOW_S, announced_twin, merged, own_findings, stamps
 from skopax.messages import msg
@@ -45,7 +45,7 @@ def sent(x: dict) -> bool:
 
 
 def armed_for(x: dict) -> dict | None:
-    draft, auto = x.get('slackDraft') or {}, x.get('autoSend') or {}
+    draft, auto = draft_current(x), x.get('autoSend') or {}
     if not draft.get('at') or not draft.get('text') or sent(x):
         return None
     same = auto.get('draftAt') == draft['at'] and auto.get('draftHash') == draft_hash(draft['text'])

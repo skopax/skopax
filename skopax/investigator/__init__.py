@@ -1079,9 +1079,11 @@ class Investigator:
         trigger = run.get('trigger')
         ask = trigger in ('ask', 'slack', 'chat')
         quick = trigger in ('slack', 'chat')
-        return Toolbox(self.sources, self.store, self.effects, list(run.get('keys') or []), run.get('mode') or self.mode, now, self.base_url, run_id=run['_id'], ask=ask,
+        box = Toolbox(self.sources, self.store, self.effects, list(run.get('keys') or []), run.get('mode') or self.mode, now, self.base_url, run_id=run['_id'], ask=ask,
                        report_id=(run.get('report') or {}).get('id'), read_only=quick, strict=self.strict_tools, asker=(run.get('ask') or {}).get('by') if ask and not quick else None,
                        chat=trigger == 'chat', language=self.language, settings=self.settings, review=run.get('review'))
+        box.run_started = run.get('startedAt')
+        return box
 
     def _post_released(self, run_id: str, action: dict, text: str, proposed: dict, shots: list[str]) -> None:
         if action.get('type') != 'ask' or not (action.get('slack') or {}).get('channel') or self.effects.slack_reply is None:
