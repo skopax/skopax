@@ -526,3 +526,15 @@ def test_auto_resolve_leaves_a_taken_card_alone_and_its_wait_start_is_unchanged(
 
     # then
     assert out == [] and engine.wait_start(state['anomalies'][0], cleared) == cleared
+
+
+def test_a_taken_stopped_card_with_a_flagged_done_condition_is_not_announced(store: Store):
+    # given
+    seeded(store, taken(followUp={'doneWhen': 'the queue drains', 'tools': ['promql'], 'setAt': iso(NOW - 30 * H), 'by': 'pod', 'flagged': True}))
+
+    # when
+    got = pod(store, on=False, slack=Posts()).run_once()
+
+    # then
+    assert got['quiet'] == []
+    assert 'closeAt' not in card(store)['followUp']

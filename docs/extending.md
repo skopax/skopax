@@ -36,6 +36,7 @@ hello = "skopax_hello:PLUGIN"
   - It is declared as `Check('hello', 'Hello address', 300, 0, ('hello',), run, sections=('hello',), section_help=...)`: id, label, period in seconds, offset, the `ran` keys, and the function.
   - `run(ctx)` returns a `Sweep`.
   - Its `PassResult('hello', True, 'ok', cards, {}, ('hello',))` lists the cards found. Each card is a dict built with `anomaly(...)`. Its severity is `crit`, `high`, `warn` or `info` (`SEVERITIES` in `skopax.contract`); `high` is new in 0.5.9 and means users feel the problem now, and a plug-in that sends only `crit` and `warn` needs no change. `alert_sev(label)` turns an alert's `severity` label into one: `critical` maps to `crit`; `warning`, `high`, `major` and `error` to `high`; `low` and `minor` to `warn`; anything else, or no label, to `info`.
+  - A plug-in that reads a stored card's Slack draft reads it through `draft_current(card)` from `skopax.contract`: it returns the draft only when it was written for the card's current occurrence, and an empty dict for a draft written earlier than the moment the card came back after a resolve.
   - The card key is `hello|<host>`. `card()` sets `x['key'] = f'{ID}|{host}'`, so the key starts with the plug-in's id, as the PMM plug-in's keys start with `pmm|`.
   - Why a plug-in scopes its keys: card keys are global across every plug-in in the state. Skopax adds the instance segment to a key, but never the plug-in id. If two plug-ins both wrote `down|<host>` for the same host, their passes would fight over one card, opening and clearing it in turn and flipping its `src`. Start every key with the plug-in's id.
   - The `ran` key `hello` tells Skopax that this pass looked, so an open Hello card that the pass no longer reports is cleared.
@@ -80,7 +81,7 @@ The example plug-ins are Apache-2.0, so you can copy them freely. The example ca
 
 Skopax is not published to a package index; only its images are. A plug-in in a repository of its own runs its tests against a clone of Skopax at the release it targets, next to the plug-in's folder. From the plug-in's folder:
 
-    git clone --branch v0.8.3 https://github.com/skopax/skopax ../skopax
+    git clone --branch v0.8.4 https://github.com/skopax/skopax ../skopax
     (cd ../skopax && uv sync --frozen)
     PYTHONPATH=../skopax:. ../skopax/.venv/bin/python -m pytest -q tests
 
@@ -92,7 +93,7 @@ The Skopax image is distroless, so it has no `pip` and no shell. Install the plu
 
 ```dockerfile
 ARG BASE_IMAGE=ghcr.io/skopax/skopax
-ARG SKOPAX_VERSION=0.8.3
+ARG SKOPAX_VERSION=0.8.4
 
 FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS build
 
@@ -107,7 +108,7 @@ COPY --from=build /plugins /usr/local/lib/python3.15/site-packages/
 ```
 
 ```sh
-docker build --build-arg SKOPAX_VERSION=0.8.3 -t skopax-hello examples/hello-plugin
+docker build --build-arg SKOPAX_VERSION=0.8.4 -t skopax-hello examples/hello-plugin
 ```
 
 - `BASE_IMAGE` (default `ghcr.io/skopax/skopax`) names the Skopax image to build on, for example a mirror or your own registry. `SKOPAX_VERSION` (default: the current release) picks its tag.

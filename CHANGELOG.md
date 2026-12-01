@@ -2,6 +2,16 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.8.4 (2026-12-01)
+
+### Fixed
+
+- A card that fired again after it was resolved, by hand or by auto-resolve, could post the Slack draft of its earlier occurrence as its body. The reopen now drops a carried Slack draft and its auto-send, and a draft written before the card came back, or by a run that started before it, is never posted, auto-sent, shown or used as the summary of a post. A manual Reopen of a resolved card does the same. A new operator draft keeps the screenshots of the earlier draft only when that draft is current. The Slack thread and everything else the card carried stay.
+- A business recommendation no longer replaces a card's title or its What happened text. Only an info sentence does; a recommended action stays in its own field, and the card keeps its own title and what happened.
+- The investigator no longer folds error cards of different services under one parent on a vague cause. Cards of another service group only when each card's own errors name the shared dependency (a host, a URL path or an error class); otherwise they stay separate cards. Generic log words (database, pool, memory, queue and the like) and version numbers do not count, and a hyphenated service name no longer matches inside a longer one. A card with no service counts as the same service only when every open card of its namespace belongs to one service, and an absorb pattern for another service must name the shared cause even when every child is of the parent's service.
+- An alert twin is now grouped only under a card of its own service or a numbered sibling. An alert with no service is grouped only when every open card of its namespace belongs to one service; otherwise it stays its own card.
+- A taken card that stopped firing is no longer closed quietly when its done-condition was written by a run that read planted text; it stays with people.
+
 ## 0.8.3 (2026-12-01)
 
 ### Added

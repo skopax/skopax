@@ -7,7 +7,7 @@ from typing import Protocol
 
 from pymongo.database import Database
 
-from skopax.engine import PassResult, anomaly, fmt, iso
+from skopax.engine import PassResult, anomaly, draft_current, fmt, iso
 from skopax.errkind import Authored, InvalidInstance, NoAccess, SourceOwned
 from skopax.remote import HttpError, Transport, Unreachable, call, send
 from skopax.severity import LEVELS as SEVERITIES, from_label as alert_sev
@@ -88,6 +88,7 @@ __all__ = [
     'Plugin',
     'PassResult',
     'anomaly',
+    'draft_current',
     'SEVERITIES',
     'alert_sev',
     'fmt',

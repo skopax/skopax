@@ -235,7 +235,7 @@ def quiet_due(card: dict, by_key: dict, state: dict, now: float, s, windows: tup
     if window <= 0 or start is None or elapsed(start, now, zone) <= window * OWNED_WINDOWS * HOUR_S:
         return None
     fu = card.get(FIELD) if isinstance(card.get(FIELD), dict) else {}
-    if fu.get('closeAt') or fu.get('untold') or kept(card) or kept_by_note(card) or (checks and pending_done(card, now, s.investigate_follow_up_days)):
+    if fu.get('flagged') or fu.get('closeAt') or fu.get('untold') or kept(card) or kept_by_note(card) or (checks and pending_done(card, now, s.investigate_follow_up_days)):
         return None
     cancelled = fu.get('cancelled') if isinstance(fu.get('cancelled'), dict) else {}
     stopped = stamp(cancelled.get('at'))

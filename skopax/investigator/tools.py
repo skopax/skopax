@@ -15,7 +15,7 @@ from pymongo.errors import PyMongoError
 
 from skopax import brand, causes, clock, drafts, followup, history, information, sections, slo, tags
 from skopax.actors import POD_BY, SYSTEM
-from skopax.engine import iso as epoch_iso, parse_iso, sibling_stem
+from skopax.engine import draft_current, iso as epoch_iso, parse_iso, sibling_stem, twin_hosts
 from skopax.config import Settings
 from skopax.codehosts import name_of
 from skopax.contract import CodeHost, Knowledge, Missing, RunState, SourceDown
@@ -70,6 +70,21 @@ CARD_FIELDS = ('key', 'svc', 'label', 'sub', 'ns', 'src', 'sev', 'status', 'now'
                'triage', 'triagedBy', 'ticket', 'owner', 'parent', 'absorb', 'note', 'suspects', 'recommend', 'links', 'app', 'seenBefore', 'backAfterResolve', 'recurring', 'recurringCount', 'recurringDays', 'cause')
 SKOPAX_WRITTEN = ('outcomeText',)
 PROSE_FIELDS = ('recap',)
+
+CAUSE_WORD = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
+VERSION_LIKE = re.compile(r'v?\d+(\.\d+)*')
+CAUSE_TERM_MIN = 4
+HOST_LABELS_MIN = 3
+GENERIC_WORDS = frozenset((
+    'about', 'after', 'alert', 'alerts', 'also', 'api', 'backend', 'been', 'before', 'bff', 'both', 'broken', 'cache', 'call', 'called', 'calls', 'cannot', 'cause',
+    'caused', 'check', 'client', 'closed', 'connect', 'connection', 'critical', 'customer', 'data', 'database', 'default', 'disk', 'down', 'each', 'error',
+    'errored', 'errors', 'exception', 'exceptions', 'exhausted', 'failed', 'failing', 'failure', 'failures', 'firing', 'from', 'gateway', 'handler', 'have', 'http',
+    'https', 'internal', 'invalid', 'java', 'lang', 'limit', 'logs', 'many', 'memory', 'message', 'more', 'most', 'much', 'null', 'occurred', 'only', 'over', 'pipe',
+    'pool', 'process', 'processing', 'prod', 'production', 'prom', 'queue', 'refused', 'request', 'requests', 'reset', 'response', 'responses', 'rest', 'retries',
+    'retry', 'retrying', 'same', 'server', 'service', 'services', 'socket', 'some', 'staging', 'status', 'than', 'that', 'their', 'them', 'then', 'there', 'they',
+    'this', 'thread', 'timed', 'timeout', 'timeouts', 'unable', 'unavailable', 'under', 'unexpected', 'unknown', 'upstream', 'user', 'users', 'value', 'version',
+    'warn', 'warning', 'warnings', 'were', 'when', 'where', 'which', 'while', 'with',
+))
 
 PHRASE_IDS = {label: f'p{i}' for i, (label, _) in enumerate(PHRASES)}
 UNKNOWN_PHRASE = 'p?'
@@ -333,6 +348,7 @@ WRITE_TOOLS = [
                                      f'Each pattern holds the signal and the whole service before any *, and with a * a literal part of at least {ABSORB_TEXT_MIN} characters naming the message or a label '
                                      '(after the level of a log key, after the alert name of an alert key: log|checkout-service|ERROR|*gateway timeout*); it matches the key of a card in this group '
                                      'and stays narrow enough never to catch an unrelated error. A key without * is taken as it is. '
+                                     'Children of another service than the parent group only when each card\'s own source data (key, label, message) names the shared cause, as does the parent\'s; otherwise leave them as separate cards. '
                                      'A run that read planted text sets none, and a handled parent takes none. Refused when the parent is itself merged under another open card, and a critical child cannot go under a handled parent.',
      'input_schema': schema({'parent': STR, 'children': {'type': 'array', 'items': STR, 'minItems': 1},
                              'absorb': {'type': 'array', 'items': {'type': 'string', 'maxLength': ABSORB_LIMIT}, 'maxItems': ABSORB_MAX},
@@ -533,6 +549,42 @@ def absorb_problem(pattern: str, keys: list[str], given: list[str] | None = None
         return (f'absorb pattern matches no card of this group: a pattern only carries this incident on, so it must match the parent or one of its children ({pattern}). '
                 f'{seen}the group holds: {group_keys(keys)}{near}')
     return None
+
+
+def absorb_service(pattern: str) -> str:
+    return pattern.split('*', 1)[0].partition('|')[2].partition('|')[0]
+
+
+def absorb_literal(pattern: str) -> str:
+    return pattern.partition('|')[2].partition('|')[2]
+
+
+def same_service(a: dict, b: dict, open_cards: Sequence[dict] = ()) -> bool:
+    if a.get('svc') in NO_SERVICE or b.get('svc') in NO_SERVICE:
+        bare = a if a.get('svc') in NO_SERVICE else b
+        return a.get('ns') == b.get('ns') and bool(twin_hosts(bare, [c for c in open_cards if c.get('status') == 'open' and c.get('src') not in ('alert', 'grafana')]))
+    return a.get('svc') == b.get('svc') or (sibling_stem(a) is not None and sibling_stem(a) == sibling_stem(b))
+
+
+def cause_terms(cause: str) -> list[str]:
+    words = (w.strip('.-_').lower() for w in CAUSE_WORD.findall(cause))
+    return list(dict.fromkeys(w for w in words if len(w) >= CAUSE_TERM_MIN and not w.isdigit() and not VERSION_LIKE.fullmatch(w) and w not in GENERIC_WORDS and ('.' not in w or w.count('.') + 1 >= HOST_LABELS_MIN)))
+
+
+def term_in(term: str, text: str) -> bool:
+    body = re.escape(term)
+    if '.' in term:
+        return re.search(rf'(?<![a-z0-9.-]){body}(?![a-z0-9-]|\.[a-z0-9])', text) is not None
+    return re.search(rf'(?<![a-z0-9-]){body}(?![a-z0-9-])', text) is not None
+
+
+def source_text(card: dict) -> str:
+    try:
+        key = str(card.get('key') or '')
+        said = key.split('|', 3)[3] if key.startswith('log|') and key.count('|') >= 3 else ''
+        return ' '.join([said] + [str(card.get(f) or '') for f in ('label', 'sub', 'msg')]).lower()
+    except (AttributeError, TypeError, IndexError):
+        return ''
 
 
 def group_keys(keys: list[str]) -> str:
@@ -1131,6 +1183,7 @@ class Toolbox:
                  knowledge: Sequence[Knowledge] = (), review: str | None = None):
         self.sources = sources
         self.review = review if review in REVIEW_VERDICTS else None
+        self.run_started: str | None = None
         self.verdict: str | None = None
         self.knowledge: dict[str, Knowledge] = {}
         for k in knowledge:
@@ -1632,7 +1685,7 @@ class Toolbox:
             out['cause'] = causes.own(card)
         if card.get('slackPost'):
             out['slackPost'] = with_shots({k: card['slackPost'].get(k) for k in ('at', 'by')}, card['slackPost'])
-        if card.get('slackDraft'):
+        if draft_current(card):
             out['slackDraft'] = with_shots({k: card['slackDraft'].get(k) for k in ('text', 'by', 'at')}, card['slackDraft'])
         return out
 
@@ -2361,14 +2414,35 @@ class Toolbox:
                 raise ToolError(f"leave {', '.join(carriers)} out of the group: it holds the critical or high {', '.join(k for c in carriers for k in carried[c])}, which would go under the handled parent too, "
                                 f"and such a card stays open for a human ({parent})")
         absorb = list(dict.fromkeys(p for p in (str(x).strip() for x in a.get('absorb') or []) if p))
+        self._check_services(parent, host, children, kids, cause, absorb)
         if absorb:
             self._check_absorb(parent, host, children, absorb)
+            self._check_absorb_cause(host, cause, absorb)
         line = next((text for lang, text in CAUSE_LINES.items() if lang.lower() == str(self.language or '').lower()), CAUSE_LINE).format(ref='#' + str(host['num']) if host.get('num') else shown_key(parent), cause=cause) if cause else None
         summary = 'children: ' + ', '.join(children) + (f" \u00b7 absorb: {', '.join(absorb)}" if absorb else '') + (f' \u00b7 {line}' if line else '')
         args = {'parent': parent, 'children': children, 'absorb': absorb, 'line': line, 'flagged': bool(self._flag_hold())}
         result = self._write('group', parent, summary, lambda: self._apply_group(args), args)
         self.grouped.setdefault(parent, set()).update(children)
         return result
+
+    def _check_services(self, parent: str, host: dict, children: list[str], kids: list[dict], cause: str, absorb: list[str]) -> None:
+        open_cards = self.store.load().get('anomalies') or []
+        apart = [(c, kid) for c, kid in zip(children, kids) if not same_service(host, kid, open_cards)]
+        if apart:
+            if not cause:
+                raise ToolError(f"cause is required for cards of another service: {', '.join(shown_key(c) for c, _ in apart)} ({shown_key(parent)})")
+            terms = cause_terms(cause)
+            base = source_text(host)
+            failing = [c for c, kid in apart if not any(term_in(t, base) and term_in(t, source_text(kid)) for t in terms)]
+            if failing:
+                raise ToolError(f"{', '.join(shown_key(c) for c in failing)}: cards of different services group only when each card's own errors name the shared dependency; "
+                                'otherwise leave them as separate cards, each with its own finding')
+
+    def _check_absorb_cause(self, host: dict, cause: str, absorb: list[str]) -> None:
+        terms = cause_terms(cause)
+        loose = [x for x in absorb if absorb_service(x) != host.get('svc') and not any(term_in(t, absorb_literal(x).lower()) for t in terms)]
+        if loose:
+            raise ToolError(f"absorb for another service must name the shared cause in its literal part: {' ; '.join(redact_text(x, ABSORB_LIMIT) for x in loose)}")
 
     def _check_absorb(self, parent: str, host: dict, children: list[str], absorb: list[str]) -> None:
         hold = self._flag_hold()
@@ -2427,7 +2501,7 @@ class Toolbox:
         if post.get('at'):
             raise ToolError('this card was already posted to the main channel; use slack_update for a thread reply')
         auto = card.get('autoSend') or {}
-        if card.get('slackDraft') and auto.get('at') and not (auto.get('failedAt') and auto.get('claimedAt')) or auto.get('holdBy'):
+        if draft_current(card) and auto.get('at') and not (auto.get('failedAt') and auto.get('claimedAt')) or auto.get('holdBy'):
             raise ToolError('this card already has a post on its way; use slack_update after it is posted, or leave it alone')
         twin = self._announced(card)
         if twin:
@@ -2450,7 +2524,7 @@ class Toolbox:
     def _apply_slack_draft(self, a: dict) -> str:
         if draft_hash(a['text']) != a.get('hash', draft_hash(a['text'])):
             raise ToolError('the stored draft does not match its hash')
-        return self._posted('card', a['key'], a['hold'], lambda: self.store.pod_slack_draft(a['key'], a['text'], POD_BY, a['picked'], hold=a['hold'], headline=a['headline']))
+        return self._posted('card', a['key'], a['hold'], lambda: self.store.pod_slack_draft(a['key'], a['text'], POD_BY, a['picked'], hold=a['hold'], headline=a['headline'], since=self.run_started or epoch_iso(self.now)))
 
     def _posted(self, kind: str, doc_id: str, hold: str | None, save: Callable[[], object]) -> str:
         save()
@@ -2569,7 +2643,7 @@ class Toolbox:
         card = self._own(key)
         if key not in self.drafted:
             raise ToolError('slack_send only sends a text saved with slack_draft in this run')
-        post, draft = card.get('slackPost') or {}, card.get('slackDraft') or {}
+        post, draft = card.get('slackPost') or {}, draft_current(card)
         if post.get('ts') and post.get('draft') and str(post.get('at') or '') >= str(draft.get('at') or '') and draft_hash(draft.get('text') or '') == self.drafted[key]:
             return f"the post already went out to the main channel at {post.get('at')} (UTC); nothing left to send"
         if not any(w['tool'] == 'triage' and w['key'] == key for w in self.writes):
@@ -2644,7 +2718,7 @@ class Toolbox:
     @staticmethod
     def _post_on_its_way(card: dict) -> bool:
         auto = card.get('autoSend') or {}
-        return bool((card.get('slackDraft') and auto.get('at') and not (auto.get('failedAt') and auto.get('claimedAt'))) or auto.get('holdBy'))
+        return bool((draft_current(card) and auto.get('at') and not (auto.get('failedAt') and auto.get('claimedAt'))) or auto.get('holdBy'))
 
     def _no_post_reason(self, key: str, card: dict) -> str:
         head = 'this card has no main-channel message to reply to yet'

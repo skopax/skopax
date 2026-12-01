@@ -11,7 +11,7 @@ from collections.abc import Callable
 from urllib.parse import urlsplit
 
 from skopax import clock, remote
-from skopax.contract import Context, HttpError, InstanceInfo, PassResult, Planted, ReadError, Sweep, Unreachable, anomaly, iso
+from skopax.contract import Context, HttpError, InstanceInfo, PassResult, Planted, ReadError, Sweep, Unreachable, anomaly, draft_current, iso
 from skopax.errkind import kind
 from skopax.kit import flags, umami
 from skopax.kit.browser import BrowserDown, Picture, ShotError
@@ -925,7 +925,7 @@ class Scan:
             if key.startswith(TYPOS):
                 self.typo_reply(url, before, items, memo)
             return
-        if before is not None and (before.get(SHOTS) or before.get('slackDraft')):
+        if before is not None and (before.get(SHOTS) or draft_current(before)):
             return
         if key.startswith(TYPOS):
             shot = self.extra(url, focus=items[0]['wrong']) if items else None
@@ -1140,7 +1140,7 @@ def digest(ctx: Context) -> Sweep:
         return ok(QUIET)
     if clock.local(ctx.now).hour < hour:
         return ok(QUIET)
-    cards = [c for c in own if not quiet(c) and not posted(c) and not c.get('slackDraft')]
+    cards = [c for c in own if not quiet(c) and not posted(c) and not draft_current(c)]
     cards.sort(key=lambda a: (not a['key'].startswith(TYPOS), a.get('svc') or ''))
     if not cards:
         return ok(QUIET, [{'part': 'summary', 'day': day, 'at': iso(ctx.now), 'cards': 0}])

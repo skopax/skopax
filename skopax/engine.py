@@ -17,7 +17,7 @@ from skopax.businesstime import elapsed
 from skopax.errkind import kind as error_kind
 from skopax.jiralinks import ticket_pattern
 from skopax.messages import ENGLISH, msg, speaking
-from skopax.store import MUTED_PRESET, Conflict, Store, glob_match, mute_matches
+from skopax.store import BACK_AT, MUTED_PRESET, Conflict, Store, draft_current, glob_match, mute_matches
 
 log = logging.getLogger('skopax.engine')
 
@@ -38,7 +38,8 @@ AGE_UNITS = ('dur', 'min', 'h')
 KEPT_WARNING = 'Warning: listed in Alerts kept at Warning.'
 FIXED = 'fixed'
 NO_ACTION = 'handled'
-CARRY = ('note', 'suspects', 'recommend', 'assessedAt', 'triage', 'ticket', 'owner', 'absorb', 'code', 'slackDraft', 'slackPost', 'autoSend', 'slackFallback', 'triagedBy', 'investigator', 'teamsPosts', 'tags', 'tagsOff', 'business', 'tagsAt', 'fixPosts', 'num', 'assigned', 'sevSet', 'resolution', 'cause', 'noteBy', 'recommendBy', 'noteFlagged', 'recommendFlagged', 'autoAssigned', 'handAssigned', 'ownerName', LIFTED, 'sevBefore', 'previousResolution', 'cameBack', 'followUp', 'threadSummary', 'threadSummaryDay', 'threadSeenTs', 'threadSeenAt', RISES, 'jiraAuto', 'jiraAutoQueue')
+CARRY = ('note', 'suspects', 'recommend', 'assessedAt', 'triage', 'ticket', 'owner', 'absorb', 'code', 'slackDraft', 'slackPost', 'autoSend', 'slackFallback', 'triagedBy', 'investigator', 'teamsPosts', 'tags', 'tagsOff', 'business', 'tagsAt', 'fixPosts', 'num', 'assigned', 'sevSet', 'resolution', 'cause', 'noteBy', 'recommendBy', 'noteFlagged', 'recommendFlagged', 'autoAssigned', 'handAssigned', 'ownerName', LIFTED, 'sevBefore', 'previousResolution', 'cameBack', 'followUp', 'threadSummary', 'threadSummaryDay', 'threadSeenTs', 'threadSeenAt', RISES, 'jiraAuto', 'jiraAutoQueue', 'resolvedBackAt')
+STALE_AFTER_RESOLVE = ('slackDraft', 'autoSend')
 POST_LISTS = ('teamsPosts', 'fixPosts')
 WHEN_SET = POST_LISTS + ('followUp', 'threadSummary', 'threadSummaryDay', 'threadSeenTs', 'threadSeenAt')
 SHOTS = 'screenshots'
@@ -257,6 +258,9 @@ def merge(state: dict, found: list[dict], ran: dict[str, bool | frozenset], now:
                 a.pop('cameBack', None)
                 a.pop('previousResolution', None)
             if a.get('triage') == 'handled' and followed != 'muted':
+                for stale in STALE_AFTER_RESOLVE:
+                    a.pop(stale, None)
+                a[BACK_AT] = t
                 a.pop(LIFTED, None)
                 if a.get('triagedBy') not in BY_SYSTEM:
                     a[BACK_AFTER_RESOLVE] = t
@@ -589,6 +593,15 @@ def auto_resolve(state: dict, now: float, hours: int, windows: tuple = (), by_se
 SIBLING_ORDINAL = re.compile(r'-\d+$')
 
 
+def twin_hosts(alert: dict, hosts: list[dict]) -> list[dict]:
+    here = [h for h in hosts if h.get('ns') == alert.get('ns')]
+    svc = alert.get('svc')
+    if svc not in NO_SERVICE:
+        stem = SIBLING_ORDINAL.sub('', svc) if SIBLING_ORDINAL.search(svc) else None
+        return [h for h in here if h.get('svc') == svc or (stem is not None and SIBLING_ORDINAL.search(h.get('svc') or '') and SIBLING_ORDINAL.sub('', h['svc']) == stem)]
+    return here if len({h.get('svc') if h.get('svc') not in NO_SERVICE else None for h in here}) <= 1 else []
+
+
 def group_alert_twins(state: dict, twins: tuple[str, ...] = ()) -> list[tuple[str, str]]:
     cards = state.get('anomalies') or []
     hosts = [a for a in cards if information.is_card(a) and a.get('status') == 'open' and a.get('src') not in ('alert', 'grafana') and not a.get('muted') and not a.get('parent') and a.get('ns') not in (None, '', '-')]
@@ -599,7 +612,7 @@ def group_alert_twins(state: dict, twins: tuple[str, ...] = ()) -> list[tuple[st
             continue
         if a.get('parent') or a.get('triage') or a.get('slackPost') or a.get('slackDraft') or a.get('muted'):
             continue
-        same = sorted((h for h in hosts if h.get('ns') == a.get('ns')), key=lambda h: (-SEV_RANK.get(h.get('sev'), 0), h.get('firstSeen') or ''))
+        same = sorted(twin_hosts(a, hosts), key=lambda h: (-SEV_RANK.get(h.get('sev'), 0), h.get('firstSeen') or ''))
         if same:
             a['parent'] = same[0]['key']
             out.append((a['key'], same[0]['key']))

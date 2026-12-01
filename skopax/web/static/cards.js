@@ -74,7 +74,7 @@ document.addEventListener('click', function (e) {
   if (!c || !navigator.clipboard) { shown('Select the text to copy'); return; }
   navigator.clipboard.writeText(c.suggestion).then(function () { shown('Copied'); }, function () { shown('Select the text to copy'); });
 });
-function draftOf(a) { return a.slackDraft && a.slackDraft.text ? a.slackDraft : null; }
+function draftOf(a) { var d = a.slackDraft; if (!d || !d.text) return null; if (!a.resolvedBackAt) return d; var made = Date.parse(d.since || d.at); return made >= Date.parse(a.resolvedBackAt) ? d : null; }
 function draftSent(a) { var d = draftOf(a), p = a.slackPost; return !!(d && p && Date.parse(p.at) >= Date.parse(d.at)); }
 function draftLive(a) { return open.indexOf(a) >= 0 || stale.indexOf(a) >= 0; }
 function updateText(a) {
@@ -509,7 +509,7 @@ function techFold(line, inner) {
   return '<details class="tech-fold"' + (load(TECH_OPEN_KEY) === '1' ? ' open' : '') + '><summary class="chev"><h5>Technical details</h5></summary>' + line + inner + '</details>';
 }
 function bizTodo(a) { return !a.recommend && a.business && a.business.text && a.business.kind !== 'info'; }
-function bizSaid(a) { return !!(a.business && a.business.text && !bizTodo(a)); }
+function bizSaid(a) { return !!(a.business && a.business.text && a.business.kind === 'info'); }
 function threadHtml(a) {
   var t = a.threadSummary || {}, b = (t.bullets || []).filter(function (x) { return typeof x === 'string' && x.trim(); }).slice(0, 6);
   if (!b.length) return '';
@@ -887,10 +887,9 @@ function patternTitle(a, full) {
 }
 function businessTitle(a, full) {
   var text = a.business && a.business.text;
-  if (!text || !tagIds(a).some(function (id) { return !TECH_TAGS[id]; })) return '';
+  if (!text || a.business.kind !== 'info' || !tagIds(a).some(function (id) { return !TECH_TAGS[id]; })) return '';
   var first = String(text);
   if (a.svc && first.startsWith(a.svc)) first = first.slice(a.svc.length).replace(/^\s*(?::|-)\s*/i, '');
-  first = (a.business.kind === 'info' ? '' : 'Recommended: ') + first;
   return full ? first : cut(first, TITLE_MAX);
 }
 function svcLabel(a) { var s = svcName(a), l = svcReal(a.label); return l && l !== s ? s + ' \u00b7 ' + l : s; }

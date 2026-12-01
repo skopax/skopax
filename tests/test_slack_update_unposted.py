@@ -73,8 +73,8 @@ def test_the_post_on_its_way_follows_the_auto_send_state():
     way = Toolbox._post_on_its_way
 
     # then
-    assert way({'slackDraft': 'x', 'autoSend': {'at': '2026-10-21T09:00:00Z'}})
-    assert not way({'slackDraft': 'x', 'autoSend': {'at': '2026-10-21T09:00:00Z', 'failedAt': 'a', 'claimedAt': 'b'}})
+    assert way({'slackDraft': {'text': 'x'}, 'autoSend': {'at': '2026-10-21T09:00:00Z'}})
+    assert not way({'slackDraft': {'text': 'x'}, 'autoSend': {'at': '2026-10-21T09:00:00Z', 'failedAt': 'a', 'claimedAt': 'b'}})
     assert way({'autoSend': {'holdBy': 'alice@example.com'}})
     assert not way({'autoSend': {'at': '2026-10-21T09:00:00Z'}})
     assert not way({})

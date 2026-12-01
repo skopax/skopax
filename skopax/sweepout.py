@@ -16,7 +16,7 @@ from skopax import clock, information, partmail
 from skopax.actors import SYSTEM
 from skopax.cardlink import card_url
 from skopax.contract import CLEAR_OUTCOMES, Check, Cleared, Digest, InstanceInfo, Plugin, Sweep
-from skopax.engine import AUTO_RESOLVED_BY, SHOTS, iso, mute_for, parse_iso
+from skopax.engine import AUTO_RESOLVED_BY, SHOTS, draft_current, iso, mute_for, parse_iso
 from skopax.errkind import kind
 from skopax.investigator.tools import IMAGE_MAX_BYTES, IMAGE_TYPES, shot_facts
 from skopax.messages import msg
@@ -418,7 +418,7 @@ class Outputs:
 
         def open_(key: str) -> bool:
             card = cards.get(key)
-            return card is not None and owns(card) and information.is_card(card) and not quiet(card, state, now) and not posted(card) and not card.get('slackDraft')
+            return card is not None and owns(card) and information.is_card(card) and not quiet(card, state, now) and not posted(card) and not draft_current(card)
 
         for item in posts:
             keys = [k for k in dict.fromkeys(keymap.get(k, k) for k in item['keys']) if open_(k)]
