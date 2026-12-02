@@ -48,6 +48,7 @@ class Note(BaseModel):
 
 
 class ActionIn(BaseModel):
+    model_config = ConfigDict(extra='forbid')
     type: ActionType
     key: str = Field(min_length=1, max_length=500)
     target: str | None = Field(default=None, max_length=500)

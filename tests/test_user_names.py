@@ -277,7 +277,7 @@ def test_a_self_rename_needs_a_session_from_this_site_and_a_valid_name(store: St
     me_by_token = anonymous.get(ME, headers=AUTH).json()
 
     # then
-    assert by_token.status_code == 401 and by_token_with_session.status_code == 401
+    assert by_token.status_code == 403 and by_token_with_session.status_code == 403
     assert signed_out.status_code == 401
     assert cross.status_code == 403
     assert (empty.status_code, empty.json()) == (422, {'detail': msg('user.name_length', max=NAME_MAX), 'field': 'name'})

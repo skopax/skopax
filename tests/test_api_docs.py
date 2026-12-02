@@ -391,19 +391,20 @@ def test_the_states_and_errors_the_doc_describes(store: Store):
     assert stale.status_code == 409 and 'rev' in stale.json()
 
 
-def test_a_get_with_a_wrong_token_is_answered_as_a_guest_while_reads_are_public_and_refused_when_they_are_not(store: Store):
+def test_a_get_with_a_bad_token_is_refused_with_401_like_a_post_while_a_get_with_no_token_is_a_guest_when_reads_are_public(store: Store):
     # given
     store.save(state(anomaly(KEY, num=7)), None)
     wrong = {'Authorization': 'Bearer nope'}
 
     # when
     with app_client(store, public_read=True) as open_client:
-        open_get, open_post = open_client.get('/api/state', headers=wrong), open_client.post('/api/actions', json={'type': 'reopen', 'key': KEY}, headers=wrong)
+        open_get, open_post, guest = open_client.get('/api/state', headers=wrong), open_client.post('/api/actions', json={'type': 'reopen', 'key': KEY}, headers=wrong), open_client.get('/api/state')
     with app_client(store, public_read=False) as closed_client:
         closed_get = closed_client.get('/api/state', headers=wrong)
 
     # then
-    assert (open_get.status_code, open_post.status_code, closed_get.status_code) == (200, 401, 401)
+    assert (open_get.status_code, open_post.status_code, closed_get.status_code, guest.status_code) == (401, 401, 401, 200)
+    assert open_get.json() == open_post.json() == {'detail': msg('access.token_invalid')}
 
 
 def test_what_a_token_can_never_do(store: Store):
@@ -424,7 +425,7 @@ def test_what_a_token_can_never_do(store: Store):
         person_drafts = [client.put('/api/slack-drafts', json={'key': KEY, 'text': 'x'}, headers=ops)]
 
     # then
-    assert [(r.status_code, r.json()) for r in pages] == [(401, {'detail': msg('password.needs_session')})] * 4
+    assert [(r.status_code, r.json()) for r in pages] == [(403, {'detail': msg('access.page_only')})] * 4
     assert (oncall.status_code, oncall.json()) == (403, {'detail': NOT_A_PERSON})
     assert (oncall_read.status_code, oncall_read.json()) == (403, {'detail': NOT_PEOPLE})
     assert (inbox.status_code, inbox.json()) == (200, {'items': [], 'unread': 0})

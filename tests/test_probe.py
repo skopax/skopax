@@ -731,10 +731,11 @@ def test_the_reach_shows_urls_and_errors_to_admins_only(store: Store):
             seen[who] = c.get('/api/server').json()['reach']
         c.cookies.clear()
         seen['token'] = c.get('/api/server', headers=AUTH).json()['reach']
-        seen['bad token'] = c.get('/api/server', headers={'Authorization': 'Bearer nope'}).json()['reach']
+        bad_token = c.get('/api/server', headers={'Authorization': 'Bearer nope'})
 
     # then
-    for who in ('anonymous', 'viewer', 'operator', 'bad token'):
+    assert bad_token.status_code == 401
+    for who in ('anonymous', 'viewer', 'operator'):
         assert seen[who] == public(REPORT), who
         assert 'demo.example.com' not in str(seen[who]) and 'gaierror' not in str(seen[who]), who
     assert seen['admin'] == REPORT and seen['token'] == REPORT

@@ -96,7 +96,7 @@ def test_a_bad_token_is_treated_as_unauthenticated(store: Store):
         bad = client.get('/api/investigator/status', headers={'Authorization': 'Bearer nope'})
 
     # then
-    assert bad.status_code == 200 and spend_keys(bad.json()) == []
+    assert bad.status_code == 401 and spend_keys(bad.json()) == []
 
 
 def test_asking_stays_an_operator_action_on_both_ask_endpoints(store: Store):

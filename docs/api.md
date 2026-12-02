@@ -49,7 +49,7 @@ A token never has more access than the person who made it. Each call uses the lo
 ## What a token can never do
 
 - **MCP.** Neither an API token nor `SKOPAX_TOKEN` opens `/mcp`: it takes only access tokens from your identity provider (see [MCP](sign-in.md#mcp)).
-- **Page-only routes.** Changing your own password (`POST /api/me/password`), your own name (`PATCH /api/me`) and your own notice e-mail (`/api/me/notice-mail`) need a person signed in on the page; a token gets 401 `log in first`. The same goes for the Chat page under `/chat`.
+- **Page-only routes.** Changing your own password (`POST /api/me/password`), your own name (`PATCH /api/me`) and your own notice e-mail (`/api/me/notice-mail`) need a person signed in on the page; a valid token gets 403 `This route is for the page only; API tokens cannot use it.`, and a call with no sign-in gets 401 `log in first`. The same goes for the Chat page under `/chat` and for `/chat-continue/<id>`.
 - **Paging on-call.** An action of type `oncall` answers 403 `Paging on-call is for a person signed in on the page` for a token, and `GET /api/oncall` answers 403 `On-call names are for people signed in on the page`.
 - **Inboxes.** A token is not a person, so it has no notifications: those routes answer an empty list.
 - **Admin work above its role.** A viewer or operator token on an admin route gets 403 `this token's role is too low`.
@@ -71,21 +71,21 @@ read -rs TOKEN
 
 **Request.** Send the token as `Authorization: Bearer <token>` (the word `Bearer` in any case). Send a body as JSON with `Content-Type: application/json`. Answers are JSON, with times as UTC like `2026-12-02T10:17:03Z`, except the image routes and the 204 answers, which have no body.
 
-**Reads without a token.** When Read without login is on, a GET needs no token, and a GET with no token or a wrong one is answered as a guest: the numbers about spend and some details are left out. Check that you get the answer a token gets. Everything that changes something always needs a token.
+**Reads without a token.** When Read without login is on, a GET needs no token, and a GET with no `Authorization` header is answered as a guest: the numbers about spend and some details are left out. A GET that does send a token is judged on that token: a wrong, revoked or expired one gets 401 `missing or wrong token`, as a POST does, so a script with a stale token fails loudly in place of reading less. Leave the header out to read as a guest. Check that you get the answer a token gets. Everything that changes something always needs a token.
 
 **Errors.** An error is a JSON object with `detail`:
 
 | Status | When | `detail` |
 | --- | --- | --- |
 | 401 | no token on a call that needs one | `log in first` |
-| 401 | a wrong, revoked or expired token, or one whose creator is disabled or gone | `missing or wrong token` |
+| 401 | a wrong, revoked or expired token, or one whose creator is disabled or gone, on any call, also a GET while Read without login is on | `missing or wrong token` |
 | 403 | the token's role is too low | `this token's role is too low` |
-| 403 | a token on a page-only action such as paging on-call | a sentence that says so |
+| 403 | a valid token on a page-only route, or on a page-only action such as paging on-call | a sentence that says so |
 | 404 | no such card, run, chat, notice, token or check | a sentence naming it |
 | 409 | the call is right but the state is not: a feature is off, the investigator is not set up, a probe is off, a stale `X-Base-Rev` (this one also carries `rev`) | a sentence that says why |
 | 410 | a Slack draft or hold call that is gone, or draft calls from a person | a sentence that says so |
 | 413 | a question longer than the chat message length (`chat.max-chars`, 1000 by default) | a sentence with the limit |
-| 422 | the body or query is wrong | a list of `{type, loc, msg}`, or one sentence for a check the server makes itself |
+| 422 | the body or query is wrong, or a body holds a field the route does not know (`POST /api/actions` names it in `loc`) | a list of `{type, loc, msg}`, or one sentence for a check the server makes itself |
 | 429 | a limit is reached (below) | a sentence with the limit |
 | 502, 503 | Slack or Jira refused or is not set up, or the database is unreachable | a sentence that says so |
 
@@ -190,6 +190,8 @@ curl -s -X POST "$HOST/api/actions" -H "Authorization: Bearer $TOKEN" -H "Conten
 curl -s -X POST "$HOST/api/actions" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"type":"reopen","key":"log|checkout-bff|ERROR|timeout"}'
 ```
+
+**Unknown fields.** A body with a field this route does not know is refused with 422 and the field is named in `loc`, such as `["body", "hour"]` for `{"type":"mute","key":"...","hour":4}` (the field is `hours`). Nothing is queued, so a typo can no longer turn a mute into the default 24 hours. The same goes for any other misspelled field, such as `tickt` for `ticket`.
 
 **Assign.** Assigning is its own route, not an action type. Operator; `name` and `email` name the person, or send `"me": true` to take the card as the token:
 
@@ -331,7 +333,7 @@ Every `/api/` route, grouped by area. The Who column is the lowest access that m
 - `viewer`: any signed-in person or token, even while Read without login is on.
 - `operator` and `admin`: that role or above, as a person or a token.
 - `operator token`: a token of the operator role or above; a person on the page is refused with 401.
-- `page only`: a person signed in on the page; a token is refused with 401.
+- `page only`: a person signed in on the page; a valid token is refused with 403, and a call with no sign-in with 401.
 
 The index is checked against the running app: a route that is added or removed without a line here fails the tests.
 

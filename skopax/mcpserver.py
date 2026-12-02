@@ -1,7 +1,9 @@
 import datetime as dt
 import json
 import logging
+import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Callable
 from urllib.parse import quote
@@ -837,10 +839,45 @@ class Switched:
         await self.inner(scope, receive, send)
 
 
+REFUSAL_EVERY_S = 60
+REFUSAL_KEYS = 1000
+
+
+def quoted(value, limit: int) -> str:
+    return json.dumps(printable(value, limit))
+
+
+class RefusalLog:
+    def __init__(self, clock: Callable[[], float] = time.monotonic, keys: int = REFUSAL_KEYS):
+        self.clock = clock
+        self.keys = keys
+        self.guard = threading.Lock()
+        self.seen: OrderedDict[tuple[str, str], list[float]] = OrderedDict()
+        self.lost = 0
+
+    def write(self, e: Forbidden) -> None:
+        kind, sub = printable(e.kind or error_kind(e), 40), printable(e.sub, 200)
+        now = self.clock()
+        with self.guard:
+            held = self.seen.get((kind, sub))
+            if held is not None and now - held[0] < REFUSAL_EVERY_S:
+                held[1] += 1
+                return
+            skipped = int(held[1]) if held is not None else 0
+            self.seen.pop((kind, sub), None)
+            self.seen[(kind, sub)] = [now, 0]
+            while len(self.seen) > self.keys:
+                self.lost += int(self.seen.popitem(last=False)[1][1])
+            skipped, self.lost = skipped + self.lost, 0
+        line = f'mcp token refused: kind={quoted(kind, 40)} sub={quoted(sub, 200)} email={quoted(e.email, 200)} why={quoted(e.why or "none", 40)}'
+        log.info('%s', line + (f' suppressed={skipped}' if skipped else ''))
+
+
 class Endpoint:
     def __init__(self, auth: McpAuth, manager: StreamableHTTPSessionManager):
         self.auth = auth
         self.manager = manager
+        self.refusals = RefusalLog()
 
     async def __call__(self, scope, receive, send) -> None:
         if not await run_in_threadpool(lambda: self.auth.enabled):
@@ -857,7 +894,7 @@ class Endpoint:
             await JSONResponse({'detail': e.detail}, status_code=503)(scope, receive, send)
             return
         except Forbidden as e:
-            log.info('mcp token refused: kind %s, sub %s, email %s, why %s', printable(e.kind or error_kind(e), 40), printable(e.sub, 200), printable(e.email, 200), printable(e.why or 'none', 40))
+            self.refusals.write(e)
             if e.wants_scope:
                 await self.refuse(scope, receive, send, 403, e.detail, 'insufficient_scope', e.description)
             else:

@@ -98,8 +98,8 @@ async function assigneeAndTagChipsFilterTheBoardTogetherAndALinkKeepsThem() {
   const reload = await boot('#t=anoms/all/' + encodeURIComponent('who:u:alice+tag:data'), {'skopax-card-view': 'board'});
 
   //then
-  assert.deepStrictEqual(listed, ['who:me 1', 'tag:developer 0', 'tag:data 1', 'tag:infra 0', 'tag:analyst 0', 'tag:- 4', 'who:any 2', 'who:none 3', 'who:u:alice 1', 'who:u:carol.diaz 1', 'log 5'], 'Mine sits first in view, then the lists hold every tag ending with Untagged, Assigned, Unassigned, each person with cards and the types');
-  assert.deepStrictEqual([...doc.querySelectorAll('#bf-lists .fb-w')].map((g) => g.dataset.g), ['status', 'sev', 'tags', 'who', 'type'], 'Status, Severity, then Tags, Assignee and Type');
+  assert.deepStrictEqual(listed, ['who:me 1', 'state:all* 5', 'state:firing 3', 'state:stopped 2', 'tag:developer 0', 'tag:data 1', 'tag:infra 0', 'tag:analyst 0', 'tag:- 4', 'who:any 2', 'who:none 3', 'who:u:alice 1', 'who:u:carol.diaz 1', 'log 5'], 'Mine sits first in view, then the lists hold every tag ending with Untagged, Assigned, Unassigned, each person with cards and the types');
+  assert.deepStrictEqual([...doc.querySelectorAll('#bf-lists .fb-w')].map((g) => g.dataset.g), ['status', 'sev', 'state', 'tags', 'who', 'type'], 'Status, Severity, State, then Tags, Assignee and Type');
   assert.deepStrictEqual(colors, [true, true, true, 'Mine'], 'each tag has its own colour on the tile and as a dot in the Tags list; the chip reads Mine');
   assert.deepStrictEqual(nina, [NEW]);
   assert.deepStrictEqual(both, {cards: [NEW], hash: '#t=anoms/all/' + encodeURIComponent('who:u:alice+tag:data'), menu: 'true'}, 'an assignee and a tag combine, the link and the lists follow');

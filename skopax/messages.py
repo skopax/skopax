@@ -583,6 +583,7 @@ MESSAGES: dict[str, str] = {
     'access.need_operator': 'This needs the operator role.',
     'access.need_admin': 'This needs the admin role.',
     'access.token_role': "this token's role is too low",
+    'access.page_only': 'This route is for the page only; API tokens cannot use it.',
     'access.last_admin': '{product} needs at least one admin.',
     'access.last_admin_kept': 'Keeping the admin role for {email}: they are the last active admin, so this sign-in did not demote them. Add another admin so a later sign-in can.',
     'access.role_from_idp': "The identity provider or a role plug-in sets this person's role, so it cannot be changed here. Change it there; disabling the person still works here.",

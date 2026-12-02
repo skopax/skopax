@@ -268,6 +268,8 @@ class Route:
     def takes(self, card: dict) -> bool:
         if card.get('sev') not in information.CARD_SEVS:
             return False
+        if self.business and card.get(information.MARK) is True:
+            return self.hit(card)
         return SEV_RANK.get(card.get('sev'), 0) >= SEV_RANK.get(self.min_sev, SEV_RANK[str(DEFAULTS['min-sev'])]) and self.hit(card)
 
     def due(self, card: dict, by_key: dict | None = None) -> bool:
@@ -422,6 +424,8 @@ class Routes:
             return True
         if isinstance(since, Unread):
             return False
+        if route.business and card.get(information.MARK) is True:
+            return True
         pushed, begun = stamp_of(card.get('pushedAt')), since.get(route.id)
         return pushed is not None and begun is not None and pushed >= begun
 

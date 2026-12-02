@@ -1,7 +1,13 @@
-import pytest
+import dataclasses
+import logging
+from types import SimpleNamespace
 
-from skopax.mcpauth import Forbidden, McpAuth
+import pytest
+from pymongo.errors import DuplicateKeyError
+
+from skopax.mcpauth import Forbidden, McpAuth, McpUser
 from skopax.messages import msg
+from skopax.oidc import OidcError, Provider as OidcProvider
 from skopax.signin import Refused
 from skopax.store import Store
 from skopax.users import Users, admin_row
@@ -309,3 +315,436 @@ def test_over_http_a_page_binding_is_taken_under_the_mcp_issuer_alias(store: Sto
     # then
     assert aliased.status_code == 200
     assert other.status_code == 403
+
+
+BOB = 'bob@example.com'
+
+
+def holder(users: Users, email: str, sub: str = SUB):
+    users.upsert_sso(email, email.split('@')[0], 'viewer', verified=True)
+    users.col.update_one({'_id': email}, {'$set': {'ssoIdentity': {'iss': ISSUER, 'sub': sub}}})
+
+
+def identity_of(users: Users, email: str):
+    return (users.col.find_one({'_id': email}) or {}).get('ssoIdentity')
+
+
+def test_the_index_stops_two_sso_accounts_from_holding_the_same_identity(store: Store):
+    # given
+    users = Users(store.db)
+    users.ensure_indexes()
+    holder(users, ALICE)
+    users.upsert_sso(BOB, 'Bob', 'viewer', verified=True)
+    users.upsert_sso('carol@example.com', 'Carol', 'viewer', verified=True)
+
+    # when
+    with pytest.raises(DuplicateKeyError):
+        users.col.update_one({'_id': BOB}, {'$set': {'ssoIdentity': {'iss': ISSUER, 'sub': SUB}}})
+    users.col.update_one({'_id': BOB}, {'$set': {'ssoIdentity': {'iss': ISSUER, 'sub': 'bob-subject'}}})
+
+    # then
+    assert identity_of(users, ALICE) == {'iss': ISSUER, 'sub': SUB}
+    assert identity_of(users, BOB) == {'iss': ISSUER, 'sub': 'bob-subject'}
+    assert identity_of(users, 'carol@example.com') is None
+
+
+def test_building_the_index_clears_identities_that_two_accounts_already_hold(store: Store):
+    # given
+    users = Users(store.db)
+    holder(users, ALICE)
+    holder(users, BOB)
+    holder(users, 'carol@example.com', 'carol-subject')
+
+    # when
+    users.ensure_indexes()
+
+    # then
+    assert identity_of(users, ALICE) is None and identity_of(users, BOB) is None
+    assert identity_of(users, 'carol@example.com') == {'iss': ISSUER, 'sub': 'carol-subject'}
+    with pytest.raises(DuplicateKeyError):
+        users.col.update_one({'_id': ALICE}, {'$set': {'ssoIdentity': {'iss': ISSUER, 'sub': 'carol-subject'}}})
+
+
+def test_binding_takes_the_identity_from_its_old_holder_first(store: Store):
+    # given
+    users = Users(store.db)
+    users.ensure_indexes()
+    holder(users, BOB)
+    users.upsert_sso(ALICE, 'Alice', 'viewer', verified=True)
+
+    # when
+    moved = users.bind_identity(ALICE, ISSUER, SUB)
+
+    # then
+    assert identity_of(users, ALICE) == {'iss': ISSUER, 'sub': SUB}
+    assert identity_of(users, BOB) is None
+    assert moved == [BOB]
+
+
+def racing(users: Users, always: bool):
+    original = users.evict_identity
+    calls = []
+
+    def evict(key, issuers, sub):
+        done = original(key, issuers, sub)
+        calls.append(key)
+        if always or len(calls) == 1:
+            users.col.update_one({'_id': BOB}, {'$set': {'ssoIdentity': {'iss': ISSUER, 'sub': sub}}})
+        return done
+
+    users.evict_identity = evict
+    return calls
+
+
+def test_a_duplicate_key_race_evicts_once_more_and_then_binds(store: Store):
+    # given
+    users = Users(store.db)
+    users.ensure_indexes()
+    users.upsert_sso(BOB, 'Bob', 'viewer', verified=True)
+    users.upsert_sso(ALICE, 'Alice', 'viewer', verified=True)
+    calls = racing(users, always=False)
+
+    # when
+    moved = users.bind_identity(ALICE, ISSUER, SUB)
+
+    # then
+    assert len(calls) == 2
+    assert identity_of(users, ALICE) == {'iss': ISSUER, 'sub': SUB} and identity_of(users, BOB) is None
+    assert BOB in moved
+
+
+def test_a_duplicate_key_race_that_repeats_stores_no_identity_and_logs_it(store: Store, caplog):
+    # given
+    users = Users(store.db)
+    users.ensure_indexes()
+    users.upsert_sso(BOB, 'Bob', 'viewer', verified=True)
+    users.upsert_sso(ALICE, 'Alice', 'viewer', verified=True)
+    calls = racing(users, always=True)
+
+    # when
+    with caplog.at_level(logging.WARNING):
+        users.bind_identity(ALICE, ISSUER, SUB)
+
+    # then
+    assert len(calls) == 2
+    assert identity_of(users, ALICE) is None
+    assert any('identity' in r.getMessage() and ALICE in r.getMessage() for r in caplog.records)
+    assert SUB not in caplog.text
+
+
+def test_the_sign_in_still_succeeds_when_the_identity_cannot_be_stored(store: Store):
+    # given
+    users = Users(store.db)
+    users.ensure_indexes()
+    users.upsert_sso(BOB, 'Bob', 'viewer', verified=True)
+    signin = signin_of(store)
+    signin.users = users
+    racing(users, always=True)
+
+    # when
+    got = outcome(signin, token_claims(email_verified=True))
+
+    # then
+    assert got == ALICE and identity_of(users, ALICE) is None
+
+
+def test_an_identity_that_leaves_an_account_stops_its_cached_mcp_access_at_once(store: Store):
+    # given
+    users = Users(store.db)
+    holder(users, BOB)
+    signin = signin_of(store)
+    signin.users = users
+    auth = McpAuth(signin.settings, None, signin, 'https://skopax.example.com')
+    signin.on_unbound = auth.forget
+    auth._keep('old-token', auth.clock() + 30, McpUser(name=BOB, sub=SUB, email=BOB, role='viewer'), None, (0, 0))
+    auth._keep('other-token', auth.clock() + 30, McpUser(name='dana', sub='d', email='dana@example.com', role='viewer'), None, (0, 0))
+
+    # when
+    got = outcome(signin, token_claims(email_verified=True))
+
+    # then
+    assert got == ALICE
+    assert list(auth.cache) == ['other-token']
+    assert auth.generations[BOB] == 1
+
+
+def test_an_account_that_changes_its_identity_stops_its_cached_mcp_access_at_once(store: Store):
+    # given
+    users = account(store, {'iss': ISSUER, 'sub': 'old-subject'})
+    signin = signin_of(store)
+    signin.users = users
+    auth = McpAuth(signin.settings, None, signin, 'https://skopax.example.com')
+    signin.on_unbound = auth.forget
+    auth._keep('old-token', auth.clock() + 30, McpUser(name=ALICE, sub='old-subject', email=ALICE, role='viewer'), None, (0, 0))
+
+    # when
+    got = outcome(signin, token_claims(email_verified=True))
+
+    # then
+    assert got == ALICE and 'old-token' not in auth.cache
+
+
+def test_a_first_binding_leaves_the_cache_alone(store: Store):
+    # given
+    users = account(store)
+    signin = signin_of(store)
+    signin.users = users
+    auth = McpAuth(signin.settings, None, signin, 'https://skopax.example.com')
+    signin.on_unbound = auth.forget
+    auth._keep('token', auth.clock() + 30, McpUser(name=ALICE, sub=SUB, email=ALICE, role='viewer'), None, (0, 0))
+
+    # when
+    outcome(signin, token_claims(email_verified=True))
+
+    # then
+    assert 'token' in auth.cache
+
+
+def test_an_account_deleted_while_the_token_is_checked_is_refused_and_never_recreated(store: Store):
+    # given
+    users = account(store, {'iss': ISSUER, 'sub': SUB})
+    signin = signin_of(store, **RESTRICTED)
+    signin.users = users
+    real = signin.resolvers.resolve
+
+    def deleting(user, kind):
+        users.col.delete_one({'_id': ALICE})
+        return real(user, kind)
+
+    signin.resolvers.resolve = deleting
+    users.insert_sso = lambda *a, **k: pytest.fail('the bound path must never create an account')
+
+    # when
+    got = outcome(signin, token_claims())
+
+    # then
+    assert got == ('unconfirmed', 'account-gone')
+    assert users.col.find_one({'_id': ALICE}) is None
+
+
+@pytest.mark.parametrize('change,expected', [({'disabled': True}, ('disabled', None)), ({'opened': False}, ('unverified', 'account-gone'))], ids=['disabled', 'unopened'])
+def test_an_account_switched_off_while_the_token_is_checked_is_refused(store: Store, change: dict, expected: tuple):
+    # given
+    users = account(store, {'iss': ISSUER, 'sub': SUB})
+    signin = signin_of(store, **STRICT)
+    signin.users = users
+    real = signin.resolvers.resolve
+
+    def changing(user, kind):
+        users.col.update_one({'_id': ALICE}, {'$set': change})
+        return real(user, kind)
+
+    signin.resolvers.resolve = changing
+
+    # when
+    got = outcome(signin, token_claims())
+
+    # then
+    assert got == expected
+
+
+def test_an_index_build_that_meets_a_late_duplicate_clears_again_and_goes_on(store: Store):
+    # given
+    users = Users(store.db)
+    holder(users, ALICE)
+    users.upsert_sso(BOB, 'Bob', 'viewer', verified=True)
+    original = users.clear_shared_identities
+    calls = []
+
+    def late(*args):
+        original(*args)
+        calls.append(1)
+        if len(calls) == 1:
+            users.col.update_one({'_id': BOB}, {'$set': {'ssoIdentity': {'iss': ISSUER, 'sub': SUB}}})
+
+    users.clear_shared_identities = late
+
+    # when
+    users.ensure_indexes()
+
+    # then
+    assert len(calls) == 2
+    assert identity_of(users, ALICE) is None and identity_of(users, BOB) is None
+    with pytest.raises(DuplicateKeyError):
+        holder(users, ALICE)
+        holder(users, BOB)
+
+
+def test_an_index_build_that_keeps_failing_logs_and_never_stops_startup(store: Store, caplog):
+    # given
+    users = Users(store.db)
+    holder(users, ALICE)
+    users.upsert_sso(BOB, 'Bob', 'viewer', verified=True)
+    original = users.clear_shared_identities
+
+    def late(*args):
+        original(*args)
+        users.col.update_many({'_id': {'$in': [ALICE, BOB]}}, {'$set': {'ssoIdentity': {'iss': ISSUER, 'sub': SUB}}})
+
+    users.clear_shared_identities = late
+
+    # when
+    with caplog.at_level(logging.WARNING):
+        users.ensure_indexes()
+
+    # then
+    assert any('index' in r.getMessage() for r in caplog.records)
+    assert identity_of(users, ALICE) is not None and identity_of(users, BOB) is not None
+
+
+def test_a_binding_stores_the_canonical_issuer_for_either_alias(store: Store):
+    # given
+    users = Users(store.db)
+    users.ensure_indexes()
+    users.upsert_sso(ALICE, 'Alice', 'viewer', verified=True)
+    users.upsert_sso(BOB, 'Bob', 'viewer', verified=True)
+    signin = signin_of(store)
+    signin.users = users
+    signin.issuers = lambda: (ISSUER, ALIAS)
+
+    # when
+    signin.page(verified(ALICE, iss=ISSUER), ALIAS)
+    signin.page(verified(BOB, iss=ALIAS), ALIAS)
+
+    # then
+    assert identity_of(users, ALICE) is None
+    assert identity_of(users, BOB) == {'iss': ALIAS, 'sub': SUB}
+
+
+def test_two_binds_under_the_two_aliases_that_race_leave_one_holder(store: Store):
+    # given
+    users = Users(store.db)
+    users.ensure_indexes()
+    users.upsert_sso(ALICE, 'Alice', 'viewer', verified=True)
+    users.upsert_sso(BOB, 'Bob', 'viewer', verified=True)
+    issuers = (ISSUER, ALIAS)
+    original = users.evict_identity
+
+    def evict(key, same, sub):
+        done = original(key, same, sub)
+        if key == ALICE:
+            users.bind_identity(BOB, ALIAS, SUB, issuers, ALIAS)
+        return done
+
+    users.evict_identity = evict
+
+    # when
+    users.bind_identity(ALICE, ISSUER, SUB, issuers, ALIAS)
+
+    # then
+    holders = [e for e in (ALICE, BOB) if identity_of(users, e)]
+    assert len(holders) == 1
+
+
+def test_startup_normalises_stored_issuers_and_clears_an_alias_pair(store: Store):
+    # given
+    users = Users(store.db)
+    holder(users, ALICE)
+    users.upsert_sso(BOB, 'Bob', 'viewer', verified=True)
+    users.col.update_one({'_id': BOB}, {'$set': {'ssoIdentity': {'iss': ALIAS, 'sub': SUB}}})
+    holder(users, 'carol@example.com', 'carol-subject')
+    holder(users, 'dana@example.com', 'dana-subject')
+    users.col.update_one({'_id': 'dana@example.com'}, {'$set': {'ssoIdentity.iss': ISSUER}})
+
+    # when
+    users.ensure_indexes((ISSUER, ALIAS))
+
+    # then
+    assert identity_of(users, ALICE) is None and identity_of(users, BOB) is None
+    assert identity_of(users, 'carol@example.com') == {'iss': ALIAS, 'sub': 'carol-subject'}
+    assert identity_of(users, 'dana@example.com') == {'iss': ALIAS, 'sub': 'dana-subject'}
+
+
+def test_the_eviction_loop_is_bounded(store: Store, caplog):
+    # given
+    users = Users(store.db)
+    users.upsert_sso(ALICE, 'Alice', 'viewer', verified=True)
+
+    class Endless:
+        def find_one_and_update(self, *args, **kwargs):
+            return {'_id': 'someone@example.com'}
+
+    real = users.col
+    users.col = Endless()
+
+    # when
+    with caplog.at_level(logging.WARNING):
+        gone = users.evict_identity(ALICE, [ISSUER], SUB)
+    users.col = real
+
+    # then
+    assert len(gone) == 10
+    assert any('evict' in r.getMessage() or 'identity' in r.getMessage() for r in caplog.records)
+
+
+def offline_auth(store: Store, fetch):
+    signin = signin_of(store)
+    provider = OidcProvider(ISSUER, {}, fetch)
+    return McpAuth(signin.settings, SimpleNamespace(provider=lambda: provider), signin, 'https://skopax.example.com'), provider
+
+
+def test_start_up_with_an_unreachable_provider_never_fetches_and_still_builds_the_index(store: Store):
+    # given
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        raise OidcError('discovery', 'unreachable')
+
+    auth, _ = offline_auth(store, fetch)
+    users = Users(store.db)
+    holder(users, ALICE)
+    holder(users, BOB)
+
+    # when
+    known = auth.issuers_offline()
+    users.ensure_indexes(known or ())
+
+    # then
+    assert known is None and asked == []
+    assert identity_of(users, ALICE) is None and identity_of(users, BOB) is None
+    holder(users, ALICE)
+    with pytest.raises(DuplicateKeyError):
+        holder(users, BOB)
+
+
+def test_the_later_pass_normalises_an_alias_pair_once_discovery_has_succeeded(store: Store):
+    # given
+    doc = {'issuer': ISSUER, 'authorization_endpoint': ISSUER + '/auth', 'token_endpoint': ISSUER + '/token', 'jwks_uri': ISSUER + '/keys'}
+    auth, provider = offline_auth(store, lambda url: doc)
+    users = Users(store.db)
+    users.ensure_indexes(())
+    holder(users, ALICE)
+    users.col.update_one({'_id': ALICE}, {'$set': {'ssoIdentity.iss': ALIAS}})
+    users.upsert_sso(BOB, 'Bob', 'viewer', verified=True)
+    users.col.update_one({'_id': BOB}, {'$set': {'ssoIdentity': {'iss': ISSUER, 'sub': 'bob-subject'}}})
+    before = auth.issuers_offline()
+    auth.settings = dataclasses.replace(auth.settings, mcp_issuer=ALIAS)
+
+    # when
+    provider.endpoints()
+    known = auth.issuers_offline()
+    users.clear_shared_identities(known)
+    users.clear_shared_identities(known)
+
+    # then
+    assert before is None and known == (ALIAS, ISSUER)
+    assert identity_of(users, ALICE) == {'iss': ISSUER, 'sub': SUB}
+    assert identity_of(users, BOB) == {'iss': ISSUER, 'sub': 'bob-subject'}
+
+
+def test_a_clear_that_hits_a_duplicate_key_does_not_stop_start_up(store: Store, caplog):
+    # given
+    users = Users(store.db)
+
+    def clashing(*args):
+        raise DuplicateKeyError('E11000 duplicate key', 11000)
+
+    users.clear_shared_identities = clashing
+
+    # when
+    with caplog.at_level(logging.WARNING):
+        users.ensure_indexes((ISSUER, ALIAS))
+
+    # then
+    assert any('index' in r.getMessage() for r in caplog.records)

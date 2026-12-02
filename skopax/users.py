@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable
 
 from pymongo import ASCENDING, ReturnDocument
-from pymongo.errors import DuplicateKeyError, PyMongoError
+from pymongo.errors import DuplicateKeyError, OperationFailure, PyMongoError
 
 from skopax import clock
 from skopax.actors import is_token
@@ -16,6 +16,11 @@ from skopax.errkind import Authored, kind as error_kind
 from skopax.messages import msg
 
 log = logging.getLogger('skopax.users')
+
+IDENTITY_INDEX = 'sso_identity_unique'
+BIND_TRIES = 2
+EVICT_MAX = 10
+DUPLICATE_KEY_CODE = 11000
 
 ROLES = ('viewer', 'operator', 'admin')
 SOURCES = ('local', 'sso')
@@ -259,8 +264,37 @@ class Users:
         self.actions = db['actions']
         self.now = now
 
-    def ensure_indexes(self) -> None:
+    def ensure_indexes(self, issuers: tuple[str, ...] = ()) -> None:
         self.col.create_index([('role', ASCENDING), ('disabled', ASCENDING)])
+        for _ in range(BIND_TRIES):
+            try:
+                self.clear_shared_identities(issuers)
+            except PyMongoError as e:
+                log.warning('%s', f'Single sign-on identities were not cleared before the index build ({error_kind(e)}); trying again')
+                continue
+            try:
+                self.col.create_index([('ssoIdentity.iss', ASCENDING), ('ssoIdentity.sub', ASCENDING)], unique=True, sparse=True, name=IDENTITY_INDEX)
+                return
+            except OperationFailure as e:
+                if e.code != DUPLICATE_KEY_CODE and not isinstance(e, DuplicateKeyError):
+                    raise
+        log.warning('%s', 'The unique index on single sign-on identities was not built because accounts still share one; an identity is still moved on every sign-in, and the index is tried again at the next start.')
+
+    def clear_shared_identities(self, issuers: tuple[str, ...] = ()) -> list[str]:
+        listed = list(issuers)
+        canonical = listed[-1] if listed else None
+        mapped = {'$cond': [{'$in': ['$ssoIdentity.iss', listed]}, canonical, '$ssoIdentity.iss']} if listed else '$ssoIdentity.iss'
+        shared = self.col.aggregate([{'$match': {'ssoIdentity.sub': {'$type': 'string'}}},
+                                     {'$group': {'_id': {'iss': mapped, 'sub': '$ssoIdentity.sub'}, 'ids': {'$push': '$_id'}, 'n': {'$sum': 1}}},
+                                     {'$match': {'n': {'$gt': 1}}}])
+        gone: list[str] = []
+        for group in list(shared):
+            cleared = self.col.update_many({'_id': {'$in': group['ids']}}, {'$unset': {'ssoIdentity': ''}}).modified_count
+            gone.extend(group['ids'])
+            log.warning('%s', f'{cleared} accounts held the same single sign-on identity; it was cleared from all of them and is stored again at their next sign-in')
+        if canonical is not None:
+            self.col.update_many({'ssoIdentity.iss': {'$in': listed, '$ne': canonical}}, {'$set': {'ssoIdentity.iss': canonical}})
+        return gone
 
     def count(self, active_only: bool = False) -> int:
         return self.col.count_documents({'disabled': False} if active_only else {})
@@ -486,15 +520,38 @@ class Users:
             raise InvalidUser(msg('access.unknown_user'))
         return public(after)
 
-    def bind_identity(self, email: str, iss: str, sub: str, issuers: tuple[str, ...] = ()) -> None:
+    def bind_identity(self, email: str, iss: str, sub: str, issuers: tuple[str, ...] = (), canonical: str | None = None) -> list[str]:
         if not iss or not sub:
-            return
+            return []
         key = str(email or '').strip().lower()
-        bound = self.col.update_one({'_id': key, 'source': 'sso', 'disabled': {'$ne': True}, 'opened': {'$ne': False}, 'ssoIdentity': {'$ne': {'iss': iss, 'sub': sub}}},
-                                    {'$set': {'ssoIdentity': {'iss': iss, 'sub': sub}}})
-        if bound.modified_count:
-            same = list(dict.fromkeys((iss, *issuers))) if iss in issuers else [iss]
-            self.col.update_many({'_id': {'$ne': key}, 'source': 'sso', 'ssoIdentity.sub': sub, 'ssoIdentity.iss': {'$in': same}}, {'$unset': {'ssoIdentity': ''}})
+        identity = {'iss': canonical if canonical and iss in issuers else iss, 'sub': sub}
+        open_account = {'_id': key, 'source': 'sso', 'disabled': {'$ne': True}, 'opened': {'$ne': False}, 'ssoIdentity': {'$ne': identity}}
+        if self.col.find_one(open_account, {'_id': 1}) is None:
+            return []
+        same = list(dict.fromkeys((iss, *issuers))) if iss in issuers else [iss]
+        moved: list[str] = []
+        for _ in range(BIND_TRIES):
+            moved.extend(self.evict_identity(key, same, sub))
+            try:
+                before = self.col.find_one_and_update(open_account, {'$set': {'ssoIdentity': identity}}, projection={'ssoIdentity': 1})
+            except DuplicateKeyError:
+                continue
+            if before is not None and before.get('ssoIdentity'):
+                moved.append(key)
+            return list(dict.fromkeys(moved))
+        log.warning('%s', f'The single sign-on identity of {key} was not stored: another account took it at the same time; the sign-in goes on without it')
+        return list(dict.fromkeys(moved))
+
+    def evict_identity(self, key: str, issuers: list[str], sub: str) -> list[str]:
+        gone: list[str] = []
+        other = {'_id': {'$ne': key}, 'source': 'sso', 'ssoIdentity.sub': sub, 'ssoIdentity.iss': {'$in': issuers}}
+        for _ in range(EVICT_MAX):
+            taken = self.col.find_one_and_update(other, {'$unset': {'ssoIdentity': ''}}, projection={'_id': 1})
+            if taken is None:
+                return gone
+            gone.append(taken['_id'])
+        log.warning('%s', f'More than {EVICT_MAX} accounts held one single sign-on identity; only that many were cleared in this step')
+        return gone
 
     def open_sso(self, email: str) -> dict | None:
         key = str(email or '').strip().lower()

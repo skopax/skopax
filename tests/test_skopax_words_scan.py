@@ -1,6 +1,8 @@
 import logging
 import time
 
+import pytest
+from pydantic import ValidationError
 from pymongo.errors import PyMongoError
 
 from tests.conftest import anomaly, state
@@ -249,9 +251,11 @@ def test_a_slack_known_click_marks_its_reason_as_skopax_wording_and_take_carries
 def test_a_reason_from_the_page_or_the_api_is_never_taken_as_skopax_wording(store: Store):
     # given
     seeded_past(store)
-    body = ActionIn.model_validate({'type': 'known', 'key': PAST, 'reason': 'known noise', actions.PRESET: True, 'preset': True})
+    body = ActionIn.model_validate({'type': 'known', 'key': PAST, 'reason': 'known noise'})
 
     # when
+    with pytest.raises(ValidationError):
+        ActionIn.model_validate({'type': 'known', 'key': PAST, 'reason': 'known noise', actions.PRESET: True, 'preset': True})
     actions.apply(store, body.model_dump(exclude_none=True) | {'requestedBy': 'alice@example.com'})
     b = box(store)
     b.call('past_cards', {'key': PAST})

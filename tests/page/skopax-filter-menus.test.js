@@ -82,7 +82,7 @@ async function statusHasNoSeverityAndSeverityIsItsOwnMenuWithCounts() {
   assert.deepStrictEqual(status, ['All', 'Open', 'In progress', 'Done', 'Muted', 'Stopped firing', 'Investigating', 'Investigated', 'Recurring', 'Archived', 'Closed']);
   assert.strictEqual(sections, 0, 'one list of states needs no section heading');
   assert.deepStrictEqual(severity, [['sev:all', 'All', '4'], ['sev:crit', 'Critical', '1'], ['sev:high', 'High', '1'], ['sev:warn', 'Warning', '2']]);
-  assert.deepStrictEqual(names, ['Status: Open 4', 'Severity', 'Tags', 'Assignee', 'Type']);
+  assert.deepStrictEqual(names, ['Status: Open 4', 'Severity', 'State', 'Tags', 'Assignee', 'Type']);
   assert.deepStrictEqual(checked(doc, 'sev'), ['sev:all']);
   assert.deepStrictEqual(errors, []);
   w.close();

@@ -483,8 +483,17 @@ def typo_card(url: str, typos: list[dict]) -> dict:
     what = (f'{len(typos)} typo{"s" if len(typos) > 1 else ""} on {url}: {listed(typos, typo_line)}. '
             'Found by the page scan; the card clears when the wrong text is gone from the page.')
     x = anomaly(PASS, TYPOS, NS, page, '', 'warn', len(typos), None, None, '', 'Typos', what, 1, f'WARN {page} typos: {len(typos)}')
-    x.update(key=f'{TYPOS}|{page}', ranKey=f'{PASS}:{base_of(url)}', url=url, findings=[public(t) for t in typos])
+    x.update(key=f'{TYPOS}|{page}', ranKey=f'{PASS}:{base_of(url)}', url=url, findings=[public(t) for t in typos], businessAnySev=True)
     return x
+
+
+def card_text(card: dict) -> str | None:
+    if not str(card.get('key') or '').startswith(f'{TYPOS}|'):
+        return None
+    found = [t for t in card.get('findings') or [] if isinstance(t, dict) and t.get('wrong') and t.get('fix')]
+    if not found:
+        return None
+    return f'Typos on {card.get("svc") or short(str(card.get("url") or ""))}: ' + listed(found, lambda t: f'"{t["wrong"]}" -> "{t["fix"]}"')
 
 
 def layout_card(url: str, issues: list[dict]) -> dict:

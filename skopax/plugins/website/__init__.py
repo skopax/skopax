@@ -186,7 +186,7 @@ PLUGIN = Plugin(
             'Optionally link your Umami instance in Umami instance so the page scan reads the busiest paths. Test connection reads the page, then the browser.',
         ),
         docs='https://github.com/chromedp/docker-headless-shell', docs_label='chromedp headless-shell image'),
-    test=test,
+    test=test, card_text=pagescan.card_text,
     checks=(Check(pagescan.PASS, 'Page scan', 300, 0, (pagescan.PASS,), pagescan.scan, tool=pagescan.TOOL, sections=(pagescan.SECTION,), section_help=SCAN_HELP,
                   timeout=pagescan.TIMEOUT_S, background=True),
             Check(pagescan.DIGEST, 'Page scan digest', 3600, 75, (pagescan.DIGEST,), pagescan.digest, sections=(pagescan.DIGEST_SECTION,), section_help=DIGEST_HELP)),

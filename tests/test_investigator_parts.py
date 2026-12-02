@@ -778,3 +778,104 @@ def test_a_card_whose_runs_keep_being_abandoned_waits_six_hours_and_stops_after_
 
     # then
     assert keys == ['a', 'c']
+
+
+def busy_history(n=300):
+    return [ev(f'busy-{i}', 'cleared', T0 - 60 - i) for i in range(n)]
+
+
+def test_a_fresh_card_whose_event_left_the_history_is_still_picked_from_its_own_start():
+    # given
+    st = {'anomalies': [card('a', firstSeen=iso(T0 - 2 * HOUR))], 'history': busy_history()}
+
+    # when
+    picked, late = select.plan(st, 'live', [], T0, 5)
+
+    # then
+    assert [a['key'] for a in picked] == ['a'] and late == frozenset()
+
+
+def test_a_card_whose_event_left_the_history_is_caught_up_within_48_hours_and_not_after():
+    # given
+    st = {'anomalies': [card('a', firstSeen=iso(T0 - 20 * HOUR)), card('b', firstSeen=iso(T0 - 49 * HOUR))], 'history': busy_history()}
+
+    # when
+    picked, late = select.plan(st, 'live', [], T0, 5)
+
+    # then
+    assert [a['key'] for a in picked] == ['a'] and late == frozenset({'a'})
+
+
+def test_the_event_time_of_a_card_outside_the_history_is_the_latest_of_its_start_and_marks():
+    # given
+    st = {'anomalies': [card('esc', firstSeen=iso(T0 - 30 * HOUR), pushedAt=iso(T0 - 2 * HOUR), pushedSev='crit'),
+                        card('back', firstSeen=iso(T0 - 30 * HOUR), resolvedBackAt=iso(T0 - 3 * HOUR)),
+                        card('stale', firstSeen=iso(T0 - 2 * HOUR), pushedAt=iso(T0 - 30 * HOUR))],
+          'history': busy_history()}
+
+    # when
+    picked, late = select.plan(st, 'live', [], T0, 5)
+
+    # then
+    assert sorted(a['key'] for a in picked) == ['back', 'esc', 'stale'] and late == frozenset()
+
+
+def test_a_reopened_card_outside_the_history_cools_like_a_reopened_event():
+    # given
+    st = {'anomalies': [card('again', firstSeen=iso(T0 - 9 * HOUR), resolvedBackAt=iso(T0 - 9 * HOUR)), card('plain', firstSeen=iso(T0 - 9 * HOUR)),
+                        card('up', firstSeen=iso(T0 - 20 * HOUR), pushedAt=iso(T0 - 9 * HOUR), pushedSev='crit')],
+          'history': busy_history()}
+    runs = [{'keys': [k], 'startedAt': iso(T0 - 30 * HOUR), 'outcome': 'done', 'trigger': 'cards'} for k in ('again', 'plain', 'up')]
+
+    # when
+    keys = sorted(a['key'] for a in select.eligible(st, 'live', runs, T0, 5))
+
+    # then
+    assert keys == ['up']
+
+
+def test_the_history_event_wins_over_the_card_start_and_the_order_stays_fresh_then_late():
+    # given
+    st = {'anomalies': [card('late-crit', 'crit', firstSeen=iso(T0 - 40 * HOUR)), card('fresh', firstSeen=iso(T0 - 600)), card('gone', firstSeen=iso(T0 - 600))],
+          'history': [ev('fresh', at=T0 - 5 * HOUR), ev('gone', at=T0 - 50 * HOUR)]}
+
+    # when
+    picked, late = select.plan(st, 'live', [], T0, 5)
+
+    # then
+    assert [a['key'] for a in picked] == ['fresh', 'late-crit'] and late == frozenset({'late-crit'})
+
+
+def test_an_untriaged_reopen_with_no_flags_cools_but_a_card_never_investigated_is_picked():
+    # given
+    st = {'anomalies': [card('flap', firstSeen=iso(T0 - 9 * HOUR)), card('fresh', firstSeen=iso(T0 - 9 * HOUR))], 'history': busy_history()}
+    runs = [{'keys': ['flap'], 'startedAt': iso(T0 - 30 * HOUR), 'outcome': 'done', 'trigger': 'cards'}]
+
+    # when
+    keys = [a['key'] for a in select.eligible(st, 'live', runs, T0, 5)]
+
+    # then
+    assert keys == ['fresh']
+
+
+def test_a_card_that_escalated_after_a_reopen_is_not_cooled_when_outside_the_history():
+    # given
+    st = {'anomalies': [card('up', firstSeen=iso(T0 - 20 * HOUR), pushedAt=iso(T0 - 9 * HOUR), pushedSev='crit')], 'history': busy_history()}
+    runs = [{'keys': ['up'], 'startedAt': iso(T0 - 30 * HOUR), 'outcome': 'done', 'trigger': 'cards'}]
+
+    # when
+    keys = [a['key'] for a in select.eligible(st, 'live', runs, T0, 5)]
+
+    # then
+    assert keys == ['up']
+
+
+def test_a_malformed_start_on_a_card_that_is_never_picked_does_not_abort_the_pass():
+    # given
+    st = {'anomalies': [card('bad', firstSeen='not-a-time', muted='x'), card('ok', firstSeen=iso(T0 - 2 * HOUR))], 'history': busy_history()}
+
+    # when
+    keys = [a['key'] for a in select.eligible(st, 'live', [], T0, 5)]
+
+    # then
+    assert keys == ['ok']

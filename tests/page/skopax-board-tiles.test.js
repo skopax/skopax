@@ -93,7 +93,7 @@ async function theTileHoldsNoStatusTagAndTheDrawerSaysTheStatusOnce(lang) {
 
   //then
   assert.deepStrictEqual(footTags, [0, 0, 0], 'the tile footer holds no stopped or investigated tag');
-  assert.deepStrictEqual(topLine, ['sev', 'tile-num', 'tile-age', 'tile-asg'], 'the top line has severity, number, age and the owner');
+  assert.deepStrictEqual(topLine, ['sev', 'tile-num', 'tile-stopped', 'tile-age', 'tile-asg'], 'the top line has severity, number, the stopped mark, age and the owner');
   assert.strictEqual(initials, 'AM', 'owner initials');
   assert.strictEqual(drawerBadge, words.badge, 'the drawer header says the status once');
   assert.ok(drawerLine.includes(words.wait) && drawerLine.includes(LONG_NAME) && !drawerLine.startsWith(words.badge), 'the line under it adds the wait and the owner without repeating the status: ' + drawerLine);

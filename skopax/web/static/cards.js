@@ -908,6 +908,15 @@ function tileRun(a) {
   if (a.triage !== 'investigating' || boardColumn(a) !== 'open') return '';
   return '<span class="tag ' + TRI.investigating[1] + ' tri-inv" title="' + esc('The investigator is on it') + '">' + runIndHtml(runFor(a.key)) + esc(TRI.investigating[0]) + '</span>';
 }
+function stoppedText(a) { return a.live !== false && a.status === 'cleared' ? clearedWord(a, true) + (a.clearedAt ? ' ' + daytime(a.clearedAt) : '') : ''; }
+function stoppedMark(a) {
+  var t = stoppedText(a);
+  return t ? '<span class="tile-stopped" aria-hidden="true">' + esc(t) + '</span>' : '';
+}
+function stoppedSr(a) {
+  var t = stoppedText(a);
+  return t ? '<span class="tile-stopped-sr">' + esc(t) + '</span>, ' : '';
+}
 function tile(a) {
   var b = el('div', 'tile ' + (SEV[a.sev] || SEV.info)[1]);
   b.dataset.key = a.key;
@@ -916,8 +925,8 @@ function tile(a) {
   var where = a.cluster && !svcFromCluster(a) ? ' \u00b7 instance ' + a.cluster : '';
   var hint = svcName(a) + ' / ' + a.label + where + (a.num ? ' \u00b7 #' + a.num : '') + ' \u00b7 opens the card' + (lock ? '' : '; drag it to another column to change its status');
   var who = a.owner ? '<span class="tile-asg" role="img" aria-label="' + esc('Assignee: ' + ownerName(a.owner)) + '" title="' + esc('Assigned to ' + a.owner) + '">' + esc(ownerName(a.owner).split(/[._-]/).map(function (p) { return p.charAt(0); }).join('').slice(0, 2).toUpperCase()) + '</span>' : '';
-  b.innerHTML = '<span class="tile-top">' + sev(a.sev) + (a.num ? '<span class="tile-num">#' + esc(a.num) + '</span>' : '') + warnMark(a) + '<span class="tile-age">' + esc(ageShort(a.firstSeen)) + '</span>' + who + '</span>' +
-    '<button type="button" class="tile-open" aria-haspopup="dialog" title="' + esc(hint) + '"><span class="sr"><span>' + esc((SEV[a.sev] || [a.sev])[0]) + '</span>, ' + (a.num ? '<span>#' + esc(a.num) + '</span>, ' : '') + '<span class="tile-age-sr">' + esc(ageShort(a.firstSeen)) + '</span>, ' + warnSr(a) + '</span>' + (cardTitle(a) ? '<span class="tile-svc tile-title">' + esc(cardTitle(a)) + '</span><span class="tile-sig">' + esc(svcLabel(a) + where) + '</span>'
+  b.innerHTML = '<span class="tile-top">' + sev(a.sev) + (a.num ? '<span class="tile-num">#' + esc(a.num) + '</span>' : '') + warnMark(a) + stoppedMark(a) + '<span class="tile-age">' + esc(ageShort(a.firstSeen)) + '</span>' + who + '</span>' +
+    '<button type="button" class="tile-open" aria-haspopup="dialog" title="' + esc(hint) + '"><span class="sr"><span>' + esc((SEV[a.sev] || [a.sev])[0]) + '</span>, ' + (a.num ? '<span>#' + esc(a.num) + '</span>, ' : '') + '<span class="tile-age-sr">' + esc(ageShort(a.firstSeen)) + '</span>, ' + stoppedSr(a) + warnSr(a) + '</span>' + (cardTitle(a) ? '<span class="tile-svc tile-title">' + esc(cardTitle(a)) + '</span><span class="tile-sig">' + esc(svcLabel(a) + where) + '</span>'
       : '<span class="tile-svc">' + esc(svcName(a)) + '</span>' + (svcReal(a.label) && svcReal(a.label) !== svcName(a) ? '<span class="tile-sig">' + esc(a.label + where) + '</span>' : where ? '<span class="tile-sig">' + esc(where.slice(3)) + '</span>' : '')) + '</button>' +
     '<span class="tile-foot">' + tileRun(a) + bizTags(a) + (draftOf(a) && !draftSent(a) ? '<span class="tag k-act">Slack draft</span>' : '') + (recurs(a) ? '<span class="tag k-warn">Recurring</span>' : '') + '</span>';
   b.addEventListener('click', function () { openDrawer(a.key); cardUrl(a, true); });
@@ -1070,10 +1079,10 @@ function wireDrop(col) {
 }
 var FB_SEARCH_AT = 8;
 var FB_STATES = ['all', 'open', 'progress', 'taken', 'muted', 'cleared', 'investigating', 'dived', 'recurring', 'archived', 'closed'];
-var FB_GROUPS = [{g: 'status', name: 'Status', one: true}, {g: 'sev', name: 'Severity', one: true}, {g: 'tags', name: 'Tags', search: 'Search tags'}, {g: 'who', name: 'Assignee', search: 'Search people'}, {g: 'type', name: 'Type'}];
+var FB_GROUPS = [{g: 'status', name: 'Status', one: true}, {g: 'sev', name: 'Severity', one: true}, {g: 'state', name: 'State', one: true}, {g: 'tags', name: 'Tags', search: 'Search tags'}, {g: 'who', name: 'Assignee', search: 'Search people'}, {g: 'type', name: 'Type'}];
 var FB_CHEV = '<svg class="fb-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="6 9 12 15 18 9"/></svg>';
 var FB = {};
-function fbGroupOf(p) { return isTagF(p) ? 'tags' : isSevF(p) ? 'sev' : isWhoF(p) ? (p === 'who:me' ? '' : 'who') : 'type'; }
+function fbGroupOf(p) { return isTagF(p) ? 'tags' : isSevF(p) ? 'sev' : isStateF(p) ? 'state' : isWhoF(p) ? (p === 'who:me' ? '' : 'who') : 'type'; }
 var FB_DESC = 0;
 function fbParts(g) { return fParts(typeF).filter(function (p) { return fbGroupOf(p) === g; }); }
 function fbStatusOn() { return (filter !== 'open' || openPinned()) && filter !== 'svc' && !boardAll(); }
@@ -1125,8 +1134,8 @@ function pickFilter(id) {
   setFilter(c && c.id === filter && c.seg !== 'anom-chips' ? 'open' : id);
 }
 function fbPick(f, it) {
-  if (f.def.g === 'sev') {
-    setType(it.dataset.type === 'sev:all' ? fParts(typeF).filter(function (p) { return !isSevF(p); }).join('+') : toggledF(it.dataset.type));
+  if (f.def.g === 'sev' || f.def.g === 'state') {
+    setType(it.dataset.type === f.def.g + ':all' ? fParts(typeF).filter(function (p) { return fbGroupOf(p) !== f.def.g; }).join('+') : toggledF(it.dataset.type));
     fbShow(f, false, true);
     return;
   }
@@ -1336,6 +1345,11 @@ function renderFilterLists(base) {
     return {id: 'sev:' + s, label: SEV[s][0], n: base.filter(function (a) { return a.sev === s; }).length, k: SEV[s][1], tip: tipT('cards of {0} severity', tx(SEV[s][0])), on: sevOf === 'sev:' + s};
   })), 'menuitemradio', 0);
   on = fbSay(FB.sev, sevOf ? [tx(typeName(sevOf))] : []) || on;
+  var stOf = fParts(typeF).filter(isStateF)[0] || '';
+  fbFill(FB.state, FB.state.m, [{id: 'state:all', label: 'All', n: base.length, tip: tx('cards whether firing or stopped'), on: !stOf},
+    {id: 'state:firing', label: STATE_NAMES['state:firing'], n: base.filter(function (a) { return typeIs(a, 'state:firing'); }).length, tip: tx('cards that are still firing'), on: stOf === 'state:firing'},
+    {id: 'state:stopped', label: STATE_NAMES['state:stopped'], n: base.filter(function (a) { return typeIs(a, 'state:stopped'); }).length, k: 'k-stopped', tip: tx('cards that stopped firing'), on: stOf === 'state:stopped'}], 'menuitemradio', 0);
+  on = fbSay(FB.state, stOf ? [tx(typeName(stOf))] : []) || on;
   var n = {};
   base.forEach(function (a) { tagIds(a).forEach(function (t) { n[t] = (n[t] || 0) + 1; }); });
   var tags = Object.keys(TAG_NAMES).map(function (id) {

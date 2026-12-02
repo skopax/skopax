@@ -212,7 +212,7 @@ function openTabPath(raw) {
   if (id === 'anoms') {
     var known = LINK_FILTERS.indexOf(sub) >= 0, given = known ? parts[2] : sub;
     var picks = String(given || '').split('+');
-    typeF = given && picks.every(function (p) { return /^(tag:|who:(u:)?|sev:)?[a-z0-9.-]{1,60}$/.test(p) && (!isSevF(p) || cardSev(p.slice(4))); }) ? picks.slice(0, F_MAX).join('+') : '';
+    typeF = given && picks.every(function (p) { return /^(tag:|who:(u:)?|sev:|state:)?[a-z0-9.-]{1,60}$/.test(p) && (!isSevF(p) || cardSev(p.slice(4))) && (!isStateF(p) || !!STATE_NAMES[p]); }) ? picks.slice(0, F_MAX).join('+') : '';
     if (known && cardSev(sub)) typeF = sevPicked(sub);
     OPEN_PINNED = known && sub === 'open';
     showTab(id);

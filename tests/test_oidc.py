@@ -125,6 +125,25 @@ def test_discovery_reads_endpoints_and_overrides_win():
     assert plain.status()['ok'] is True and plain.status()['error'] is None
 
 
+def test_the_known_issuer_answers_at_once_while_a_discovery_load_holds_the_lock():
+    # given
+    idp = FakeIdp()
+    found = Discovery(ISSUER, fetch=idp.fetch)
+    found.endpoints()
+    empty = Discovery(ISSUER, fetch=idp.fetch)
+    answers = []
+
+    # when
+    with found.lock, empty.lock:
+        reader = threading.Thread(target=lambda: answers.extend([found.known_issuer(), empty.known_issuer()]))
+        reader.start()
+        reader.join(2)
+
+    # then
+    assert not reader.is_alive()
+    assert answers == [ISSUER, None]
+
+
 def test_all_three_overrides_skip_discovery():
     # given
     idp = FakeIdp()

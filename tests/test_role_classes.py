@@ -17,7 +17,7 @@ PATTERNS = {
     'open': ('ok', 'ok', 'ok', 'ok'),
     'read': ('ok', 'ok', 'ok', 'ok'),
     'login': ('401', 'ok', 'ok', 'ok'),
-    'session': ('401', 'ok', 'ok', '401'),
+    'session': ('401', 'ok', 'ok', '403'),
     'operator': ('401', '403', 'ok', 'ok'),
     'admin': ('401', '403', '403', 'ok'),
     'machine': ('401', '401', '401', 'ok'),
@@ -239,7 +239,7 @@ BODIES = {('POST', '/api/me/password'): {'current': 'correct horse battery', 'ne
           ('PUT', '/api/admin/mcp-tools/instances/{name}/scope'): {'id': 'f1'},
           ('PUT', '/api/admin/sso'): {},
           ('POST', '/api/admin/sso/test'): {}}
-REFUSALS = {msg('access.login_first'), msg('access.token_invalid'), msg('access.need_operator'), msg('access.need_admin'), msg('access.token_role'), msg('password.needs_session'),
+REFUSALS = {msg('access.login_first'), msg('access.token_invalid'), msg('access.need_operator'), msg('access.need_admin'), msg('access.token_role'), msg('password.needs_session'), msg('access.page_only'),
             msg('mcp.login_first'), msg('mcp.token_invalid')}
 
 
