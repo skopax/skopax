@@ -335,7 +335,7 @@ def test_the_tool_lists_kept_notices_with_ended_ones_and_filters_by_since_and_te
 
     # then
     assert [r['summary'] for r in day] == ['Upgrade of db-a', 'Deploy freeze']
-    assert [r['active'] for r in day] == [True, False] and day[0]['by'] == 'alice' and day[0]['scope'] == ['db-a'] and day[0]['permalink'].startswith('https://example.slack.com')
+    assert [r['active'] for r in day] == [True, False] and day[0]['by'] == 'alice' and day[0]['scope'] == ['db-a'] and day[0]['permalink'] == 'https://example.slack.com/archives/C1/p1792224000000500'
     assert len(wide) == 2 and [r['summary'] for r in short] == ['Upgrade of db-a'] and [r['summary'] for r in named] == ['Deploy freeze']
 
 
