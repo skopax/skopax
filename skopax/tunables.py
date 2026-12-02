@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from pymongo import DESCENDING, ReturnDocument
 
 from skopax import advisor, brand, clock as zone_clock, jirafields, logs, settingcards, tags
-from skopax.config import ALERT_GLOB, ALERT_GLOBS_MAX, AI_PROVIDERS, DEFAULT_ROLES, JIRA_AUTO_SEVS, JIRA_BACKLINK_MODES, INVESTIGATE_MODES, ORG_ABOUT_MAX, SETTING_TEXT_MAX, SLACK_LISTEN_MODES, SLACK_POST_SEV, SLACK_POST_SEVS, SSO_CLAIM_MODES, retired_info, SSO_CLIENT_AUTH, ConfigurationError, Settings, load_settings, release_problem, resolve, TRACE_CONTENTS
+from skopax.config import WARN_LOG_MAX_SEVS, ALERT_GLOB, ALERT_GLOBS_MAX, AI_PROVIDERS, DEFAULT_ROLES, JIRA_AUTO_SEVS, JIRA_BACKLINK_MODES, INVESTIGATE_MODES, ORG_ABOUT_MAX, SETTING_TEXT_MAX, SLACK_LISTEN_MODES, SLACK_POST_SEV, SLACK_POST_SEVS, SSO_CLAIM_MODES, retired_info, SSO_CLIENT_AUTH, ConfigurationError, Settings, load_settings, release_problem, resolve, TRACE_CONTENTS
 from skopax.config import EMBED_SOURCES, GUARD_MODES, GUARD_ON_HOLD, MODEL_KEYS, SSO_BUTTON_ICONS, SSO_BUTTON_TEXT_MAX, WORKSPACE_ICONS, read_token_headers, token_headers_reason
 from skopax.contract import Plugin
 from skopax.errkind import Authored, kind as error_kind
@@ -415,6 +415,9 @@ STATIC = (
     T('core.auto-resolve-hours-crit', 'auto_resolve_hours_crit', CARDS, 'Auto-resolve cleared critical cards after (hours)', 'Closes a critical card that stopped firing and that nobody acted on after N hours; 0 turns it off for critical cards. With Business days only on, only Monday to Friday counts', 'int', 0, 720),
     T(ALERTS_WARN_KEY, 'alerts_warn', CARDS, 'Alerts kept at Warning', 'Alert names whose warning label stays Warning instead of High, such as noisy forecast alerts, separated by commas; '
       'a name may use * and ?, such as *Forecast* or CephPoolGrowthForecast, matched with case. A critical alert is never lowered', 'list', items='alert-name'),
+    T('alerts.warn-log-max', 'warn_log_max', CARDS, 'WARN log patterns: highest severity', 'The highest severity a growing WARN log pattern card can get. High keeps the built-in rules; '
+      'Warning keeps such cards on the board and investigated but never High; Info shows them only while they fire, with no investigation. ERROR patterns are not affected', 'choice', choices=WARN_LOG_MAX_SEVS,
+      choice_labels={'high': 'High', 'warn': 'Warning', 'info': 'Info'}),
     T('core.auto-resolve-hours-high', 'auto_resolve_hours_high', CARDS, 'Auto-resolve cleared high cards after (hours)', 'Closes a high card that stopped firing and that nobody acted on after N hours; 0 turns it off for high cards. '
       'Without a value of its own it follows the warning setting. With Business days only on, only Monday to Friday counts', 'int', 0, 720),
     T('core.auto-resolve-hours-warn', 'auto_resolve_hours_warn', CARDS, 'Auto-resolve cleared warning cards after (hours)', 'Closes a warning card that stopped firing and that nobody acted on after N hours; 0 turns it off for warning cards. With Business days only on, only Monday to Friday counts', 'int', 0, 720),

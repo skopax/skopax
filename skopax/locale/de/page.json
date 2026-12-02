@@ -2660,6 +2660,8 @@
   "Window of the recurring count": "Fenster der Wiederholungsz\u00e4hlung",
   "Alerts kept at Warning": "Alarme, die auf Warnung bleiben",
   "Alert names whose warning label stays Warning instead of High, such as noisy forecast alerts, separated by commas; a name may use * and ?, such as *Forecast* or CephPoolGrowthForecast, matched with case. A critical alert is never lowered": "Alarmnamen, deren Warnungs-Label Warnung bleibt statt Hoch, etwa laute Prognose-Alarme, durch Kommas getrennt; ein Name darf * und ? enthalten, etwa *Forecast* oder CephPoolGrowthForecast, mit Beachtung der Gro\u00df-/Kleinschreibung. Ein kritischer Alarm wird nie herabgestuft",
+  "WARN log patterns: highest severity": "WARN-Log-Muster: höchste Schwere",
+  "The highest severity a growing WARN log pattern card can get. High keeps the built-in rules; Warning keeps such cards on the board and investigated but never High; Info shows them only while they fire, with no investigation. ERROR patterns are not affected": "Die höchste Schwere, die eine Karte für ein wachsendes WARN-Log-Muster bekommen kann. Hoch behält die eingebauten Regeln; Warnung lässt solche Karten auf dem Board und untersucht, aber nie Hoch; Info zeigt sie nur, solange sie auslösen, ohne Untersuchung. ERROR-Muster sind nicht betroffen",
   "Moves cards to In progress when a Jira ticket names them": "Setzt Karten auf In Arbeit, wenn ein Jira-Ticket sie nennt",
   "Projects": "Projekte",
   "Projects the Create task dialog offers, separated by commas; the Infra project is added to the list by itself": "Projekte, die der Dialog Task erstellen anbietet, durch Kommas getrennt; das Infra-Projekt wird der Liste automatisch hinzugef\u00fcgt",

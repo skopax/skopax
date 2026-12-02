@@ -2576,7 +2576,7 @@ class Store:
                 lifted += self.anomalies.update_one({'_id': doc['_id'], **wanted}, {'$set': fields}).modified_count
         return lifted
 
-    def rescore_warnings(self, archived_before: str, kept: tuple[str, ...] = ()) -> int:
+    def rescore_warnings(self, archived_before: str, kept: tuple[str, ...] = (), warn_log_max: str = severity.HIGH) -> int:
         wanted = {'sev': severity.WARN, 'status': {'$in': ['open', 'cleared']}, 'triage': {'$ne': 'handled'}, 'sevSet': None, 'autoResolvedAt': None}
         lifted = 0
         with self._locked():
@@ -2586,7 +2586,7 @@ class Store:
                 if d.get('status') == 'cleared':
                     return not d.get('muted') and d.get('triage') != 'progress'
                 return not d.get('muted') or muted_at.get(d['_id'], '') >= archived_before
-            found = [d for d in self.anomalies.find(wanted) if live(d) and rescore.current({**d, 'key': d['_id']}, kept) == severity.HIGH]
+            found = [d for d in self.anomalies.find(wanted) if live(d) and rescore.current({**d, 'key': d['_id']}, kept, warn_log_max) == severity.HIGH]
             if found:
                 self._claim(None)
             for doc in found:

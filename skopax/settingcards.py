@@ -46,7 +46,7 @@ CARDS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
     'Cards': (
         ('Archive and resolve', ('cards.archive-hours', 'core.auto-resolve-hours-crit', 'core.auto-resolve-hours-high', 'core.auto-resolve-hours-warn', 'core.business-days')),
         ('Recurring', ('recurring.count', 'recurring.days')),
-        ('Alerts', ('alerts.warn',)),
+        ('Alerts', ('alerts.warn', 'alerts.warn-log-max')),
     ),
     'Jira tasks': (
         ('Projects', ('jira.projects', 'jira.project', 'jira.parent', 'jira.tech-project', 'jira.tech-assignee')),

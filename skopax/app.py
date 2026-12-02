@@ -1349,7 +1349,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
                         recurring_count=settings.recurring_count, recurring_days=settings.recurring_days, tag_rules=tags.rules(settings.tag_rules), alert_twins=settings.alert_twins, screen=screen, clusters=clusters, kind_windows=runtime.auto_windows(), maintenance_windows=maintenance_windows,
                         severity_hours={'crit': settings.auto_resolve_hours_crit, 'high': settings.auto_resolve_hours_high, 'warn': settings.auto_resolve_hours_warn},
                         business=clocks.zone() if settings.business_days else None, alerts_warn=settings.alerts_warn, follow_up_days=settings.investigate_follow_up_days,
-                        checks_run=followup.checks_can_run(investigator, settings, now))
+                        checks_run=followup.checks_can_run(investigator, settings, now), warn_log_max=settings.warn_log_max)
         if applied and applied.resolved:
             for r in applied.resolved:
                 notes.auto_resolved([r['key']], r.get('hours') or settings.auto_resolve_hours, r.get('since'), {r['key']} if r.get('event') else (), bool(r.get('businessTime')))
@@ -1767,7 +1767,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         try:
             if not store.begin_once(SEVERITY_RESCORE_MARK, iso(utc_now() - dt.timedelta(seconds=REDRAW_MARK_STALE_S))):
                 return
-            lifted = store.rescore_warnings(iso(utc_now() - dt.timedelta(hours=settings.archive_hours or 48)), settings.alerts_warn)
+            lifted = store.rescore_warnings(iso(utc_now() - dt.timedelta(hours=settings.archive_hours or 48)), settings.alerts_warn, settings.warn_log_max)
             if lifted:
                 store.add_activity(ADMIN_KIND, 'server', msg('severity.rescored_one' if lifted == 1 else 'severity.rescored', count=lifted))
             store.finish_once(SEVERITY_RESCORE_MARK)
