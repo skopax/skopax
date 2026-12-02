@@ -717,6 +717,21 @@ def test_a_card_posted_at_once_gets_no_fallback_draft_even_when_the_post_failed(
     assert {store.anomaly(k)['slackDraft']['by'] for k in ('log|a|ERROR|x', 'log|b|WARN|x')} == {'server'}
 
 
+def test_a_card_whose_event_left_the_history_is_drafted_like_one_whose_event_is_present(store: Store):
+    # given
+    store.save(state(crit(), crit('5xx|platform/other-service', firstSeen=FIRED)), None)
+    loaded = store.load()
+    busy = [{'t': '2026-10-26T06:10:00Z', 'key': f'busy-{i}', 'ev': 'cleared'} for i in range(300)]
+    present = [{'t': FIRED, 'key': FB_KEY, 'ev': 'new'}, {'t': FIRED, 'key': '5xx|platform/other-service', 'ev': 'new'}]
+
+    # when
+    with_event = [(a['key'], t) for a, t in Fallback(store, 15).due({**loaded, 'history': present}, [], FB_NOW)]
+    without = [(a['key'], t) for a, t in Fallback(store, 15).due({**loaded, 'history': busy}, [], FB_NOW)]
+
+    # then
+    assert with_event and without == with_event
+
+
 def test_fresh_cards_are_the_pushed_ones_after_the_first_pass_and_never_information():
     # given
     now = parse_iso('2026-11-12T05:17:20Z')

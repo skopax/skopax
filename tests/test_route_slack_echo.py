@@ -1225,3 +1225,19 @@ def test_a_post_made_outside_a_delivery_leaves_no_text_for_a_later_echo(store: S
     # then
     assert failed is None and routes._sent_text == {}
     assert routes.echo_entry(card, live, NOW)['id'] == live.id and 'text' not in routes.echo_entry(card, live, NOW)
+
+
+def test_the_echo_quotes_a_hostile_sentence_without_a_live_link_or_broadcast(store: Store):
+    # given
+    hostile = {'text': 'Visit https://evil.example.com and www.evil.example.org @everyone <!channel> <@U123ABC>', 'by': 'pod', 'at': AT}
+    seed(store, open_card(KEY, 'warn', tags=tag('seo'), business=hostile))
+    fake = Fake(store)
+    routes = echoing(store, fake, route('seo', SEO, tags='seo'), core=True)
+
+    # when
+    routes.deliver(store.load()['anomalies'], NOW, store.load()['anomalies'])
+
+    # then
+    [(_, text)] = fake.said
+    assert 'evil.example' not in text and 'www.evil' not in text and '@everyone' not in text and '<!channel' not in text and '<@U123ABC' not in text
+    assert 'Sent to seo on Microsoft Teams' in text

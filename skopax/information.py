@@ -3,6 +3,7 @@ import datetime as dt
 from skopax import maintenance, severity
 
 CARD_SEVS = severity.CARD_LEVELS
+MARK = 'businessAnySev'
 IN_FLIGHT = ('progress', 'handled')
 SYSTEM_TRIAGE = ('pod', 'auto')
 ENDED_KEEP_S = 24 * 3600
@@ -110,10 +111,19 @@ def regrouped(a, by_key: dict):
     return {**a, 'parent': old['parent']}
 
 
+def plug_in_marked(a, by_key: dict):
+    if not isinstance(a, dict) or MARK not in a:
+        return a
+    plain = {k: v for k, v in a.items() if k != MARK}
+    old = by_key.get(a.get('key'))
+    same = isinstance(old, dict) and old.get(MARK) is True and str(a.get('key')).startswith('page-typos|') and a.get('sig') == old.get('sig') and a.get('src') == old.get('src')
+    return {**plain, MARK: True} if same else plain
+
+
 def written_back(incoming: dict, stored: dict) -> dict:
     out = {k: v for k, v in incoming.items() if k != 'information'}
     by_key = {a.get('key'): a for a in stored.get('anomalies') or [] if isinstance(a, dict)}
-    out['anomalies'] = [regrouped(a, by_key) for a in out.get('anomalies') or []]
+    out['anomalies'] = [plug_in_marked(regrouped(a, by_key), by_key) for a in out.get('anomalies') or []]
     sent = {a.get('key') for a in out['anomalies'] if isinstance(a, dict)}
     kept = [a for a in stored.get('anomalies') or [] if is_item(a) and a.get('key') not in sent]
     if kept:

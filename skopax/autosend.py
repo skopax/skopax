@@ -9,7 +9,7 @@ from pymongo.errors import PyMongoError
 from skopax import clock, information, maintenance, severity
 from skopax.engine import ALREADY_ACTIVE, SEV_RANK, Applied, draft_current, fmt, iso as epoch_iso, parse_iso
 from skopax.errkind import Authored, kind as error_kind
-from skopax.investigator.select import EVENT_WINDOW_S, announced_twin, merged, own_findings, stamps
+from skopax.investigator.select import EVENT_WINDOW_S, announced_twin, merged, event_times, own_findings
 from skopax.messages import msg
 from skopax.postdeploy import NUMBERS_BY, SERVER_BY
 from skopax.slack import SlackError, cut
@@ -291,7 +291,7 @@ class Fallback:
         by_key = {a['key']: a for a in state.get('anomalies') or []}
         picked = []
         own = own_findings()
-        for key, fired_at in stamps(state.get('history') or []).items():
+        for key, (fired_at, _) in event_times(state).items():
             a = by_key.get(key)
             if not a or a.get('status') != 'open' or a.get('muted') or a.get('sev') != FALLBACK_SEV or merged(a, by_key) or a.get('src') in own or a.get(ALREADY_ACTIVE):
                 continue

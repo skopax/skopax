@@ -117,7 +117,7 @@ function closedToolbar() {
   return bar;
 }
 function closedRow(r) {
-  var o = closedOutcome(r.outcome), k = (SEV[r.sev] || SEV.info)[1];
+  var o = closedOutcome(r.outcome), k = (mapGet(SEV, r.sev) || SEV.info)[1];
   var row = el('div', 'cl-row ' + k);
   row.dataset.key = r.key || '';
   var num = r.num ? '<a href="#c=' + encodeURIComponent(r.num) + '" title="Opens the card in the side panel">#' + esc(r.num) + '</a>' : '<span class="muted">–</span>';

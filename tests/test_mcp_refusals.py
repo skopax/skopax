@@ -4,6 +4,7 @@ import pytest
 
 from skopax import clock as clocks
 from skopax.mcpauth import Forbidden, McpAuth, McpUser
+from skopax.mcpserver import RefusalLog
 from skopax.messages import msg
 from skopax.oidc import AuthError
 from skopax.signin import Refused
@@ -60,10 +61,10 @@ def test_a_refused_mcp_token_logs_its_kind_and_who_it_was_and_never_the_token(st
     # then
     lines = [r.getMessage() for r in caplog.records if 'mcp token refused' in r.getMessage()]
     assert res.status_code == 403 and len(lines) == 1, lines
-    assert f'kind {kind}' in lines[0] and f'sub {SUB}' in lines[0], lines
+    assert f'kind="{kind}"' in lines[0] and f'sub="{SUB}"' in lines[0], lines
     assert bearer not in caplog.text and 'Forbidden' not in lines[0]
     if kind != 'no-email':
-        assert 'email ' in lines[0]
+        assert 'email="' in lines[0]
 
 
 def test_a_missing_required_role_logs_role_missing_with_the_subject_and_email(store: Store, caplog):
@@ -79,7 +80,7 @@ def test_a_missing_required_role_logs_role_missing_with_the_subject_and_email(st
     # then
     lines = [r.getMessage() for r in caplog.records if 'mcp token refused' in r.getMessage()]
     assert res.status_code == 403 and len(lines) == 1
-    assert 'kind role-missing' in lines[0] and f'sub {SUB}' in lines[0] and f'email {PAUL}' in lines[0], lines
+    assert 'kind="role-missing"' in lines[0] and f'sub="{SUB}"' in lines[0] and f'email="{PAUL}"' in lines[0], lines
     assert bearer not in caplog.text and 'aaaa-bbbb-cccc' not in caplog.text
 
 
@@ -95,6 +96,108 @@ def test_a_token_claim_with_control_characters_cannot_split_the_log_line(store: 
 
     # then
     assert '\n' not in ''.join(r.getMessage() for r in caplog.records if 'mcp token refused' in r.getMessage())
+
+
+def test_a_self_set_claim_cannot_forge_another_field_of_the_log_line(store: Store, caplog):
+    # given
+    idp = FakeIdp()
+    client = app_client(store, idp, mcp_settings(idp))
+    forged = 'x", why="claim-false'
+    bearer = mint(idp, email=PAUL, sub=forged, roles=('PUBLIC',))
+
+    # when
+    with caplog.at_level(logging.INFO), client as c:
+        rpc(c, 'tools/list', bearer)
+
+    # then
+    lines = [r.getMessage() for r in caplog.records if 'mcp token refused' in r.getMessage()]
+    assert len(lines) == 1
+    assert lines[0].endswith('why="none"'), lines
+    assert 'sub="x\\", why=\\"claim-false"' in lines[0], lines
+    assert lines[0].count('why=') == 2
+
+
+def refusal_lines(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if 'mcp token refused' in r.getMessage()]
+
+
+def test_the_refusal_line_is_written_once_a_minute_per_kind_and_subject(caplog):
+    # given
+    now = [100.0]
+    out = RefusalLog(clock=lambda: now[0])
+    forbidden = Forbidden('x', 'y', 'unverified', SUB, PAUL, 'claim-missing')
+
+    # when
+    with caplog.at_level(logging.INFO):
+        for _ in range(5):
+            out.write(forbidden)
+        other_kind = Forbidden('x', 'y', 'disabled', SUB, PAUL, None)
+        out.write(other_kind)
+        out.write(Forbidden('x', 'y', 'unverified', 'subject-9999', PAUL, 'claim-missing'))
+
+    # then
+    assert len(refusal_lines(caplog)) == 3
+    assert all('suppressed' not in line for line in refusal_lines(caplog))
+
+
+def test_the_next_line_after_the_minute_counts_the_suppressed_ones(caplog):
+    # given
+    now = [100.0]
+    out = RefusalLog(clock=lambda: now[0])
+    forbidden = Forbidden('x', 'y', 'unverified', SUB, PAUL, 'claim-missing')
+
+    # when
+    with caplog.at_level(logging.INFO):
+        for _ in range(4):
+            out.write(forbidden)
+        now[0] += 59
+        out.write(forbidden)
+        now[0] += 2
+        out.write(forbidden)
+        now[0] += 61
+        out.write(forbidden)
+
+    # then
+    lines = refusal_lines(caplog)
+    assert len(lines) == 3
+    assert 'suppressed' not in lines[0]
+    assert lines[1].endswith('suppressed=4'), lines
+    assert 'suppressed' not in lines[2]
+
+
+def test_the_refusal_log_keeps_a_bounded_memory(caplog):
+    # given
+    now = [100.0]
+    out = RefusalLog(clock=lambda: now[0])
+
+    # when
+    with caplog.at_level(logging.INFO):
+        for n in range(5000):
+            out.write(Forbidden('x', 'y', 'unverified', f'subject-{n}', PAUL, None))
+
+    # then
+    assert len(out.seen) <= 1000
+
+
+def test_a_key_dropped_at_the_cap_still_counts_its_suppressed_lines_in_the_next_line(caplog):
+    # given
+    now = [100.0]
+    out = RefusalLog(clock=lambda: now[0], keys=3)
+
+    # when
+    with caplog.at_level(logging.INFO):
+        for _ in range(3):
+            out.write(Forbidden('x', 'y', 'unverified', 'subject-a', PAUL, None))
+        for name in ('b', 'c', 'd'):
+            out.write(Forbidden('x', 'y', 'unverified', f'subject-{name}', PAUL, None))
+        out.write(Forbidden('x', 'y', 'unverified', 'subject-e', PAUL, None))
+        out.write(Forbidden('x', 'y', 'unverified', 'subject-f', PAUL, None))
+
+    # then
+    lines = refusal_lines(caplog)
+    assert len(out.seen) <= 3
+    assert len(lines) == 6 and lines[3].endswith('suppressed=2'), lines
+    assert not any('suppressed' in line for i, line in enumerate(lines) if i != 3)
 
 
 def test_only_the_missing_role_asks_the_client_for_a_scope(store: Store):

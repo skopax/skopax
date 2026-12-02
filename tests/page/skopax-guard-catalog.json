@@ -2135,6 +2135,32 @@
    "order": 200
   },
   {
+   "key": "alerts.warn-log-max",
+   "group": "Cards",
+   "label": "WARN log patterns: highest severity",
+   "help": "The highest severity a growing WARN log pattern card can get. High keeps the built-in rules; Warning keeps such cards on the board and investigated but never High; Info shows them only while they fire, with no investigation. ERROR patterns are not affected",
+   "kind": "choice",
+   "live": true,
+   "value": "high",
+   "base": "high",
+   "default": "high",
+   "source": "default",
+   "by": null,
+   "at": null,
+   "card": "Alerts",
+   "order": 201,
+   "choices": [
+    "high",
+    "warn",
+    "info"
+   ],
+   "choiceLabels": {
+    "high": "High",
+    "warn": "Warning",
+    "info": "Info"
+   }
+  },
+  {
    "key": "core.auto-resolve-hours-high",
    "group": "Cards",
    "label": "Auto-resolve cleared high cards after (hours)",

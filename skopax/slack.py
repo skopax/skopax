@@ -407,8 +407,8 @@ class Slack:
     def delete(self, channel: str, ts: str) -> None:
         self.call('chat.delete', {'channel': channel, 'ts': ts})
 
-    def ephemeral(self, channel: str, user: str, text: str, thread_ts: str | None = None) -> None:
-        self.call('chat.postEphemeral', {'channel': channel, 'user': user, 'text': text, 'thread_ts': thread_ts})
+    def ephemeral(self, channel: str, user: str, text: str, thread_ts: str | None = None, blocks: list[dict] | None = None) -> None:
+        self.call('chat.postEphemeral', {'channel': channel, 'user': user, 'text': text, 'thread_ts': thread_ts} | ({'blocks': blocks} if blocks else {}))
 
     def react(self, channel: str, ts: str, name: str) -> bool:
         if REACTIONS_SCOPE not in self.scopes():

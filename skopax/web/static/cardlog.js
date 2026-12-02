@@ -79,7 +79,7 @@ function cardHistoryRows(c, data, runs, names) {
   if (c.sevSet && c.sevSet.at && !acts.some(function (x) { return x.type === 'severity'; })) add(c.sevSet.at, histWho(c.sevSet.by), 'Severity changed', '', {kind: 'severity', from: histTx(HIST_SEV[c.sevSet.auto] || ''), to: histTx(HIST_SEV[c.sevSet.sev] || c.sevSet.sev)});
   var p = c.slackPost;
   if (p && p.at) add(p.at, histWho(p.by), 'Posted to Slack', '', {kind: 'slack', href: p.permalink && /^https:\/\//.test(p.permalink) ? p.permalink : ''});
-  (c.teamsPosts || []).forEach(function (t) { add(t.at, histWho(t.by), routePosted(t.plugin)[0], histLabel(t.route, names), {kind: 'teams'}); });
+  (c.teamsPosts || []).filter(function (t) { return t && !t.into; }).forEach(function (t) { add(t.at, histWho(t.by), routePosted(t.plugin)[0], histLabel(t.route, names), {kind: 'teams'}); });
   if (c.clearedAt) add(c.clearedAt, 'signal', 'Stopped firing', '', {kind: 'signal'});
   var again = acts.some(function (x) { return (x.doneAt || x.requestedAt || '') < (c.firstSeen || ''); }) || !!(c.seenBefore && c.seenBefore.count);
   if (c.firstSeen) add(c.firstSeen, 'signal', again ? 'Fired again' : 'Fired', '', {kind: 'signal'});

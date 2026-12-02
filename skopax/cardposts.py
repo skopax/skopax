@@ -170,7 +170,7 @@ def notified_line(card: dict, plugin_name: Callable[[str], str], now: float) -> 
     groups: dict[str, list[str]] = {}
     for p in card.get('teamsPosts') or []:
         name = tame(p.get('route') if isinstance(p, dict) else '')
-        if name and not p.get('fixed') and stamp_delivered(p, now):
+        if name and not p.get('fixed') and not p.get('into') and stamp_delivered(p, now):
             routes = groups.setdefault(str(p.get('plugin') or ''), [])
             if name not in routes:
                 routes.append(name)

@@ -139,13 +139,15 @@ def test_access_changes_in_the_stream_are_shown_to_admins_only(store: Store):
 
         # when
         seen = {who: c.get('/api/activity', params={'limit': 50}, headers=headers).json() for who, headers in
-                (('anonymous', {}), ('viewer', viewer), ('viewer token', {'Authorization': f"Bearer {reader['token']}"}), ('bad token', {'Authorization': 'Bearer nope'}),
+                (('anonymous', {}), ('viewer', viewer), ('viewer token', {'Authorization': f"Bearer {reader['token']}"}),
                  ('admin', admin), ('admin token', AUTH))}
+        bad_token = c.get('/api/activity', params={'limit': 50}, headers={'Authorization': 'Bearer nope'})
         newest = c.get('/api/activity', params={'limit': 1}).json()
 
     # then
     kinds = {who: [r['kind'] for r in rows] for who, rows in seen.items()}
-    for who in ('anonymous', 'viewer', 'viewer token', 'bad token'):
+    assert bad_token.status_code == 401
+    for who in ('anonymous', 'viewer', 'viewer token'):
         assert 'access' not in kinds[who] and 'prom ok' in [r['text'] for r in seen[who]], who
         assert not [r for r in seen[who] if 'dana@example.com' in r['text'] or 'API token' in r['text']], who
     for who in ('admin', 'admin token'):

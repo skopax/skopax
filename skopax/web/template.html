@@ -33,7 +33,7 @@ try {
   --warn: #866800; --warn-bg: #fbf5dc;
   --info: #0a5f7d; --info-bg: #e3f4fa;
   --good: #0a6a88; --good-bg: #e3f4fa;
-  --clear: #51606c; --clear-bg: #edf2f6;
+  --clear: #51606c; --clear-bg: #edf2f6; --stop: #14693f; --stop-bg: #e4f5ea;
   --mute: #566672; --mute-bg: #eef3f7;
   --act: #46545f; --act-bg: #eef3f7;
   --by: #566672;
@@ -53,7 +53,7 @@ try {
     --hover: #1a222a; --active: #22303a; --new-fg: #6fd8f5; --new-bg: rgba(60, 200, 240, .13);
     --crit-glow: 0 0 0 1px rgba(110, 118, 240, 0.55), 0 0 16px 2px rgba(80, 88, 220, 0.45); --crit-tile-bg: linear-gradient(#161d3f, #111733); --crit-tile-line: #4b55b8; --crit-tile-line-hover: #7078dc;
     --crit: #f0857a; --crit-bg: #391f1d; --high: #ff7a2e; --high-bg: #3d2210; --warn: #ebc350; --warn-bg: #302a16; --info: #5fd0f0; --info-bg: #12303c;
-    --good: #5fd0f0; --good-bg: #12303c; --clear: #9aa8b4; --clear-bg: #1f282f; --mute: #94a1ab; --mute-bg: #1d252c; --act: #a9b6c0; --act-bg: #212b33; --by: #8a98a3;
+    --good: #5fd0f0; --good-bg: #12303c; --clear: #9aa8b4; --clear-bg: #1f282f; --stop: #6fd69a; --stop-bg: #12331f; --mute: #94a1ab; --mute-bg: #1d252c; --act: #a9b6c0; --act-bg: #212b33; --by: #8a98a3;
     --s-pod: #3987e5; --s-page: #d95926; --s-slack: #199e70; --s-assess: #c98500; --s-gate: #d55181; --s-smalltalk: #9a7ce3; --s-pagescan: #8094a8; --s-selfreview: #6aa9bb; --s-chat: #9bbf4f; --s-threadsummary: #e5675a; --s-mcp: #c97a4e; --s-guard: #6fae86;
  --g-injection: #e5675a; --g-harmful: #e8993a; --g-leak: #9a7ce3; --g-contradicted: #3987e5; --g-other: #8094a8; --g-declined: #3fb8ba;
     --p-cacheRead: #184f95; --p-input: #256abf; --p-cacheWrite5m: #3987e5; --p-cacheWrite1h: #6da7ec; --p-output: #9ec5f4; --p-webSearch: #e0a845;
@@ -69,7 +69,7 @@ try {
   --hover: #1a222a; --active: #22303a; --new-fg: #6fd8f5; --new-bg: rgba(60, 200, 240, .13);
   --crit-glow: 0 0 0 1px rgba(110, 118, 240, 0.55), 0 0 16px 2px rgba(80, 88, 220, 0.45); --crit-tile-bg: linear-gradient(#161d3f, #111733); --crit-tile-line: #4b55b8; --crit-tile-line-hover: #7078dc;
   --crit: #f0857a; --crit-bg: #391f1d; --high: #ff7a2e; --high-bg: #3d2210; --warn: #ebc350; --warn-bg: #302a16; --info: #5fd0f0; --info-bg: #12303c;
-  --good: #5fd0f0; --good-bg: #12303c; --clear: #9aa8b4; --clear-bg: #1f282f; --mute: #94a1ab; --mute-bg: #1d252c; --act: #a9b6c0; --act-bg: #212b33; --by: #8a98a3;
+  --good: #5fd0f0; --good-bg: #12303c; --clear: #9aa8b4; --clear-bg: #1f282f; --stop: #6fd69a; --stop-bg: #12331f; --mute: #94a1ab; --mute-bg: #1d252c; --act: #a9b6c0; --act-bg: #212b33; --by: #8a98a3;
   --s-pod: #3987e5; --s-page: #d95926; --s-slack: #199e70; --s-assess: #c98500; --s-gate: #d55181; --s-smalltalk: #9a7ce3; --s-pagescan: #8094a8; --s-selfreview: #6aa9bb; --s-chat: #9bbf4f; --s-threadsummary: #e5675a; --s-mcp: #c97a4e; --s-guard: #6fae86;
  --g-injection: #e5675a; --g-harmful: #e8993a; --g-leak: #9a7ce3; --g-contradicted: #3987e5; --g-other: #8094a8; --g-declined: #3fb8ba;
   --p-cacheRead: #184f95; --p-input: #256abf; --p-cacheWrite5m: #3987e5; --p-cacheWrite1h: #6da7ec; --p-output: #9ec5f4; --p-webSearch: #e0a845;
@@ -891,6 +891,9 @@ details.grp.wait > summary.grp-h .count { color: var(--crit); font-weight: 700; 
 .tile-top .sev { font-size: 0.7rem; }
 .tile-top .tile-asg { margin-left: 0; }
 .warn-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%; font-size: 0.66rem; font-weight: 700; line-height: 1; color: var(--warn); background: var(--surface); border: 1px solid var(--warn); cursor: help; }
+.tile-top { flex-wrap: wrap; row-gap: 2px; }
+.tile-stopped { flex: 0 1 auto; min-width: 0; box-sizing: border-box; padding: 0 6px; border: 1px solid var(--stop); border-radius: 3px; color: var(--stop); background: var(--stop-bg); font-size: 0.7rem; line-height: 1.25; min-height: 18px; display: inline-flex; align-items: center; overflow-wrap: anywhere; }
+.k-stopped { --c: var(--stop); --cb: var(--stop-bg); }
 .tile-num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 .tile-age { margin-left: auto; font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 .tile-svc { font-weight: 600; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

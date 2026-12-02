@@ -111,6 +111,7 @@ class SignIn:
         self.resolvers = resolvers
         self.clock = clock
         self.on_bound = on_bound
+        self.on_unbound: Callable[[str], None] = lambda email: None
         self.issuers: Callable[[], tuple[str, ...]] = lambda: ()
 
     def issuer_set(self) -> tuple[str, ...]:
@@ -118,6 +119,11 @@ class SignIn:
             return tuple(i for i in self.issuers() if isinstance(i, str) and i)
         except AuthError:
             return ()
+
+    def bind(self, email: str, claims: dict, sub: str) -> None:
+        known = self.issuer_set()
+        for gone in self.users.bind_identity(email, text_claim(claims, 'iss'), sub, known, known[-1] if known else None):
+            self.on_unbound(gone)
 
     def page(self, claims: dict, issuer: str) -> dict:
         email = address_of(claims, self.settings)
@@ -152,7 +158,7 @@ class SignIn:
             if stored is None or stored.get('disabled'):
                 raise Refused('disabled')
             if owns(claims, email):
-                self.users.bind_identity(email, text_claim(claims, 'iss'), text_claim(claims, 'sub'), self.issuer_set())
+                self.bind(email, claims, text_claim(claims, 'sub'))
             if kept is None:
                 role, role_from = choose(resolved=resolved, mapped=mapped, admin_set=admin_set_of(stored), default=self.settings.sso_default_role)
                 stored = self.users.apply_sign_in_role(email, role, role_from, seen=stored, at=self.clock())
@@ -190,24 +196,24 @@ class SignIn:
             log.warning('%s', f'The name from the identity provider was not saved for {email} ({type(e).__name__}); the sign-in goes on')
         return stored
 
-    def mcp_address(self, claims: dict) -> str:
+    def mcp_address(self, claims: dict) -> tuple[str, str | None]:
         if restricted(self.settings):
             own = text_claim(claims, 'email').strip()
             if not EMAIL.match(own):
                 raise Refused('unconfirmed', why='email-missing')
             email = own.lower()
             if owns(claims, email):
-                return email
+                return email, None
             self.bound_or_refuse('unconfirmed', claims, email)
-            return email
+            return email, 'unconfirmed'
         email = sso_email(claims)
         if email is None:
             raise Refused('no-email')
         value = claims.get('email_verified')
         if email_verified(value, bool(self.settings.sso_require_verified_email)):
-            return email
+            return email, None
         self.bound_or_refuse('unverified', claims, email)
-        return email
+        return email, 'unverified'
 
     def bound_or_refuse(self, reason: str, claims: dict, email: str) -> None:
         if claims.get('email_verified') is not None:
@@ -237,12 +243,14 @@ class SignIn:
             raise Refused(reason, why='identity-mismatch')
 
     def mcp(self, claims: dict, issuer: str) -> McpUser:
-        email = self.mcp_address(claims)
+        email, bound = self.mcp_address(claims)
         if domain_refused(email, self.settings):
             raise Refused('domain', email)
         sub = text_claim(claims, 'sub')
         try:
             existing = self.users.get(email)
+            if bound is not None:
+                self.bound_account(existing, bound)
             if existing is not None and existing.get('source') != 'sso':
                 linked = self.mcp_linked(existing, text_claim(claims, 'iss'), sub, email)
                 self.mcp_used(email)
@@ -263,6 +271,8 @@ class SignIn:
                 kept = self.last_role(existing, e)
             except Invalid as e:
                 raise Refused('resolver') from e
+            if bound is not None:
+                self.bound_account(self.users.get(email), bound)
             fresh = existing is None
             stored = existing if existing is not None else self.users.insert_sso(email, name, self.settings.sso_default_role)
             if stored is not None and stored.get('source') != 'sso':
@@ -276,12 +286,18 @@ class SignIn:
                 self.users.stamp_resolved(email, resolved, self.clock())
             wrote = self.users.stamp_first_login(email)
             if owns(claims, email):
-                self.users.bind_identity(email, text_claim(claims, 'iss'), sub, self.issuer_set())
+                self.bind(email, claims, sub)
             self.mcp_used(email, fresh or wrote)
         except PyMongoError as e:
             raise Refused('database') from e
         role = kept if kept is not None else choose(resolved=resolved, mapped=mapped, admin_set=admin_set_of(stored), default=self.settings.sso_default_role)[0]
         return McpUser(name=email, sub=sub, email=email, role=role)
+
+    def bound_account(self, doc: dict | None, reason: str) -> None:
+        if doc is None or doc.get('opened') is False:
+            raise Refused(reason, why='account-gone')
+        if doc.get('disabled'):
+            raise Refused('disabled')
 
     def mcp_used(self, email: str, seeded: bool = False) -> None:
         try:

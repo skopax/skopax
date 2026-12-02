@@ -11,6 +11,7 @@ COLOR_MIX = re.compile(r"color-mix\([^)]*\)")
 
 SEVERITY_TOKENS = {"--crit", "--crit-bg", "--crit-glow", "--crit-tile-bg", "--crit-tile-line", "--crit-tile-line-hover", "--high", "--high-bg", "--warn", "--warn-bg"}
 SERIES_PREFIXES = ("--s-", "--p-", "--g-")
+SIGNAL_TOKENS = {"--stop", "--stop-bg"}
 BRAND_MANDATED = "sso-btn-microsoft"
 NEUTRAL_SPREAD = 30
 HUE_LOW, HUE_HIGH = 185, 215
@@ -123,7 +124,7 @@ def test_the_chrome_keeps_to_blue_and_neutral():
         rest = DECL.sub("", line)
         checked = [(None, rest)]
         for name, value in declared:
-            if name in SEVERITY_TOKENS or name.startswith(SERIES_PREFIXES):
+            if name in SEVERITY_TOKENS or name in SIGNAL_TOKENS or name.startswith(SERIES_PREFIXES):
                 continue
             checked.append((name, value))
         for name, value in checked:

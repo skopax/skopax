@@ -30,7 +30,8 @@ REFUSALS = {'no-email': ('mcp.no_email', 'mcp.no_email_header'), 'unverified': (
             'not-added': ('mcp.not_allowed', 'mcp.not_allowed_header'), 'domain': ('mcp.not_allowed', 'mcp.not_allowed_header'),
             'unconfirmed': ('mcp.not_allowed', 'mcp.not_allowed_header')}
 WHY_REFUSALS = {('unverified', 'claim-missing'): ('mcp.unverified_missing', 'mcp.unverified_missing_header'), ('unverified', 'identity-mismatch'): ('mcp.unverified_missing', 'mcp.unverified_missing_header'),
-                ('unconfirmed', 'claim-missing'): ('mcp.unconfirmed_missing', 'mcp.unconfirmed_missing_header'), ('unconfirmed', 'identity-mismatch'): ('mcp.unconfirmed_missing', 'mcp.unconfirmed_missing_header'),
+                ('unconfirmed', 'claim-missing'): ('mcp.unconfirmed_missing', 'mcp.unconfirmed_missing_header'),
+                ('unverified', 'account-gone'): ('mcp.unverified_missing', 'mcp.unverified_missing_header'), ('unconfirmed', 'account-gone'): ('mcp.unconfirmed_missing', 'mcp.unconfirmed_missing_header'), ('unconfirmed', 'identity-mismatch'): ('mcp.unconfirmed_missing', 'mcp.unconfirmed_missing_header'),
                 ('unconfirmed', 'claim-false'): ('mcp.unconfirmed_false', 'mcp.unconfirmed_false_header'), ('unconfirmed', 'email-missing'): ('mcp.unconfirmed_email', 'mcp.unconfirmed_email_header')}
 
 
@@ -113,6 +114,12 @@ class McpAuth:
 
     def issuers(self) -> tuple[str, ...]:
         return tuple(dict.fromkeys(i for i in (self.issuer(), self.signon.provider().endpoints().issuer) if i))
+
+    def issuers_offline(self) -> tuple[str, ...] | None:
+        known = self.signon.provider().known_issuer()
+        if not known:
+            return None
+        return tuple(dict.fromkeys(i for i in (self.issuer(), known) if i))
 
     def user(self, token: str) -> McpUser:
         key = hashlib.sha256(token.encode()).hexdigest()

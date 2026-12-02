@@ -3,6 +3,7 @@ from collections.abc import Callable, Iterable
 
 from skopax import information, severity
 from skopax.engine import ALREADY_ACTIVE, SEV_RANK, draft_current, parse_iso
+from skopax.store import BACK_AT
 
 log = logging.getLogger('skopax.investigator.select')
 
@@ -49,6 +50,33 @@ def kinds(history: list[dict]) -> dict[str, str]:
     for e in history:
         if e.get('ev') in EVENTS and e.get('key') not in out:
             out[e['key']] = e['ev']
+    return out
+
+
+def occurrence(a: dict) -> tuple[str, str] | None:
+    marks = [(a.get('firstSeen'), 'reopened', 0), (a.get(BACK_AT), 'reopened', 2)]
+    if a.get('pushedSev') in SEV_RANK and a.get('pushedAt') and a['pushedAt'] > str(a.get('firstSeen') or ''):
+        marks.append((a['pushedAt'], 'escalated', 1))
+    try:
+        parsed = [(parse_iso(at), rank, kind, at) for at, kind, rank in marks if at]
+    except (ValueError, TypeError):
+        log.warning('card %s has an unreadable time, skipped for event picking', a.get('key'))
+        return None
+    if not parsed:
+        return None
+    _, _, kind, at = max(parsed)
+    return at, kind
+
+
+def event_times(state: dict) -> dict[str, tuple[str, str]]:
+    history = state.get('history') or []
+    stamp, kind = stamps(history), kinds(history)
+    out = {k: (t, kind[k]) for k, t in stamp.items()}
+    for a in state.get('anomalies') or []:
+        if isinstance(a, dict) and a.get('key') and a['key'] not in out and a.get('status') == 'open':
+            own_event = occurrence(a)
+            if own_event:
+                out[a['key']] = own_event
     return out
 
 
@@ -106,9 +134,9 @@ def waiting(runs: list[dict], now: float, free: int, stop: int) -> bool:
 def plan(state: dict, mode: str, runs: list[dict], now: float, limit: int, cooldown_s: float = REFIRE_COOLDOWN_S, since: float | None = None) -> tuple[list[dict], frozenset[str]]:
     by_key = {a['key']: a for a in state.get('anomalies') or []}
     fresh, late = [], []
-    kind = kinds(state.get('history') or [])
+    events = event_times(state)
     own = own_findings()
-    for key, t in stamps(state.get('history') or []).items():
+    for key, (t, kind) in events.items():
         a = by_key.get(key)
         if not a or a.get('status') != 'open' or a.get('muted') or a.get('sev') not in SEVERITIES or merged(a, by_key) or a.get('src') in own or ACCESS_KEY in str(a.get('ranKey') or ''):
             continue
@@ -127,7 +155,7 @@ def plan(state: dict, mode: str, runs: list[dict], now: float, limit: int, coold
         idle = [r for r in tried if r.get('outcome') in IDLE]
         if catching and (waiting(failed, now, MAX_FAILURES, MAX_FAILURES + 1) or waiting(idle, now, MAX_FAILURES, 2 * MAX_FAILURES)):
             continue
-        if cooling(a, kind.get(key), runs, now, cooldown_s):
+        if cooling(a, kind, runs, now, cooldown_s):
             continue
         (late if catching else fresh).append((a, t))
     fresh.sort(key=lambda x: (-SEV_RANK[x[0]['sev']], x[0].get('firstSeen') or ''))

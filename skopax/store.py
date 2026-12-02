@@ -1193,6 +1193,8 @@ class Store:
                 update['$set'][field] = value
             elif value is not None:
                 update.setdefault('$unset', {})[field] = ''
+        if by != 'pod':
+            update.setdefault('$unset', {})['recommendBy'] = ''
         if recommend is not None:
             if recommend and by == 'pod':
                 update['$set']['recommendBy'] = 'pod'
@@ -2174,6 +2176,14 @@ class Store:
         doc = self.card_history.find_one({'key': key, 'firstSeen': {'$lt': before}}, {'teamsPosts': 1}, sort=[('firstSeen', DESCENDING)])
         return [p for p in (doc or {}).get('teamsPosts') or [] if isinstance(p, dict)]
 
+    def open_naming(self, host: str, limit: int = 10) -> list[dict]:
+        found = {'$regex': re.escape(host), '$options': 'i'}
+        query = {'status': 'open', '$or': [{field: found} for field in ('_id', 'label', 'sub', 'msg')]}
+        return [_without_ids(d) for d in self.anomalies.find(query, limit=limit)]
+
+    def posted_since(self, at: str) -> list[dict]:
+        return [_without_ids(d) for d in self.anomalies.find({'status': 'open', 'teamsPosts': {'$elemMatch': {'at': {'$gte': at}}}})]
+
     def last_past_card(self, key: str) -> dict | None:
         doc = next(iter(self.card_history.find({'key': key}).sort('firstSeen', DESCENDING).limit(1)), None)
         return _without_ids(doc) if doc else None
@@ -2576,7 +2586,7 @@ class Store:
                 lifted += self.anomalies.update_one({'_id': doc['_id'], **wanted}, {'$set': fields}).modified_count
         return lifted
 
-    def rescore_warnings(self, archived_before: str, kept: tuple[str, ...] = ()) -> int:
+    def rescore_warnings(self, archived_before: str, kept: tuple[str, ...] = (), warn_log_max: str = severity.HIGH) -> int:
         wanted = {'sev': severity.WARN, 'status': {'$in': ['open', 'cleared']}, 'triage': {'$ne': 'handled'}, 'sevSet': None, 'autoResolvedAt': None}
         lifted = 0
         with self._locked():
@@ -2586,7 +2596,7 @@ class Store:
                 if d.get('status') == 'cleared':
                     return not d.get('muted') and d.get('triage') != 'progress'
                 return not d.get('muted') or muted_at.get(d['_id'], '') >= archived_before
-            found = [d for d in self.anomalies.find(wanted) if live(d) and rescore.current({**d, 'key': d['_id']}, kept) == severity.HIGH]
+            found = [d for d in self.anomalies.find(wanted) if live(d) and rescore.current({**d, 'key': d['_id']}, kept, warn_log_max) == severity.HIGH]
             if found:
                 self._claim(None)
             for doc in found:
@@ -2826,6 +2836,10 @@ class Store:
         doc = self.actions.find_one_and_update({'_id': action_id, 'cardActionApplied': {'$exists': False}}, {'$set': {'cardActionApplied': claim}},
                                                return_document=ReturnDocument.AFTER)
         return _with_id(doc) if doc else None
+
+    def came_back_offers(self, key: str, by: str, call: dict) -> list[dict]:
+        found = self.actions.find({'type': 'came-back-offer', 'status': 'done', 'key': key, 'requestedBy': by, 'cardAction': call}, sort=[('requestedAt', DESCENDING), ('_id', DESCENDING)], limit=5)
+        return [_with_id(d) for d in found]
 
     def release_card_action(self, action_id: str) -> None:
         self.actions.update_one({'_id': action_id, 'cardActionApplied.at': {'$exists': False}}, {'$unset': {'cardActionApplied': ''}})

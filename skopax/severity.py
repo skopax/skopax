@@ -39,6 +39,10 @@ LATENCY_MIN_REQUESTS = 500
 LATENCY_EPSILON = 1e-9
 
 
+def at_most(sev: str, top: str) -> str:
+    return top if rank(sev) > rank(top) else sev
+
+
 def warn_log(now: float, d1: float, d7: float) -> str:
     bases = [b for b in (d1, d7) if b]
     new = not bases and now >= WARN_LOG_NEW_MIN

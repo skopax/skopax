@@ -127,6 +127,7 @@ from skopax import migrations
 from skopax.errkind import NoAccess, Refusal, kind, text_of
 from skopax.features import BY_ID as FEATURE_BY_ID, FEATURES, Features, Locked, off_text
 from skopax.integrationview import reader_row
+from skopax.identities import IdentityPass, after_refresh_of
 from skopax.instances import AGENT_PLUGIN as KUBE_ID, InstanceExists, InstanceMissing, Instances, InvalidInstance, PluginState, SourceOwned, Writer, checks_off, node_of, ADMIN
 from skopax.registry import Registry, card_types_view, describe, locale_drops, standing_of
 from skopax.plugai import PluginAi
@@ -771,6 +772,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
 
     mcp_auth = McpAuth(settings, signon, signin, base_url, clock=clock, sessions_after=stop_time)
     signin.issuers = mcp_auth.issuers
+    signin.on_unbound = mcp_auth.forget
     pusher = Pusher(slack, settings.slack_push_user, base_url, on=lambda: features.on('push'))
     routes = Routes(store, runtime, settings, attribution=chat_attribution, base=lambda: base_url, autostart=True, only_new=True)
     jira_fields = JiraFields(jira)
@@ -1349,7 +1351,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
                         recurring_count=settings.recurring_count, recurring_days=settings.recurring_days, tag_rules=tags.rules(settings.tag_rules), alert_twins=settings.alert_twins, screen=screen, clusters=clusters, kind_windows=runtime.auto_windows(), maintenance_windows=maintenance_windows,
                         severity_hours={'crit': settings.auto_resolve_hours_crit, 'high': settings.auto_resolve_hours_high, 'warn': settings.auto_resolve_hours_warn},
                         business=clocks.zone() if settings.business_days else None, alerts_warn=settings.alerts_warn, follow_up_days=settings.investigate_follow_up_days,
-                        checks_run=followup.checks_can_run(investigator, settings, now))
+                        checks_run=followup.checks_can_run(investigator, settings, now), warn_log_max=settings.warn_log_max)
         if applied and applied.resolved:
             for r in applied.resolved:
                 notes.auto_resolved([r['key']], r.get('hours') or settings.auto_resolve_hours, r.get('since'), {r['key']} if r.get('event') else (), bool(r.get('businessTime')))
@@ -1522,7 +1524,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         outbound[0] = next((known for known in messages.languages() if known.lower() == lang.lower()), lang)
 
     runtime.languages = refresh_languages
-    runtime.after_refresh = lambda: sweeper.heal()
+    runtime.after_refresh = after_refresh_of(lambda: sweeper.heal(), lambda: identity_pass.run())
     instances.on_primary_moved = lambda plugin_id, old, new: sweeper.primary_changed(plugin_id, old, new, time.time())
     runtime.reader = lambda plugin: Reads(store, plugin, None)
     plugin_ai = PluginAi(store, None, lambda now: investigator.why_halted(now), client=anthropic_client, provider=lambda: settings.ai_provider, keys=provider_keys,
@@ -1767,7 +1769,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         try:
             if not store.begin_once(SEVERITY_RESCORE_MARK, iso(utc_now() - dt.timedelta(seconds=REDRAW_MARK_STALE_S))):
                 return
-            lifted = store.rescore_warnings(iso(utc_now() - dt.timedelta(hours=settings.archive_hours or 48)), settings.alerts_warn)
+            lifted = store.rescore_warnings(iso(utc_now() - dt.timedelta(hours=settings.archive_hours or 48)), settings.alerts_warn, settings.warn_log_max)
             if lifted:
                 store.add_activity(ADMIN_KIND, 'server', msg('severity.rescored_one' if lifted == 1 else 'severity.rescored', count=lifted))
             store.finish_once(SEVERITY_RESCORE_MARK)
@@ -1823,6 +1825,15 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         else:
             log.info(msg('setup.pending'))
 
+    def known_issuers() -> tuple[str, ...]:
+        try:
+            return mcp_auth.issuers_offline() or ()
+        except Exception as e:
+            log.warning('The sign-in issuers are not known at start (%s); stored identities are not normalised this time.', kind(e))
+            return ()
+
+    identity_pass = IdentityPass(users, known_issuers, mcp_auth.forget)
+
     def token_indexes() -> None:
         try:
             api_tokens.ensure_indexes()
@@ -1846,7 +1857,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         checked = False
         try:
             store.ensure_indexes()
-            users.ensure_indexes()
+            users.ensure_indexes(known_issuers())
             token_indexes()
             throttle.ensure_indexes()
             live.tunables.ensure_indexes()
@@ -2232,6 +2243,16 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         cookie = request.cookies.get(SESSION_COOKIE)
         user = await resolve_user(request)
         if chatui.needs_session(request.url.path) and user is None:
+            authorization = request.headers.get('authorization')
+            if bearer_token(authorization):
+                try:
+                    judged = await run_in_threadpool(gate_bearer, request, authorization)
+                except PyMongoError as e:
+                    log.error('the chat gate could not check a token, the database is not reachable: %s', kind(e))
+                    return database_down(request)
+                if judged:
+                    return JSONResponse({'detail': msg('access.page_only')}, status_code=status.HTTP_403_FORBIDDEN)
+                return JSONResponse({'detail': msg('access.token_invalid')}, status_code=status.HTTP_401_UNAUTHORIZED)
             if wants_page(request) and CHAT_PAGE.fullmatch(request.url.path):
                 return RedirectResponse(f'/login?next={quote(request.url.path)}', status_code=status.HTTP_303_SEE_OTHER)
             return JSONResponse({'detail': msg('chat.login_first')}, status_code=status.HTTP_401_UNAUTHORIZED)
@@ -2268,9 +2289,9 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         if is_open(path) or chatui.needs_session(path):
             return await call_next(request)
         try:
-            if request.method in READ_METHODS and await run_in_threadpool(public_reads):
-                return await call_next(request)
             authorization = request.headers.get('authorization')
+            if not bearer_token(authorization) and request.method in READ_METHODS and await run_in_threadpool(public_reads):
+                return await call_next(request)
             if bearer_token(authorization):
                 if await run_in_threadpool(gate_bearer, request, authorization):
                     return await call_next(request)
@@ -2360,6 +2381,14 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
 
     def signed_in(request: Request, authorization: str | None, role: str | None = None) -> str:
         return acting(request, authorization, role).name
+
+    def page_user(request: Request, authorization: str | None) -> User | None:
+        if bearer_token(authorization):
+            kept = getattr(request.state, 'bearer', None)
+            if not kept or kept[0] != authorization:
+                bearer_actor(authorization)
+            raise HTTPException(status.HTTP_403_FORBIDDEN, msg('access.page_only'))
+        return current_user(request)
 
     def require_operator(request: Request, authorization: Annotated[str | None, Header()] = None) -> str:
         return signed_in(request, authorization, 'operator')
@@ -2743,7 +2772,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     def change_password(request: Request, body: PasswordIn, authorization: Annotated[str | None, Header()] = None) -> Response:
         if get_sessions() is None:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, msg('login.failed'))
-        user = current_user(request) if not bearer_token(authorization) else None
+        user = page_user(request, authorization)
         if user is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, msg('password.needs_session'))
         if not same_origin(request):
@@ -2792,7 +2821,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
 
     @app.patch('/api/me')
     def rename_me(request: Request, body: NameIn, authorization: Annotated[str | None, Header()] = None) -> dict:
-        user = current_user(request) if not bearer_token(authorization) else None
+        user = page_user(request, authorization)
         if user is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, msg('password.needs_session'))
         if not same_origin(request):
@@ -2811,7 +2840,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         return {'name': name}
 
     def own_mail_user(request: Request, authorization: str | None) -> User:
-        user = current_user(request) if not bearer_token(authorization) else None
+        user = page_user(request, authorization)
         if user is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, msg('password.needs_session'))
         return user
@@ -3152,8 +3181,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         return RedirectResponse(share_path(chat_id), status_code=status.HTTP_303_SEE_OTHER)
 
     @app.get('/chat-continue/{chat_id}')
-    def get_chat_continue(chat_id: str, request: Request) -> Response:
-        user = current_user(request)
+    def get_chat_continue(chat_id: str, request: Request, authorization: Annotated[str | None, Header()] = None) -> Response:
+        user = page_user(request, authorization)
         if user is None:
             return RedirectResponse(f'/login?next={quote("/chat-continue/" + chat_id)}', status_code=303)
         if not chat_at_boot:

@@ -312,6 +312,12 @@ class Discovery:
                 return self.cached
             raise OidcError(self.failure.reason, self.failure.detail)
 
+    def known_issuer(self) -> str | None:
+        if len(self.overrides) == len(FIELDS):
+            return self.issuer
+        cached = self.cached
+        return cached.issuer if cached is not None else None
+
     def status(self) -> dict:
         healthy, since, error = self.health
         return {'ok': healthy is not False, 'since': since, 'error': error}
@@ -476,6 +482,9 @@ class Provider:
 
     def endpoints(self) -> Endpoints:
         return self.discovery.endpoints()
+
+    def known_issuer(self) -> str | None:
+        return self.discovery.known_issuer()
 
     def keys(self) -> SigningKeys:
         url = self.endpoints().jwks

@@ -238,7 +238,7 @@ def test_the_mcp_token_logs_carry_the_kind_only(caplog):
 
     # then
     assert (first[0]['status'], second[0]['status']) == (403, 401)
-    clean(caplog, 'token refused: kind Forbidden', 'token rejected: AuthError')
+    clean(caplog, 'token refused: kind="Forbidden"', 'token rejected: AuthError')
 
 
 def test_a_refused_mcp_token_is_answered_with_the_reason_and_never_the_exception_text():

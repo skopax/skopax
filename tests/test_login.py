@@ -529,7 +529,7 @@ def test_change_password_needs_a_session_not_a_token(store: Store):
     cross = client.post('/api/me/password', json=body, headers={'Origin': 'https://evil.example'})
 
     # then
-    assert anonymous.status_code == 401 and token_only.status_code == 401 and token_with_session.status_code == 401
+    assert anonymous.status_code == 401 and token_only.status_code == 403 and token_with_session.status_code == 403
     assert cross.status_code == 403
     assert Users(store.db).authenticate(ADMIN_EMAIL, PASSWORD) is not None
 

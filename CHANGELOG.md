@@ -2,6 +2,31 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.8.7 (2026-12-02)
+
+### Added
+
+- WARN log patterns: highest severity (`alerts.warn-log-max`, `SKOPAX_WARN_LOG_MAX`) caps growing WARN log pattern cards at High (default, unchanged), Warning or Info. ERROR patterns are never lowered, a lowered card says why, and neither escalation nor the start-up re-score lifts it past the cap. A severity set by hand is not capped.
+- A Board tile whose card stopped firing now shows a green "Stopped firing" mark with its time ("Stopped after the event" when an event caused it), and the filters get a State menu with All, Firing and Stopped firing that works on the Board and in the list and is part of the page link (`state:stopped`, `state:firing`).
+
+### Changed
+
+- A business route (Teams or Email route) now posts one message per incident: a card whose own errors and investigation name the same outside dependency host as an open card the route posted in the last 60 minutes, both starting within 60 minutes of each other, is recorded as told with that post, shown in both cards' activity, and not posted again. Shared infrastructure hosts, class paths, internal names, hand-set cards and typo cards never count, a critical card after a calmer post still posts, and a card with no readable shared host posts as always.
+- Page-scan typo cards now reach business tag routes (Teams and Email route) at any severity, so a route set to a lowest severity of Critical still gets them; a typo card with no business sentence gets a plain one from its findings, and technical tag routes and key routes keep their lowest severity. Open typo cards not yet posted to a business route are posted once after the upgrade.
+- A valid API token on a page-only route (`PATCH /api/me`, `POST /api/me/password`, `/api/me/notice-mail`, `/chat-continue/<id>` and the Chat page under `/chat`) now gets 403 "This route is for the page only; API tokens cannot use it." instead of 401 "log in first". A call with no sign-in still gets 401.
+- While Read without login is on, a GET that sends a wrong, revoked or expired token now gets 401 "missing or wrong token", as a POST does, instead of being answered as a guest. A GET with no `Authorization` header is still a guest read, and the page is not affected, since it signs in with its session cookie and never sends a token.
+- `POST /api/actions` now refuses a body with a field it does not know with 422 naming the field, so a typo such as `"hour": 4` on a mute no longer silently becomes the default 24 hours. Every field the page, the MCP tools, the chat and Slack send is still accepted.
+
+### Fixed
+
+- A Slack card button pressed after its card has fired again no longer answers only "Already applied": it says who did it and when, and when the card fired again, with a button that applies the same action to the card now. A card that is handled, muted, expired, gone or unreadable keeps the old answer.
+- Three small hardening fixes: a page link part such as `constructor` no longer reaches the page's built-in object members, bare web addresses and `@` or `<at>` mentions inside card sentences are defused in Teams, Email route and Slack echo text (the card links and route mentions stay live; an address without a scheme such as example.com is left as written), and a token that rewrites a page-scan typo card no longer keeps its business-route mark.
+- On a busy board, an open card whose new, escalated or reopened event had dropped out of the 300 events the board history keeps was never picked by the investigator, neither fresh nor in the 48 hour catch-up. All open cards are now candidates, and a card with no event in the history uses its own start, reopen or escalation time (and the matching kind for the re-fire cooldown: a card started again counts as reopened). The Slack fallback draft finds such cards the same way. Filters, ordering, limits and backoff are unchanged.
+- Storing an MCP sign-in identity is safe against races. The same identity is removed from other accounts before it is stored, and a unique index on the stored issuer and `sub` means two accounts can never hold one identity. An identity under either issuer alias of the install is stored under one canonical issuer, so the index covers both. A startup step clears an identity that two accounts already hold and builds the index without waiting for the identity provider; once the sign-in issuer is known (after the first successful discovery) a periodic step rewrites stored issuers to the canonical value and clears an alias pair. If the index still cannot be built, start-up goes on with a warning. A race that is lost is retried once, and if it is lost again the sign-in still succeeds and stores no identity, with a warning in the log.
+- An account that loses its stored identity to another account, or stores a different one, stops opening MCP with its earlier tokens at once on the pod that saw the change, and on other pods within 30 seconds.
+- The MCP refusal log line quotes every value, so an email or `sub` claim cannot pass for another field, and a pod writes at most one line a minute per kind and `sub`, with the count of lines left out in the next one.
+- A token taken only through a stored identity checks again, right before it is used, that the account still exists, is opened and is enabled, and never creates an account.
+
 ## 0.8.6 (2026-12-02)
 
 ### Added

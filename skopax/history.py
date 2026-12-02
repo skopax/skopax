@@ -690,6 +690,8 @@ def card_rows(card: dict | None, actions, activity, runs, names: dict | None = N
     if isinstance(p, dict) and p.get('at'):
         add(p['at'], hist_who(p.get('by')), 'Posted to Slack', '', kind='slack')
     for t in c.get('teamsPosts') or []:
+        if not isinstance(t, dict) or t.get('into'):
+            continue
         plugin = t.get('plugin') or 'teams'
         add(t.get('at'), hist_who(t.get('by')), HISTORY_ROUTED.get(plugin) or f'Posted by the {plugin} route', hist_label(t.get('route'), names), kind='teams')
     if c.get('clearedAt'):

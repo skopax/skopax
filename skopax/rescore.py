@@ -41,18 +41,34 @@ def requests_of(card: dict) -> float | None:
     return float(found.group(1)) if found else None
 
 
-def current(card: dict, kept: tuple[str, ...] = ()) -> str:
+def log_level(card: dict) -> str | None:
+    if card.get('src') not in LOG_SOURCES or card.get('sig') != 'log':
+        return None
+    svc, key = card.get('svc'), card.get('key')
+    if not isinstance(svc, str) or not svc or not isinstance(key, str):
+        return None
+    prefix = f'log|{svc}|'
+    if not key.startswith(prefix):
+        return None
+    return key[len(prefix):].split('|', 1)[0]
+
+
+def warn_log_card(card: dict) -> bool:
+    return log_level(card) == 'WARN'
+
+
+def current(card: dict, kept: tuple[str, ...] = (), warn_log_max: str = severity.HIGH) -> str:
     src, sig = card.get('src'), card.get('sig')
     if sig == 'alert' and src in ALERT_SOURCES:
         return alert_level(card, kept)
     if (src, sig) in HIGH_CHECKS or (src == 'pagescan' and card.get('gone')):
         return severity.HIGH
     if src in LOG_SOURCES and sig == 'log':
-        level = (str(card.get('key') or '').split('|') + ['', '', ''])[2]
+        level = log_level(card)
         if level == 'ERROR':
             return severity.HIGH
         if level == 'WARN':
-            return severity.warn_log(number(card.get('now')), number(card.get('d1')), number(card.get('d7')))
+            return severity.at_most(severity.warn_log(number(card.get('now')), number(card.get('d1')), number(card.get('d7'))), warn_log_max)
     if (src, sig) in LATENCY_CHECKS and card.get('unit') == 'ms':
         bases = [number(card.get(d)) for d in ('d1', 'd7') if card.get(d) is not None]
         return severity.latency(number(card.get('now')), max(bases) if bases else None, requests_of(card))

@@ -644,7 +644,7 @@ def test_lines_are_normalised_to_patterns(raw, pattern):
 
 def test_rescore_reads_a_loki_error_pattern_card_as_high():
     # given
-    card = {'src': 'loki', 'sig': 'log', 'key': 'log|checkout|ERROR|payment failed', 'now': 10}
+    card = {'src': 'loki', 'sig': 'log', 'svc': 'checkout', 'key': 'log|checkout|ERROR|payment failed', 'now': 10}
 
     # then
     assert rescore.current(card) == severity.HIGH

@@ -952,7 +952,7 @@ def test_the_api_needs_a_signed_in_person_and_a_mail_server_to_turn_on(store: St
     listed = client.get('/api/admin/users').json()
 
     # then
-    assert (read.status_code, write.status_code, token.status_code) == (401, 401, 401)
+    assert (read.status_code, write.status_code, token.status_code) == (401, 401, 403)
     assert shown['ready'] is False and shown['on'] is True
     assert refused.status_code == 409 and off.status_code == 200
     assert admin.status_code == 422, 'the admin user form has no field for it'

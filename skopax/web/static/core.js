@@ -41,11 +41,12 @@ function useTypes(tiles) {
   TYPE_ALIAS = alias;
   return changed;
 }
-function typeOf(a) { var t = a.sig || a.src || 'other'; return TYPE_ALIAS[t] || t; }
+function mapGet(map, k) { return Object.prototype.hasOwnProperty.call(map, k) ? map[k] : undefined; }
+function typeOf(a) { var t = a.sig || a.src || 'other'; return mapGet(TYPE_ALIAS, t) || t; }
 var TAG_NAMES = {};
 var TECH_TAGS = {developer: 'engineering has to change the code or config of a service', data: 'the data team has to change a pipeline, an Airbyte sync or a DWH table', infra: 'infrastructure has to change (cluster, network, DNS, CI/CD, database server)', analyst: 'an analyst has to decide or specify something first (a requirement, a business rule, a flow or a text)'};
 function tagIds(a) { return (a.tags || []).map(function (t) { return t.id; }); }
-function tagName(id) { return TAG_NAMES[id] || id; }
+function tagName(id) { return mapGet(TAG_NAMES, id) || id; }
 function tagBuiltin(id) { return Object.prototype.hasOwnProperty.call(TECH_TAGS, id); }
 var RENDER_EPOCH = 0;
 function bumpRender() { RENDER_EPOCH++; }
@@ -87,7 +88,7 @@ function sourceLabel(x) {
     return /^#[^\s#]+$/.test(ME_CHANNEL) ? ME_CHANNEL : 'main channel';
   }
   if (isTokenActor(by)) return 'API';
-  if (SOURCE_NAMES[s]) return SOURCE_NAMES[s];
+  if (mapGet(SOURCE_NAMES, s)) return mapGet(SOURCE_NAMES, s);
   if (s) return s;
   return by && by.indexOf('@') < 0 ? brandName() : brandName() + ' page';
 }
@@ -95,18 +96,20 @@ function isMine(a) { return !!a.owner && !!ME_USER && (personSlug(a.owner) === p
 function isWhoF(t) { return String(t).startsWith('who:'); }
 function isPersonF(t) { return String(t).startsWith('who:u:'); }
 function isSevF(t) { return String(t).startsWith('sev:'); }
+var STATE_NAMES = {'state:firing': 'Firing', 'state:stopped': 'Stopped firing'};
+function isStateF(t) { return String(t).startsWith('state:'); }
 function fParts(t) { return String(t || '').split('+').filter(Boolean); }
-function fKind(p) { return isTagF(p) ? 'tag' : isWhoF(p) ? 'who' : isSevF(p) ? 'sev' : 'type'; }
+function fKind(p) { return isTagF(p) ? 'tag' : isWhoF(p) ? 'who' : isSevF(p) ? 'sev' : isStateF(p) ? 'state' : 'type'; }
 function hasF(p) { return fParts(typeF).indexOf(p) >= 0; }
-var F_ORDER = {type: 0, who: 1, tag: 2, sev: 3}, F_MAX = 40;
+var F_ORDER = {type: 0, who: 1, tag: 2, sev: 3, state: 4}, F_MAX = 40;
 function fKinds(t) { var by = {}; fParts(t).forEach(function (p) { (by[fKind(p)] = by[fKind(p)] || []).push(p); }); return Object.keys(by).map(function (k) { return by[k]; }); }
 function toggledF(p) {
-  var me = fKind(p) === 'who', one = fKind(p) === 'sev', parts = fParts(typeF).filter(function (x) { return x !== p && !(one && fKind(x) === 'sev') && !(me && fKind(x) === 'who' && (p === 'who:me' || x === 'who:me')); });
+  var me = fKind(p) === 'who', one = fKind(p) === 'sev' || fKind(p) === 'state', parts = fParts(typeF).filter(function (x) { return x !== p && !(one && fKind(x) === fKind(p)) && !(me && fKind(x) === 'who' && (p === 'who:me' || x === 'who:me')); });
   if (!hasF(p)) { if (parts.length >= F_MAX) return typeF; parts.push(p); }
   return parts.sort(function (x, y) { return F_ORDER[fKind(x)] - F_ORDER[fKind(y)]; }).join('+');
 }
-function typeIs(a, t) { return String(t).indexOf('+') > 0 ? fKinds(t).every(function (ps) { return ps.some(function (p) { return typeIs(a, p); }); }) : isSevF(t) ? a.sev === t.slice(4) : isWhoF(t) ? (t === 'who:none' ? !a.owner : t === 'who:any' ? !!a.owner : isPersonF(t) ? !!a.owner && personSlug(a.owner) === t.slice(6) : isMine(a)) : isTagF(t) ? (t === UNTAGGED_F ? !tagIds(a).length : tagIds(a).indexOf(t.slice(4)) >= 0) : typeOf(a) === (TYPE_ALIAS[t] || t); }
-function typeName(t) { return String(t).indexOf('+') > 0 ? fParts(t).map(typeName).join(' \u00b7 ') : isSevF(t) ? (SEV[t.slice(4)] || [t.slice(4)])[0] : WHO_NAMES[t] || (isPersonF(t) ? 'Assigned to ' + t.slice(6) : isTagF(t) ? (t === UNTAGGED_F ? 'Untagged' : tagName(t.slice(4))) : TYPE_NAMES[TYPE_ALIAS[t] || t] || String(t).replace(/-/g, ' ')); }
+function typeIs(a, t) { return String(t).indexOf('+') > 0 ? fKinds(t).every(function (ps) { return ps.some(function (p) { return typeIs(a, p); }); }) : isSevF(t) ? a.sev === t.slice(4) : isStateF(t) ? (t === 'state:stopped' ? a.status === 'cleared' && a.live !== false : a.status === 'open') : isWhoF(t) ? (t === 'who:none' ? !a.owner : t === 'who:any' ? !!a.owner : isPersonF(t) ? !!a.owner && personSlug(a.owner) === t.slice(6) : isMine(a)) : isTagF(t) ? (t === UNTAGGED_F ? !tagIds(a).length : tagIds(a).indexOf(t.slice(4)) >= 0) : typeOf(a) === (mapGet(TYPE_ALIAS, t) || t); }
+function typeName(t) { return String(t).indexOf('+') > 0 ? fParts(t).map(typeName).join(' \u00b7 ') : isSevF(t) ? (mapGet(SEV, t.slice(4)) || [t.slice(4)])[0] : mapGet(STATE_NAMES, t) || mapGet(WHO_NAMES, t) || (isPersonF(t) ? 'Assigned to ' + t.slice(6) : isTagF(t) ? (t === UNTAGGED_F ? 'Untagged' : tagName(t.slice(4))) : mapGet(TYPE_NAMES, mapGet(TYPE_ALIAS, t) || t) || String(t).replace(/-/g, ' ')); }
 function typed(list) { return typeF ? list.filter(function (a) { return typeIs(a, typeF); }) : list; }
 var searchQ = '', searchBack = '';
 var ASK_MAX = 1000;
@@ -266,8 +269,8 @@ function num(v, unit) {
   if (unit === '%') return (v >= 10 ? Math.round(v) : v.toFixed(1)) + '%';
   return v === 0 ? '<span class="zero-v">0</span>' : (Math.abs(v) >= 1 ? Math.round(v).toLocaleString() : v.toFixed(2));
 }
-function sev(s) { var x = SEV[s] || [s, 'k-muted']; return '<span class="sev ' + x[1] + '">' + esc(x[0]) + '</span>'; }
-function state(s, label) { var x = SEV[s] || [s, 'k-muted']; return '<span class="state ' + x[1] + '">' + esc(label || x[0]) + '</span>'; }
+function sev(s) { var x = mapGet(SEV, s) || [s, 'k-muted']; return '<span class="sev ' + x[1] + '">' + esc(x[0]) + '</span>'; }
+function state(s, label) { var x = mapGet(SEV, s) || [s, 'k-muted']; return '<span class="state ' + x[1] + '">' + esc(label || x[0]) + '</span>'; }
 function change(a) {
   var base = Math.max(a.d1 || 0, a.d7 || 0);
   if (a.now == null) return '–';
@@ -322,7 +325,7 @@ function reqOf(s) { return s.req || s['gw-req'] || s['ing-req'] || 0; }
 function clusterTag(x) { var c = x && (x.cluster || ((D.services || []).concat(D.deploys || []).filter(function (r) { return r.cluster && r.ns === x.ns; })[0] || {}).cluster); return c ? ' (' + c + ')' : ''; }
 var LG = {};
 function srcOpenOf(srcName, filter) { return ALL.filter(function (a) { return a.status === 'open' && !a.muted && !done(a) && a.src === srcName && (!filter || filter(a)); }).sort(bySevOrd); }
-function kOf(list, has) { return !has ? 'k-muted' : list.length ? (SEV[list[0].sev] || SEV.info)[1] : 'k-ok'; }
+function kOf(list, has) { return !has ? 'k-muted' : list.length ? (mapGet(SEV, list[0].sev) || SEV.info)[1] : 'k-ok'; }
 var PLUGIN_TILES = [], SRC_TAB = {}, SOURCE_GROUPS = [], SOURCES = [];
 var WARN_PARTS = ['browser down'];
 function instWarn(v) { v = String(v || ''); return v.indexOf(' no access to ') >= 0 ? 'no access' : v.split(' \u00b7 ').slice(1).filter(function (p) { return WARN_PARTS.indexOf(p) >= 0; })[0] || ''; }
@@ -362,7 +365,7 @@ function setPlugins(list) {
 }
 function sigTags(list) {
   return list.length ? '<div class="sig-tags">' + list.map(function (a) {
-    return '<button type="button" class="tag ' + (SEV[a.sev] || SEV.info)[1] + '" data-key="' + esc(a.key) + '" title="' + esc(a.short || 'Open this anomaly') + '">' + esc(a.label || String(a.key).split('|')[2]) + '</button>';
+    return '<button type="button" class="tag ' + (mapGet(SEV, a.sev) || SEV.info)[1] + '" data-key="' + esc(a.key) + '" title="' + esc(a.short || 'Open this anomaly') + '">' + esc(a.label || String(a.key).split('|')[2]) + '</button>';
   }).join('') + '</div>' : '';
 }
 function wireTags(box) { box.querySelectorAll('.sig-tags button').forEach(function (b) { b.addEventListener('click', function () { showLinked(encodeURIComponent(b.dataset.key)); }); }); }
