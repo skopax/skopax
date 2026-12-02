@@ -251,6 +251,73 @@ async function noStatusBlockWithoutStatusData() {
   return 'an older server without status data shows the card as before';
 }
 
+const WARNING = 'Require verified email is on. Many identity providers put email_verified only in ID tokens, so MCP access tokens without it are refused unless the person has signed in on the page once with the same account. Map the claim into access tokens at the provider, or switch Require verified email off in single sign-on.';
+
+async function theVerifiedEmailWarningShowsOnlyWhenTheServerSendsIt() {
+  //given
+  const warned = await boot({sso: mcpState({warnings: ['verified-email-claim']}), items: mcpItems});
+  const plain = await boot({sso: mcpState({warnings: []}), items: mcpItems});
+  const older = await boot({sso: mcpState({}), items: mcpItems});
+
+  //when
+  await openAccess(warned);
+  await openAccess(plain);
+  await openAccess(older);
+
+  //then
+  const note = warned.doc.querySelector('#acc-mcp .acc-mcp-warn');
+  assert.strictEqual(note.textContent, WARNING);
+  assert.strictEqual(note.getAttribute('role'), 'note');
+  assert.strictEqual(plain.doc.querySelector('#acc-mcp .acc-mcp-warn'), null);
+  const both = await boot({sso: mcpState({warnings: ['restricted-email-claim']}), items: mcpItems});
+  await openAccess(both);
+  assert.strictEqual(both.doc.querySelector('#acc-mcp .acc-mcp-warn').textContent, 'MCP access tokens need email_verified, or the person must have signed in on the page once with the same account.');
+  both.close();
+  assert.strictEqual(older.doc.querySelector('#acc-mcp .acc-mcp-warn'), null);
+  [warned, plain, older].forEach((t) => { assert.deepStrictEqual(t.errors, []); t.close(); });
+  return 'the verified email warning shows only when the status carries it';
+}
+
+async function theLastRefusalShowsItsReasonAndTimeNeverAnEmail() {
+  //given
+  const at = iso(4);
+  const t = await boot({sso: mcpState({refusal: {kind: 'unverified', at}}), items: mcpItems});
+  const none = await boot({sso: mcpState({refusal: null}), items: mcpItems});
+  const unknown = await boot({sso: mcpState({refusal: {kind: 'alice@example.com <b>', at}}), items: mcpItems});
+
+  //when
+  await openAccess(t);
+  await openAccess(none);
+  await openAccess(unknown);
+
+  //then
+  const line = status(t).querySelector('.acc-mcp-refusal');
+  assert.strictEqual(line.querySelector('.acc-mcp-refusal-l').textContent, 'Last refusal');
+  assert.strictEqual(line.querySelector('.acc-mcp-refusal-kind').textContent, 'Email address not verified');
+  assert.strictEqual(line.querySelector('.acc-mcp-refusal-at').textContent, t.w.dayhmZone(at));
+  assert.strictEqual(status(none).querySelector('.acc-mcp-refusal'), null);
+  assert.strictEqual(status(unknown).querySelector('.acc-mcp-refusal-kind').textContent, 'Refused');
+  assert.ok(!/@|<b>/.test(status(unknown).textContent));
+  [t, none, unknown].forEach((x) => { assert.deepStrictEqual(x.errors, []); x.close(); });
+  return 'the last refusal shows its reason and time and a plain Refused for an unknown kind';
+}
+
+async function theWarningAndTheRefusalTranslate() {
+  //given
+  const pack = {de: {'Last refusal': 'Letzte Ablehnung', 'Email address not verified': 'E-Mail-Adresse nicht bestaetigt', [WARNING]: 'Uebersetzte Warnung'}};
+  const t = await boot({pack, sso: mcpState({warnings: ['verified-email-claim'], refusal: {kind: 'unverified', at: iso(4)}}), items: mcpItems});
+
+  //when
+  await openAccess(t);
+
+  //then
+  assert.strictEqual(t.doc.querySelector('#acc-mcp .acc-mcp-warn').textContent, 'Uebersetzte Warnung');
+  assert.strictEqual(status(t).querySelector('.acc-mcp-refusal-l').textContent, 'Letzte Ablehnung');
+  assert.strictEqual(status(t).querySelector('.acc-mcp-refusal-kind').textContent, 'E-Mail-Adresse nicht bestaetigt');
+  t.close();
+  return 'the warning and the last refusal are translated';
+}
+
 (async () => {
   console.log('PASS ' + await theStatusSaysNotSetUpAndNamesTheFirstMissingPiece());
   console.log('PASS ' + await theStatusWaitsWhenNoOneConnectedAndMarksDefaults());
@@ -259,4 +326,7 @@ async function noStatusBlockWithoutStatusData() {
   console.log('PASS ' + await thePeopleListMarksMcpOnlyAndPageAndMcp());
   console.log('PASS ' + await thePeopleBadgesTranslate());
   console.log('PASS ' + await noStatusBlockWithoutStatusData());
+  console.log('PASS ' + await theVerifiedEmailWarningShowsOnlyWhenTheServerSendsIt());
+  console.log('PASS ' + await theLastRefusalShowsItsReasonAndTimeNeverAnEmail());
+  console.log('PASS ' + await theWarningAndTheRefusalTranslate());
 })().catch((e) => { console.error('FAIL', e.message); console.error(e); process.exit(1); });

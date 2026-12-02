@@ -270,7 +270,7 @@ def test_mcp_applies_the_same_takeover_and_email_rules(store: Store):
 
     # then
     assert (local.status_code, local.json()) == (403, {'detail': msg('mcp.local_account')})
-    assert challenge(local).startswith('Bearer error="insufficient_scope"')
+    assert 'insufficient_scope' not in challenge(local) and challenge(local).startswith('Bearer error_description=')
     assert local_after == before, 'a token never writes to a local account'
     assert listed(same_subject) == VIEWER_TOOLS + OPERATOR_TOOLS, 'the bound subject runs with the stored local role'
     for name, res in {'other subject': other_subject, 'pending': pending, 'expired': expired, 'alias issuer': alias_issuer, 'bound under another issuer': other_issuer}.items():
@@ -281,7 +281,7 @@ def test_mcp_applies_the_same_takeover_and_email_rules(store: Store):
     assert (no_email.status_code, no_email.json()) == (403, {'detail': msg('mcp.no_email')})
     assert refused_after == linked_after
     assert strict.status_code == 200
-    assert (absent.status_code, absent.json()) == (403, {'detail': msg('mcp.unverified')}), 'absent is refused once the switch is on'
+    assert (absent.status_code, absent.json()) == (403, {'detail': msg('mcp.unverified_missing')}), 'absent is refused once the switch is on'
     assert verified.status_code == 200
     assert unlink.status_code == 200 and (after_unlink.status_code, after_unlink.json()) == (403, {'detail': msg('mcp.local_account')}), 'an unlink drops the cached MCP identity'
 
@@ -531,7 +531,7 @@ def test_mcp_tokens_from_before_the_sso_stop_are_refused_and_setting_writes_clea
     assert saved.status_code == 200
     assert (moved.status_code, moved.json()) == (403, {'detail': msg('mcp.role_missing', role='SKOPAX_MCP')}), 'a save on the sign-in card clears the cache'
     assert back.status_code == 200
-    assert (strict.status_code, strict.json()) == (403, {'detail': msg('mcp.unverified')}), 'an sso.* write on the settings route clears the cache'
+    assert (strict.status_code, strict.json()) == (403, {'detail': msg('mcp.unverified_missing')}), 'an sso.* write on the settings route clears the cache'
 
 
 def test_a_viewer_listing_tools_keeps_input_validation_for_everyone(store: Store, caplog):

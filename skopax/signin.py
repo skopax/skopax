@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from pymongo.errors import PyMongoError
 
-from skopax.auth import login_name, sso_email
+from skopax.auth import AuthError, login_name, sso_email
 from skopax.messages import msg
 from skopax.models import email_allowed
 from skopax.roles import ResolverError, Resolvers, choose, claim_values, last_known, mapped_role, role_map, said_down
@@ -20,9 +20,10 @@ UNAVAILABLE = ('database', 'resolver')
 
 
 class Refused(Exception):
-    def __init__(self, reason: str, email: str | None = None):
+    def __init__(self, reason: str, email: str | None = None, why: str | None = None):
         self.reason = reason
         self.email = email
+        self.why = why
         self.status = 503 if reason in UNAVAILABLE else 401
         super().__init__(reason)
 
@@ -47,6 +48,10 @@ def email_verified(value, required: bool) -> bool:
     if value is None:
         return not required
     return value is True or isinstance(value, str) and value.lower() == 'true'
+
+
+def claim_why(claims: dict) -> str:
+    return 'claim-missing' if claims.get('email_verified') is None else 'claim-false'
 
 
 def display_name(claims: dict, email: str) -> str:
@@ -86,14 +91,16 @@ def unopened(doc: dict | None) -> bool:
 def address_of(claims: dict, settings) -> str:
     if restricted(settings):
         own = text_claim(claims, 'email').strip()
-        if not EMAIL.match(own) or not owns(claims, own.lower()):
-            raise Refused('unconfirmed')
+        if not EMAIL.match(own):
+            raise Refused('unconfirmed', why='email-missing')
+        if not owns(claims, own.lower()):
+            raise Refused('unconfirmed', why=claim_why(claims))
         return own.lower()
     email = sso_email(claims)
     if email is None:
         raise Refused('no-email')
     if not email_verified(claims.get('email_verified'), bool(settings.sso_require_verified_email)):
-        raise Refused('unverified')
+        raise Refused('unverified', why=claim_why(claims))
     return email
 
 
@@ -104,6 +111,13 @@ class SignIn:
         self.resolvers = resolvers
         self.clock = clock
         self.on_bound = on_bound
+        self.issuers: Callable[[], tuple[str, ...]] = lambda: ()
+
+    def issuer_set(self) -> tuple[str, ...]:
+        try:
+            return tuple(i for i in self.issuers() if isinstance(i, str) and i)
+        except AuthError:
+            return ()
 
     def page(self, claims: dict, issuer: str) -> dict:
         email = address_of(claims, self.settings)
@@ -137,6 +151,8 @@ class SignIn:
                 raise Refused('unverified') from None
             if stored is None or stored.get('disabled'):
                 raise Refused('disabled')
+            if owns(claims, email):
+                self.users.bind_identity(email, text_claim(claims, 'iss'), text_claim(claims, 'sub'), self.issuer_set())
             if kept is None:
                 role, role_from = choose(resolved=resolved, mapped=mapped, admin_set=admin_set_of(stored), default=self.settings.sso_default_role)
                 stored = self.users.apply_sign_in_role(email, role, role_from, seen=stored, at=self.clock())
@@ -174,8 +190,54 @@ class SignIn:
             log.warning('%s', f'The name from the identity provider was not saved for {email} ({type(e).__name__}); the sign-in goes on')
         return stored
 
+    def mcp_address(self, claims: dict) -> str:
+        if restricted(self.settings):
+            own = text_claim(claims, 'email').strip()
+            if not EMAIL.match(own):
+                raise Refused('unconfirmed', why='email-missing')
+            email = own.lower()
+            if owns(claims, email):
+                return email
+            self.bound_or_refuse('unconfirmed', claims, email)
+            return email
+        email = sso_email(claims)
+        if email is None:
+            raise Refused('no-email')
+        value = claims.get('email_verified')
+        if email_verified(value, bool(self.settings.sso_require_verified_email)):
+            return email
+        self.bound_or_refuse('unverified', claims, email)
+        return email
+
+    def bound_or_refuse(self, reason: str, claims: dict, email: str) -> None:
+        if claims.get('email_verified') is not None:
+            raise Refused(reason, why='claim-false')
+        iss, sub = text_claim(claims, 'iss'), text_claim(claims, 'sub')
+        if not iss or not sub:
+            raise Refused(reason, why='claim-missing')
+        if domain_refused(email, self.settings):
+            raise Refused('domain', email)
+        try:
+            doc = self.users.get(email)
+        except PyMongoError as e:
+            raise Refused('database') from e
+        if doc is None or doc.get('opened') is False:
+            raise Refused(reason, why='claim-missing')
+        known = self.issuer_set() if doc.get('source') == 'sso' else ()
+        if doc.get('source') == 'sso':
+            held = doc.get('ssoIdentity')
+        elif doc.get('source') == 'local' and isinstance(doc.get('ssoLink'), dict) and doc['ssoLink'].get('state') == 'bound':
+            held = doc['ssoLink']
+        else:
+            held = None
+        if not isinstance(held, dict) or not held.get('iss') or not held.get('sub'):
+            raise Refused(reason, why='claim-missing')
+        provider = held['iss'] in known and iss in known if known else held['iss'] == iss
+        if not provider or held['sub'] != sub:
+            raise Refused(reason, why='identity-mismatch')
+
     def mcp(self, claims: dict, issuer: str) -> McpUser:
-        email = address_of(claims, self.settings)
+        email = self.mcp_address(claims)
         if domain_refused(email, self.settings):
             raise Refused('domain', email)
         sub = text_claim(claims, 'sub')
@@ -188,7 +250,7 @@ class SignIn:
             if existing is not None and existing.get('disabled'):
                 raise Refused('disabled')
             if unopened(existing) and not owns(claims, email):
-                raise Refused('unverified')
+                raise Refused('unverified', why=claim_why(claims))
             if new_refused(existing, self.settings):
                 raise Refused('not-added', email)
             name = display_name(claims, email)
@@ -213,6 +275,8 @@ class SignIn:
             if kept is None and resolved is not None:
                 self.users.stamp_resolved(email, resolved, self.clock())
             wrote = self.users.stamp_first_login(email)
+            if owns(claims, email):
+                self.users.bind_identity(email, text_claim(claims, 'iss'), sub, self.issuer_set())
             self.mcp_used(email, fresh or wrote)
         except PyMongoError as e:
             raise Refused('database') from e
@@ -227,7 +291,7 @@ class SignIn:
 
     def mcp_opened(self, claims: dict, email: str) -> dict:
         if not owns(claims, email):
-            raise Refused('unverified')
+            raise Refused('unverified', why=claim_why(claims))
         opened = self.users.open_sso(email)
         if opened is None:
             opened = self.users.get(email)

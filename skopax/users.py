@@ -220,7 +220,7 @@ def admin_row(doc: dict | None, now: float) -> dict | None:
     since = held.get('atTs') if waiting else None
     expires = clock.stamp(since + LINK_PENDING_S) if isinstance(since, (int, float)) and not isinstance(since, bool) else None
     shown = {'state': state, 'boundAt': held.get('boundAt'), 'allowedAt': allowed, 'expiresAt': expires} if isinstance(held, dict) else None
-    return {k: v for k, v in doc.items() if k not in ('pw', 'ssoLink', PW_GEN, 'mailNotices')} | {'ssoLink': shown, 'nameFrom': name_from(doc)}
+    return {k: v for k, v in doc.items() if k not in ('pw', 'ssoLink', 'ssoIdentity', PW_GEN, 'mailNotices')} | {'ssoLink': shown, 'nameFrom': name_from(doc)}
 
 
 def password_admin(doc: dict | None) -> bool:
@@ -485,6 +485,16 @@ class Users:
         if after is None:
             raise InvalidUser(msg('access.unknown_user'))
         return public(after)
+
+    def bind_identity(self, email: str, iss: str, sub: str, issuers: tuple[str, ...] = ()) -> None:
+        if not iss or not sub:
+            return
+        key = str(email or '').strip().lower()
+        bound = self.col.update_one({'_id': key, 'source': 'sso', 'disabled': {'$ne': True}, 'opened': {'$ne': False}, 'ssoIdentity': {'$ne': {'iss': iss, 'sub': sub}}},
+                                    {'$set': {'ssoIdentity': {'iss': iss, 'sub': sub}}})
+        if bound.modified_count:
+            same = list(dict.fromkeys((iss, *issuers))) if iss in issuers else [iss]
+            self.col.update_many({'_id': {'$ne': key}, 'source': 'sso', 'ssoIdentity.sub': sub, 'ssoIdentity.iss': {'$in': same}}, {'$unset': {'ssoIdentity': ''}})
 
     def open_sso(self, email: str) -> dict | None:
         key = str(email or '').strip().lower()

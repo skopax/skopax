@@ -69,13 +69,15 @@ def test_a_restricted_mcp_sign_in_trusts_only_a_verified_email_claim(store: Stor
     # when
     named = mcp_refusal(signin, claims(None, preferred_username=BOSS))
     unverified = mcp_refusal(signin, claims(verified=False))
-    missing = mcp_refusal(signin, claims(verified=None))
+    missing = mcp_refusal(signin, claims(verified=None, sub='other-sub'))
+    bound = mcp_refusal(signin, claims(verified=None))
     stranger = mcp_refusal(signin, claims(None, preferred_username='new@example.com', sub='new-sub'))
     after = raw(store, BOSS)
     verified = signin.mcp(claims(), ISSUER)
 
     # then
-    assert [named, unverified, missing, stranger] == [msg('mcp.not_allowed')] * 4
+    assert [named, unverified, missing, stranger] == [msg('mcp.unconfirmed_email'), msg('mcp.unconfirmed_false'), msg('mcp.unconfirmed_missing'), msg('mcp.unconfirmed_email')]
+    assert bound is None, 'a token without the claim passes for the identity the verified sign-in stored'
     assert after == before and raw(store, 'new@example.com') is None
     assert (verified.email, verified.role) == (BOSS, 'admin')
 
@@ -135,7 +137,7 @@ def test_a_pre_added_sso_account_opens_over_mcp_only_with_its_own_verified_email
     lenient = signin.mcp(own(verified=None), ISSUER)
 
     # then
-    assert [missing, unverified, named] == [msg('mcp.unverified')] * 3
+    assert [missing, unverified, named] == [msg('mcp.unverified_missing'), msg('mcp.unverified'), msg('mcp.unverified')]
     assert after == pending
     assert (opened.email, opened.role) == (DANA, 'operator') and 'opened' not in after_open and after_open['lastLogin'] is not None
     assert lenient.role == 'operator'

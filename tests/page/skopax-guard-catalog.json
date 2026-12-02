@@ -645,7 +645,7 @@
    "key": "page.ask-cap",
    "group": "Investigator",
    "label": "Page asks per hour",
-   "help": "Ask the investigator questions from the page per hour, everyone together; re-assessing a deploy report has its own count with the same limit; 0 turns both off",
+   "help": "Ask the investigator questions from the page per hour, everyone together; re-assessing a deploy report has its own count with the same limit; 0 refuses every ask and every re-assessment",
    "kind": "int",
    "live": true,
    "value": "6",
