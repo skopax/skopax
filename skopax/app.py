@@ -148,7 +148,7 @@ from skopax.bedrockkey import BedrockConnections
 from skopax.remote import Transport
 from skopax.sessions import LOGIN_KIND, SESSION_KIND, Sessions, User, role_at_least, session_secret
 from skopax.roles import Resolvers, role_map
-from skopax.signin import Refused, SignIn, domain_refused
+from skopax.signin import Refused, SignIn, domain_refused, restricted
 from skopax import ssobutton, workspaceicon
 from skopax.ssoicon import ICON_MAX as SSO_ICON_MAX, IconRefused, SsoIcon, check as icon_check
 from skopax.sso import FIELDS as SSO_FIELDS, SECRET_FIELD as SSO_SECRET_FIELD, SECRET_ID as SSO_SECRET_ID, SECRET_MAX as SSO_SECRET_MAX, InvalidSecret, SignOn, SourceOwned as SecretOwned, SsoConfig, SsoHttp, SsoSecret, TestBusy as SsoTestBusy
@@ -770,6 +770,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         return at
 
     mcp_auth = McpAuth(settings, signon, signin, base_url, clock=clock, sessions_after=stop_time)
+    signin.issuers = mcp_auth.issuers
     pusher = Pusher(slack, settings.slack_push_user, base_url, on=lambda: features.on('push'))
     routes = Routes(store, runtime, settings, attribution=chat_attribution, base=lambda: base_url, autostart=True, only_new=True)
     jira_fields = JiraFields(jira)
@@ -3723,7 +3724,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         missing = 'sso' if not sso_on else 'switch' if not on else 'issuer' if not values['issuer'] else None
         seen = users.mcp_summary(MCP_DAYS)
         state = 'not-set-up' if missing else 'connected' if seen['people'] else 'waiting'
-        return {'state': state, 'missing': missing, 'ssoOn': sso_on, 'on': on, 'mounted': True, 'days': MCP_DAYS,
+        warnings = [w for w, hit in (('verified-email-claim', settings.sso_require_verified_email), ('restricted-email-claim', restricted(settings))) if on and hit]
+        return {'state': state, 'missing': missing, 'ssoOn': sso_on, 'on': on, 'mounted': True, 'days': MCP_DAYS, 'warnings': warnings, 'refusal': mcp_auth.last_refusal(),
                 'values': {k: {'value': v, 'default': not explicit[k]} for k, v in values.items()}, **seen}
 
     def sso_view() -> dict:

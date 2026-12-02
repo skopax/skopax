@@ -127,7 +127,7 @@ def test_a_user_disabled_in_the_service_is_refused_while_an_unknown_or_active_on
 
     # then
     assert disabled.status_code == 403 and disabled.json() == {'detail': msg('mcp.disabled')}
-    assert disabled.headers['www-authenticate'].startswith('Bearer error="insufficient_scope", error_description="This account is disabled"')
+    assert disabled.headers['www-authenticate'].startswith('Bearer error_description="This account is disabled"') and 'insufficient_scope' not in disabled.headers['www-authenticate']
     assert (active.status_code, unknown.status_code) == (200, 200)
     assert (users.get('dana.reed@example.com') or {}).get('source') == 'sso', 'an unknown user passes and is provisioned'
 

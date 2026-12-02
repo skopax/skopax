@@ -3170,6 +3170,9 @@ async function mcpSave(b, said) {
   if (again) { again.disabled = false; again.focus(); }
 }
 var MCP_MISSING = {sso: 'Single sign-on is not on', 'switch': 'The MCP server switch is off', issuer: 'No issuer is known: set the MCP issuer or the single sign-on issuer'};
+var MCP_REFUSALS = {'role-missing': 'Required role missing', 'no-email': 'No email address in the token', unverified: 'Email address not verified', 'local-account': 'Local account not linked',
+  disabled: 'Account disabled', 'not-added': 'Account not added', domain: 'Email domain not allowed', unconfirmed: 'Email not confirmed'};
+var MCP_WARNINGS = {'restricted-email-claim': 'MCP access tokens need email_verified, or the person must have signed in on the page once with the same account.', 'verified-email-claim': 'Require verified email is on. Many identity providers put email_verified only in ID tokens, so MCP access tokens without it are refused unless the person has signed in on the page once with the same account. Map the claim into access tokens at the provider, or switch Require verified email off in single sign-on.'};
 var MCP_PILLS = {connected: ['Connected', 'k-ok'], waiting: ['Waiting', 'k-info'], 'not-set-up': ['Not set up', 'plain']};
 function mcpClean(m) {
   if (!m || typeof m !== 'object') return null;
@@ -3179,7 +3182,9 @@ function mcpClean(m) {
     if (e && typeof e === 'object' && typeof e.value === 'string' && e.value) values[k] = {value: e.value, default: e.default === true};
   });
   var last = m.last && typeof m.last === 'object' && typeof m.last.at === 'string' ? {at: m.last.at, by: ssoText(m.last.by)} : null;
-  return {state: MCP_PILLS[m.state] ? m.state : 'not-set-up', missing: ssoText(m.missing), ssoOn: m.ssoOn === true, on: m.on === true, mounted: m.mounted === true,
+  var warnings = Array.isArray(m.warnings) ? m.warnings.filter(function (w) { return typeof w === 'string' && Object.prototype.hasOwnProperty.call(MCP_WARNINGS, w); }) : [];
+  var refusal = m.refusal && typeof m.refusal === 'object' && typeof m.refusal.at === 'string' ? {kind: ssoText(m.refusal.kind), at: m.refusal.at} : null;
+  return {warnings: warnings, refusal: refusal, state: MCP_PILLS[m.state] ? m.state : 'not-set-up', missing: ssoText(m.missing), ssoOn: m.ssoOn === true, on: m.on === true, mounted: m.mounted === true,
     days: Number(m.days) > 0 ? Number(m.days) : 7, people: Number(m.people) > 0 ? Math.floor(Number(m.people)) : 0, last: last, values: values};
 }
 function mcpStatusBlock() {
@@ -3207,6 +3212,21 @@ function mcpStatusBlock() {
     line.appendChild(accText('span', 'acc-mcp-people', MCP_MISSING[m.missing] || 'Not set up'));
   }
   box.appendChild(line);
+  if (m.refusal && m.refusal.at) {
+    var why = accText('p', 'acc-mcp-refusal'), known = Object.prototype.hasOwnProperty.call(MCP_REFUSALS, m.refusal.kind);
+    why.appendChild(accText('span', 'acc-mcp-refusal-l', 'Last refusal'));
+    why.appendChild(accText('span', 'acc-mcp-refusal-kind', known ? MCP_REFUSALS[m.refusal.kind] : 'Refused'));
+    var refused = accText('span', 'acc-mcp-refusal-at', dayhmZone(m.refusal.at));
+    refused.title = m.refusal.at;
+    why.appendChild(refused);
+    box.appendChild(why);
+  }
+  (m.warnings || []).forEach(function (w) {
+    if (!Object.prototype.hasOwnProperty.call(MCP_WARNINGS, w)) return;
+    var note = accText('p', 'adm-help acc-mcp-warn', MCP_WARNINGS[w]);
+    note.setAttribute('role', 'note');
+    box.appendChild(note);
+  });
   var set = accText('dl', 'acc-mcp-set');
   var item = function (label, value, code, isDefault) {
     var row = accText('div', 'acc-mcp-set-i');

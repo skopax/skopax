@@ -2,6 +2,19 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.8.6 (2026-12-02)
+
+### Added
+
+- An API reference, [docs/api.md](docs/api.md), for scripts and CI that call Skopax with an API token: how to get a token, what each role may call and what a token can never do, how to call the API and what the errors and limits are, curl examples for the common jobs (list and read cards, act on a card, ask the investigator, start an investigation, team notices, the probe and plug-in checks, the activity log, deploys and reports, token management), the routes that take free-form bodies, and an index of every `/api/` route with its lowest role. A test fails when a route is added without a line in the index, when the page names a route that does not exist, or when a curl example no longer works as written.
+- The MCP sign-in card warns when the MCP server switch is on and Require verified email is on, or sign-in is limited by Allowed email domains or added-only: many identity providers put email_verified only in ID tokens, so MCP access tokens without it are refused. The status block in `GET /api/admin/sso` lists them as `warnings` (`verified-email-claim`, `restricted-email-claim`), and shows the last refusal (its kind and time, no email) in `refusal`.
+
+### Fixed
+
+- On an install that limits sign-in (Allowed email domains, or New accounts set to added-only) every MCP token was refused, because access tokens carry no `email_verified`. A token without that claim is now accepted for an opened account whose stored identity, saved by an earlier page or MCP sign-in with a verified email, has the same `sub` and an issuer of this install (the page and MCP issuers count as one provider), and one identity belongs to one account; `email_verified` false is still refused, and new or unopened accounts still need the claim. The refusal message says whether the email claim or `email_verified` is missing or false, and that a page sign-in links the identity.
+- A refused MCP token is now logged with its reason (`no-email`, `unverified`, `local-account`, `disabled`, `not-added`, `domain`, `unconfirmed` or `role-missing`) and the token's `sub` and email claim, instead of only the error class.
+- Only a missing MCP required role answers with `insufficient_scope` and a scope. Every other refusal answers 403 with the reason and no scope, so an MCP client no longer signs in again and again and then reports that it "rejected the new credentials" without the real message.
+
 ## 0.8.5 (2026-12-02)
 
 ### Added

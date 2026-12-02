@@ -121,7 +121,7 @@ def test_the_chart_version_is_pinned_to_the_current_release_like_the_package():
     meta = chart()
 
     # then
-    assert meta['version'] == meta['appVersion'] == skopax.__version__ == '0.8.5'
+    assert meta['version'] == meta['appVersion'] == skopax.__version__ == '0.8.6'
 
 
 def test_the_values_schema_is_valid_json_schema_and_the_default_and_example_values_pass_it():

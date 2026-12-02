@@ -295,7 +295,7 @@ STATIC = (
     T('chat.model', 'chat_model', INV, 'Chat model', 'Model for messages on the Chat page', 'choice', choices=MODELS),
     T('chat.effort', 'chat_effort', INV, 'Chat effort', 'Thinking effort of the chat model', 'choice', choices=EFFORTS),
     T('chat.max-tool-calls', 'chat_max_tool_calls', INV, 'Chat tool calls', 'Most tool calls one chat answer may use, 3 to 30; 0 follows the Slack cap', 'int', 0, 30),
-    T('page.ask-cap', 'page_ask_cap', INV, 'Page asks per hour', 'Ask the investigator questions from the page per hour, everyone together; re-assessing a deploy report has its own count with the same limit; 0 turns both off', 'int', 0, 100),
+    T('page.ask-cap', 'page_ask_cap', INV, 'Page asks per hour', 'Ask the investigator questions from the page per hour, everyone together; re-assessing a deploy report has its own count with the same limit; 0 refuses every ask and every re-assessment', 'int', 0, 100),
     T('chat.max-chars', 'chat_max_chars', INV, 'Chat message length (characters)', 'The longest message one person can send: the Chat page, Slack direct messages and Ask the investigator on the page. Longer messages make bigger prompts, so each costs a little more', 'int', 100, 8000),
     T('chat.daily-cap', 'chat_daily_cap', INV, 'Chat messages per person per day', 'Messages one person can send on the Chat page per day; 0 turns the chat off', 'int', 0, 500),
     T('mcp.dive-cap', 'mcp_dive_cap', INV, 'MCP investigations per person per hour', 'Investigate calls one person can start over MCP per hour; 0 turns MCP investigations off. MCP questions count against the chat messages per day', 'int', 0, 50),

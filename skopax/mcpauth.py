@@ -5,35 +5,48 @@ import time
 from collections import OrderedDict
 from typing import TYPE_CHECKING, Callable
 
-from skopax import brand
+from skopax import brand, clock as clocks
 from skopax.auth import sso_email
 from skopax.config import MCP_CLIENT_ID, MCP_SCOPE, origin_of
 from skopax.messages import msg
 from skopax.oidc import OidcError, verify
 from skopax.roles import claim_values
-from skopax.signin import McpUser, Refused
+from skopax.signin import McpUser, Refused, text_claim
 
 if TYPE_CHECKING:
     from skopax.signin import SignIn
     from skopax.sso import SignOn
 
-__all__ = ['CACHE_MAX', 'CACHE_S', 'Forbidden', 'McpAuth', 'McpUser', 'Unavailable']
+__all__ = ['CACHE_MAX', 'CACHE_S', 'ROLE_MISSING', 'Forbidden', 'McpAuth', 'McpUser', 'Unavailable']
 
 CACHE_S = 30
 CACHE_MAX = 1000
 PAUSE_S = 5
+NOTE_S = 60
+ROLE_MISSING = 'role-missing'
 PROVIDER_DOWN = ('unreachable', 'discovery', 'endpoint')
 REFUSALS = {'no-email': ('mcp.no_email', 'mcp.no_email_header'), 'unverified': ('mcp.unverified', 'mcp.unverified_header'),
             'local-account': ('mcp.local_account', 'mcp.local_account_header'), 'disabled': ('mcp.disabled', 'mcp.disabled_header'),
             'not-added': ('mcp.not_allowed', 'mcp.not_allowed_header'), 'domain': ('mcp.not_allowed', 'mcp.not_allowed_header'),
             'unconfirmed': ('mcp.not_allowed', 'mcp.not_allowed_header')}
+WHY_REFUSALS = {('unverified', 'claim-missing'): ('mcp.unverified_missing', 'mcp.unverified_missing_header'), ('unverified', 'identity-mismatch'): ('mcp.unverified_missing', 'mcp.unverified_missing_header'),
+                ('unconfirmed', 'claim-missing'): ('mcp.unconfirmed_missing', 'mcp.unconfirmed_missing_header'), ('unconfirmed', 'identity-mismatch'): ('mcp.unconfirmed_missing', 'mcp.unconfirmed_missing_header'),
+                ('unconfirmed', 'claim-false'): ('mcp.unconfirmed_false', 'mcp.unconfirmed_false_header'), ('unconfirmed', 'email-missing'): ('mcp.unconfirmed_email', 'mcp.unconfirmed_email_header')}
 
 
 class Forbidden(Exception):
-    def __init__(self, reason: str, description: str | None = None):
+    def __init__(self, reason: str, description: str | None = None, kind: str | None = None, sub: str = '', email: str = '', why: str | None = None):
         self.detail = reason
         super().__init__(self.detail)
         self.description = description or msg('mcp.no_role_header')
+        self.kind = kind
+        self.sub = sub
+        self.email = email
+        self.why = why
+
+    @property
+    def wants_scope(self) -> bool:
+        return self.kind == ROLE_MISSING
 
 
 class Unavailable(Exception):
@@ -48,13 +61,15 @@ class Unavailable(Exception):
 
 class McpAuth:
     def __init__(self, settings, signon: 'SignOn', signin: 'SignIn', base_url: str, clock: Callable[[], float] = time.monotonic,
-                 sessions_after: Callable[[], float | None] = lambda: None):
+                 sessions_after: Callable[[], float | None] = lambda: None, wall: Callable[[], float] = time.time):
         self.settings = settings
         self.signon = signon
         self.signin = signin
         self.base_url = base_url
         self.clock = clock
         self.sessions_after = sessions_after
+        self.wall = wall
+        self.refusal: dict | None = None
         self.cache: OrderedDict[str, tuple[float, McpUser, object]] = OrderedDict()
         self.guard = threading.Lock()
         self.paused_until = 0.0
@@ -88,10 +103,10 @@ class McpAuth:
         return {'resource': self.resource(), 'authorization_servers': [self.issuer()], 'scopes_supported': [self.scope()],
                 'bearer_methods_supported': ['header'], 'resource_name': brand.product()}
 
-    def challenge(self, error: str | None = None, description: str | None = None) -> str:
+    def challenge(self, error: str | None = None, description: str | None = None, scoped: bool = True) -> str:
         quoted = (description or '').encode('ascii', 'replace').decode('ascii').replace('\\', '\\\\').replace('"', '\\"')
         parts = ([f'error="{error}"'] if error else []) + ([f'error_description="{quoted}"'] if description else [])
-        return 'Bearer ' + ', '.join(parts + [f'resource_metadata="{self.metadata_url()}"', f'scope="{self.scope()}"'])
+        return 'Bearer ' + ', '.join(parts + [f'resource_metadata="{self.metadata_url()}"'] + ([f'scope="{self.scope()}"'] if scoped else []))
 
     def audiences(self) -> tuple[str, ...]:
         return tuple(dict.fromkeys(((self.settings.mcp_audience or '').strip() or self.client_id(), self.resource())))
@@ -117,7 +132,7 @@ class McpAuth:
         self._after_stop(claims.get('iat'))
         required = (self.settings.mcp_required_role or '').strip()
         if required and required not in claim_values(claims, self.settings.sso_roles_claim):
-            raise Forbidden(msg('mcp.role_missing', role=required))
+            raise self._forbid(ROLE_MISSING, msg('mcp.role_missing', role=required), msg('mcp.no_role_header'), claims)
         seen = (epoch, self._generation(sso_email(claims)))
         user = self._signed_in(claims, issuer)
         ttl = min(CACHE_S, float(claims['exp']) - time.time())
@@ -131,6 +146,23 @@ class McpAuth:
             return
         if not isinstance(iat, (int, float)) or isinstance(iat, bool) or math.floor(iat) < after:
             raise OidcError('stopped', 'the token was issued before single sign-on was last switched off')
+
+    def _forbid(self, kind: str, detail: str, description: str, claims: dict, why: str | None = None) -> Forbidden:
+        self.note(kind)
+        return Forbidden(detail, description, kind, text_claim(claims, 'sub'), text_claim(claims, 'email'), why)
+
+    def note(self, kind: str) -> None:
+        now = self.wall()
+        with self.guard:
+            held = self.refusal
+            if held is not None and held['kind'] == kind and now - held['when'] < NOTE_S:
+                return
+            self.refusal = {'kind': kind, 'when': now}
+
+    def last_refusal(self) -> dict | None:
+        with self.guard:
+            held = self.refusal
+        return None if held is None else {'kind': held['kind'], 'at': clocks.stamp(held['when'])}
 
     def _epoch(self) -> int:
         with self.guard:
@@ -150,8 +182,8 @@ class McpAuth:
                 self.paused_until = self.clock() + PAUSE_S
                 raise Unavailable('database') from None
             if e.reason in REFUSALS:
-                body, header = REFUSALS[e.reason]
-                raise Forbidden(msg(body), msg(header)) from None
+                body, header = WHY_REFUSALS.get((e.reason, e.why)) or REFUSALS[e.reason]
+                raise self._forbid(e.reason, msg(body), msg(header), claims, e.why) from None
             raise Unavailable('resolver') from None
 
     def _cached(self, key: str) -> tuple[McpUser, object] | None:

@@ -26,7 +26,7 @@ from skopax.cardlink import card_url, chat_url
 from skopax.auth import AuthError, bearer_token
 from skopax.engine import parse_iso
 from skopax.mcpauth import Forbidden, McpAuth, McpUser, Unavailable
-from skopax.messages import msg
+from skopax.messages import msg, printable
 from skopax.notices import LABELS as NOTICE_LABELS
 from skopax.outward import outward
 from skopax.models import ActionIn
@@ -857,8 +857,11 @@ class Endpoint:
             await JSONResponse({'detail': e.detail}, status_code=503)(scope, receive, send)
             return
         except Forbidden as e:
-            log.info('mcp token refused: %s', error_kind(e))
-            await self.refuse(scope, receive, send, 403, e.detail, 'insufficient_scope', e.description)
+            log.info('mcp token refused: kind %s, sub %s, email %s, why %s', printable(e.kind or error_kind(e), 40), printable(e.sub, 200), printable(e.email, 200), printable(e.why or 'none', 40))
+            if e.wants_scope:
+                await self.refuse(scope, receive, send, 403, e.detail, 'insufficient_scope', e.description)
+            else:
+                await self.refuse(scope, receive, send, 403, e.detail, None, e.description, False)
             return
         except AuthError as e:
             log.info('mcp token rejected: %s', error_kind(e))
