@@ -2,6 +2,16 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.8.5 (2026-12-02)
+
+### Added
+
+- A message that tells the bot something to remember (planned work, a maintenance window, an expected alert, a fact about the systems) is now kept as a team notice instead of only being answered. The bot confirms it in the thread with a Forget button; an operator's notice is kept at once, anyone else's waits for an operator to press Keep as a notice, and a later reply in the thread updates the same notice.
+- While a notice's window applies, investigator runs see it as data people wrote and can say that an alert comes from planned work. A new read tool `team_notices` lists notices including ended ones, and operators can list and forget them on the Activity page (Team notices) or through `/api/team-notices`.
+- Cards that are still firing but were never investigated, because the daily cap was reached, the investigator was stopped, a backlog ran past the 6 hour window, or a restart or failures got in the way, are now caught up for 48 hours, after fresh events and within the usual limits. A card that failed twice gets one more try after 6 hours. A late run is marked as investigated late in the card history.
+- Alerts that fire inside a planned-maintenance window an operator announced, with both a start and an end, are grouped under one card for that notice, without paging, posting or investigator runs. 30 minutes after the window ends, the cards that stopped close as Planned maintenance and the ones still firing are released as fresh cards; a forgotten notice releases them at once. A window counts for at most 12 hours, and a card that keeps firing for 2 hours or gets more severe leaves the group at once.
+- Cards of many different services that start failing within minutes of each other in one cluster are merged under one parent card, with no investigator run needed. A card still firing 15 minutes after the rest recovered, after an hour in the group, or that gets worse or is taken by a person leaves the group. Only cluster workload alerts (metrics, logs, APM, alerting rules) form bursts. See "Bursts across services" in the plug-in docs.
+
 ## 0.8.4 (2026-12-01)
 
 ### Fixed

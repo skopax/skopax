@@ -36,7 +36,7 @@ from skopax.codehosts import CodeHosts
 from skopax.auth import LOGIN_COOKIE, LOGIN_SECONDS, SESSION_COOKIE, bearer_token, safe_next
 from skopax import actions as page_actions
 from skopax.oncall import NOT_A_PERSON, NOT_PEOPLE, TOO_MANY, OnCalls
-from skopax import __version__, backfill, brand, causes, clock as clocks, costs, drafts, history, information, messages, redact as redaction, tags, toolusage
+from skopax import __version__, backfill, brand, causes, clock as clocks, costs, drafts, history, information, maintenance, messages, redact as redaction, tags, toolusage
 from skopax import guestview, jiraauto, jiraautoroutes, pagetext
 from skopax.jiraauto import JiraAuto
 from skopax.jiralinks import JiraLinks
@@ -45,7 +45,7 @@ from skopax.backlink import Backlinks
 from skopax.kube import Kube
 from skopax import locales as core_locales
 from skopax import mcpserver
-from skopax import mutemarks
+from skopax import mutemarks, teamnotices
 from skopax.spend import without_budget, without_spend
 from skopax import tracing
 from skopax import tunables as tunable_defs
@@ -73,6 +73,7 @@ from skopax.investigator import HELD_OFFSET, HELD_PERIOD, JOB_OFFSET as INVESTIG
 from skopax.investigator.gate import Gate, GateDown
 from skopax.investigator.guard import Guard
 from skopax.investigator.pricing import ANTHROPIC, OPENAI, default_model, known as known_model, provider_of
+from skopax.investigator.notice import NoticeReader
 from skopax.investigator.smalltalk import DEFAULTS as SMALL_TALK_DEFAULTS, Reply, SmallTalk, WINDOW_S as SMALL_TALK_WINDOW_S
 from skopax.investigator.tools import CORE_TOOLS, FIX_FIELDS, Effects, Sources, allowed_link_hosts, draft_problem
 from skopax.investigator.toolset import NoProposal, ProposalClosed, ProposalUnavailable, Proposals, ToolSet
@@ -196,7 +197,7 @@ WEB = Path(__file__).parent / 'web'
 TEMPLATE = WEB / 'template.html'
 CARD_FIELDS = ('num', 'key', 'svc', 'label', 'sub', 'sev', 'status', 'muted', 'triage', 'ticket', 'owner', 'ownerName', 'assigned', 'firstSeen', 'lastSeen', 'clearedAt', 'what', 'note', 'business',
                'tags', 'url', 'gone', 'now', 'd1', 'd7', 'unit', 'recommend', 'suspects', 'outcome', 'resolution', 'triagedBy', 'autoResolvedAt', 'clearNote',
-               'knownCause', 'alreadyActive')
+               'knownCause', 'alreadyActive', 'burst')
 PLACEHOLDER = '/*__SKOPAX_DATA__*/'
 PLUGIN_SLOT = '<script type="text/plain" id="plugin-scripts"></script>'
 PEOPLE_MIN = 2
@@ -1165,6 +1166,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     mcptools_bridge = ToolBridge(mcptools_deps, runtime, features, store)
 
     talk = SmallTalk(store, settings, client=anthropic_client, keys=provider_keys, pack=org_pack)
+    notice_reader = NoticeReader(store, settings, client=anthropic_client, keys=provider_keys, pack=org_pack)
     investigator = investigator or Investigator(
         store, Sources(gitlab=gitlab, jira=jira, plugin_tools=PluginTools(runtime), selfreview=lambda now: review_facts(store, server_info() | store.server_runs(), runtime.client('elasticsearch') if settings.self_log_index else None, now, own_commits, self_service(settings), settings.self_log_index, PluginTools(runtime)),
                               link_hosts=lambda: allowed_link_hosts(settings, runtime.org()['link_hosts'] + runtime.ui_hosts()), org=runtime.org,
@@ -1197,13 +1199,15 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     threads = ThreadSummaries(store, slack, settings, client=anthropic_client, keys=provider_keys, names=email_names(operators), halted=lambda now: investigator.why_halted(now))
 
     intake = Intake(store, slack, operators, gate, talk, investigator, settings, base_url=base_url, ticket_extra=plugin_projects, on=lambda: features.on('slack-listener') and slack.enabled,
-                    chat=lambda: features.on('chat'), not_ready=lambda: not_ready_text('slackevents.not_ready', 'slackevents.needs'), jira_site=jira_site, threads=threads)
+                    chat=lambda: features.on('chat'), not_ready=lambda: not_ready_text('slackevents.not_ready', 'slackevents.needs'), jira_site=jira_site, threads=threads, notes=notice_reader)
 
     def refuse_information(key: str) -> None:
         try:
             card = store.anomaly(key)
         except NotFound:
             return
+        if maintenance.is_parent(card):
+            raise HTTPException(status.HTTP_409_CONFLICT, msg('engine.maintenance.refused', key=key))
         if information.is_item(card):
             raise HTTPException(status.HTTP_409_CONFLICT, msg('cards.information_item', key=key))
 
@@ -1323,6 +1327,16 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             except Exception as e:
                 log.warning('the card %s that came back was not assigned back: %s', card.get('key'), kind(e))
 
+    def maintenance_windows(now: float) -> list[dict]:
+        out = []
+        for notice in store.team_notices.overlapping(now - 86400, now + 86400, 100, planned=True):
+            start, end = teamnotices.epoch(notice.get('startsAt')), teamnotices.epoch(notice.get('endsAt'))
+            if start is None or end is None:
+                continue
+            out.append({'id': notice['id'], 'startsAt': dt.datetime.fromtimestamp(start, dt.timezone.utc).isoformat(), 'endsAt': dt.datetime.fromtimestamp(end, dt.timezone.utc).isoformat(),
+                        'summary': notice.get('summary') or '', 'permalink': notice.get('permalink') or '', 'by': notice.get('keptBy') or ''})
+        return out
+
     def server_apply(results: list[PassResult], now: float, links, after=None, check: str | None = None, screen=None, clusters=None) -> Applied | None:
         try:
             took = time.time() - now
@@ -1331,7 +1345,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         except PyMongoError as e:
             log.warning('check runs not recorded: %s', kind(e))
         applied = apply(store, results, now, links, dm=pusher.enabled, after=after, auto_resolve_hours=settings.auto_resolve_hours,
-                        recurring_count=settings.recurring_count, recurring_days=settings.recurring_days, tag_rules=tags.rules(settings.tag_rules), alert_twins=settings.alert_twins, screen=screen, clusters=clusters, kind_windows=runtime.auto_windows(),
+                        recurring_count=settings.recurring_count, recurring_days=settings.recurring_days, tag_rules=tags.rules(settings.tag_rules), alert_twins=settings.alert_twins, screen=screen, clusters=clusters, kind_windows=runtime.auto_windows(), maintenance_windows=maintenance_windows,
                         severity_hours={'crit': settings.auto_resolve_hours_crit, 'high': settings.auto_resolve_hours_high, 'warn': settings.auto_resolve_hours_warn},
                         business=clocks.zone() if settings.business_days else None, alerts_warn=settings.alerts_warn, follow_up_days=settings.investigate_follow_up_days,
                         checks_run=followup.checks_can_run(investigator, settings, now))
@@ -2031,6 +2045,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     app.state.mcp_auth = mcp_auth
     app.state.resolvers = resolvers
     app.state.server_apply = server_apply
+    app.state.maintenance_windows = maintenance_windows
     app.state.slack_tell = slack_tell
     app.state.slack_link = link
     app.state.chat_attribution = chat_attribution
@@ -2046,6 +2061,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     app.state.investigator = investigator
     app.state.probe = probe
     app.state.server_apply = server_apply
+    app.state.maintenance_windows = maintenance_windows
     app.state.post_fixes = post_fixes
     app.state.operators = operators
     app.state.gate = gate
@@ -2876,7 +2892,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             card = store.anomaly(key)
         except NotFound:
             return {'rows': []}
-        return {'rows': on_calls.rows(card) if information.is_card(card) else []}
+        return {'rows': on_calls.rows(card) if information.is_card(card) and not maintenance.is_parent(card) else []}
 
     @app.get('/api/state')
     def get_state() -> dict:
@@ -4752,6 +4768,19 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     def get_slack_intake(_: Annotated[str, Depends(require_operator)], limit: Annotated[int, Query(ge=1, le=500)] = 100) -> list[dict]:
         return store.list_intake(limit)
 
+    @app.get('/api/team-notices')
+    def get_team_notices(_: Annotated[str, Depends(require_operator)], days: Annotated[int, Query(ge=1, le=30)] = 7) -> list[dict]:
+        now = time.time()
+        return [teamnotices.shown(n) | {'active': teamnotices.live(n, now)} for n in store.team_notices.recent(now - days * 86400, 100, offered_at=now)]
+
+    @app.post('/api/team-notices/{notice_id}/forget')
+    def forget_team_notice(notice_id: str, by: Annotated[str, Depends(require_operator)]) -> dict:
+        found = store.team_notices.forget(notice_id, by, epoch_iso(time.time()))
+        if found is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, msg('slackevents.notice.gone'))
+        store.add_activity('write', by, f"forgot the team notice: {found.get('summary') or ''}"[:120])
+        return teamnotices.shown(found)
+
     @app.get('/api/operators/check')
     def check_operator(email: Annotated[str, Query(min_length=3, max_length=320)], _: Annotated[str, Depends(require_operator)]) -> dict:
         given = email.strip()
@@ -4930,7 +4959,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             action['via'] = via
         if body.type == 'oncall' and (via or is_token(by)):
             raise HTTPException(status.HTTP_403_FORBIDDEN, NOT_A_PERSON)
-        if body.type not in page_actions.ANY_RECORD:
+        if body.type not in page_actions.ANY_RECORD or page_actions.maintenance_group(store, body.key):
             refuse_information(body.key)
         if body.type in INVESTIGATOR_WORK and not features.on('investigator'):
             raise FeatureOff('investigator')

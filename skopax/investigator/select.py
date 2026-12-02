@@ -8,12 +8,15 @@ log = logging.getLogger('skopax.investigator.select')
 
 ANNOUNCE_WINDOW_S = 6 * 3600
 EVENT_WINDOW_S = 6 * 3600
+CATCH_UP_S = 48 * 3600
+RETRY_WAIT_S = 6 * 3600
 OWN_FINDINGS = ('pagescan', 'nodes', 'slack-posts', 'browser')
 ACCESS_KEY = ':access:'
 REFIRE_COOLDOWN_S = 72 * 3600
 EVENTS = ('new', 'escalated', 'reopened')
 MAX_FAILURES = 2
 NOT_FAILURES = ('done', 'stopped', 'skipped', 'abandoned')
+IDLE = ('skipped', 'abandoned')
 SEVERITIES = severity.CARD_LEVELS
 NO_SERVICE = (None, '', '-')
 PLUGGED: list = [()]
@@ -50,7 +53,7 @@ def kinds(history: list[dict]) -> dict[str, str]:
 
 
 def run_window(cooldown_s: float = REFIRE_COOLDOWN_S) -> float:
-    return max(EVENT_WINDOW_S, cooldown_s)
+    return max(CATCH_UP_S, cooldown_s)
 
 
 def cooling(a: dict, kind: str | None, runs: list[dict], now: float, cooldown_s: float = REFIRE_COOLDOWN_S) -> bool:
@@ -89,26 +92,49 @@ def announced(card: dict, cards: list[dict], now: float) -> dict | None:
     return {'key': twin['key'], 'svc': card.get('svc'), 'posted': bool((twin.get('slackPost') or {}).get('ts'))} if twin else None
 
 
-def eligible(state: dict, mode: str, runs: list[dict], now: float, limit: int, cooldown_s: float = REFIRE_COOLDOWN_S) -> list[dict]:
+def failures(tried: list[dict]) -> list[dict]:
+    return [r for r in tried if r.get('outcome') not in NOT_FAILURES]
+
+
+def waiting(runs: list[dict], now: float, free: int, stop: int) -> bool:
+    if len(runs) < free:
+        return False
+    last = max((r.get('startedAt') or '' for r in runs), default='')
+    return len(runs) >= stop or not last or now - parse_iso(last) < RETRY_WAIT_S
+
+
+def plan(state: dict, mode: str, runs: list[dict], now: float, limit: int, cooldown_s: float = REFIRE_COOLDOWN_S, since: float | None = None) -> tuple[list[dict], frozenset[str]]:
     by_key = {a['key']: a for a in state.get('anomalies') or []}
-    picked = []
+    fresh, late = [], []
     kind = kinds(state.get('history') or [])
     own = own_findings()
     for key, t in stamps(state.get('history') or []).items():
         a = by_key.get(key)
         if not a or a.get('status') != 'open' or a.get('muted') or a.get('sev') not in SEVERITIES or merged(a, by_key) or a.get('src') in own or ACCESS_KEY in str(a.get('ranKey') or ''):
             continue
-        if a.get(ALREADY_ACTIVE) or now - parse_iso(t) > EVENT_WINDOW_S:
+        age = now - parse_iso(t)
+        catching = age > EVENT_WINDOW_S
+        if a.get(ALREADY_ACTIVE) or age > CATCH_UP_S or (catching and (a.get('triage') or (since is not None and parse_iso(t) < since))):
             continue
         if mode == 'live' and a.get('triage'):
             continue
         tried = [r for r in runs if key in (r.get('keys') or []) and (r.get('startedAt') or '') >= t and r.get('trigger') != 'slack']
         if any(r.get('outcome') == 'done' for r in tried):
             continue
-        if sum(1 for r in tried if r.get('outcome') not in NOT_FAILURES) >= MAX_FAILURES:
+        failed = failures(tried)
+        if not catching and len(failed) >= MAX_FAILURES:
+            continue
+        idle = [r for r in tried if r.get('outcome') in IDLE]
+        if catching and (waiting(failed, now, MAX_FAILURES, MAX_FAILURES + 1) or waiting(idle, now, MAX_FAILURES, 2 * MAX_FAILURES)):
             continue
         if cooling(a, kind.get(key), runs, now, cooldown_s):
             continue
-        picked.append(a)
-    picked.sort(key=lambda a: (-SEV_RANK[a['sev']], a.get('firstSeen') or ''))
-    return picked[:limit]
+        (late if catching else fresh).append((a, t))
+    fresh.sort(key=lambda x: (-SEV_RANK[x[0]['sev']], x[0].get('firstSeen') or ''))
+    late.sort(key=lambda x: (-SEV_RANK[x[0]['sev']], x[1]))
+    picked = ([a for a, _ in fresh] + [a for a, _ in late])[:limit]
+    return picked, frozenset(a['key'] for a, _ in late) & frozenset(a['key'] for a in picked)
+
+
+def eligible(state: dict, mode: str, runs: list[dict], now: float, limit: int, cooldown_s: float = REFIRE_COOLDOWN_S, since: float | None = None) -> list[dict]:
+    return plan(state, mode, runs, now, limit, cooldown_s, since)[0]

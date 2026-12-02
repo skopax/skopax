@@ -2,7 +2,7 @@ import datetime as dt
 import logging
 import re
 
-from skopax import history, information, severity, tickets
+from skopax import history, information, maintenance, severity, tickets
 from skopax import clock
 from skopax.contract import Refused as ClientRefused
 from skopax.enrich import SourceDown
@@ -81,6 +81,13 @@ def resolution(store: Store, action: dict) -> dict:
     return {'kind': kind, 'ref': ref or None, 'by': action.get('requestedBy') or None, 'via': via}
 
 
+def maintenance_group(store: Store, key: str) -> bool:
+    try:
+        return maintenance.is_parent(store.anomaly(key))
+    except NotFound:
+        return False
+
+
 def information_item(store: Store, key: str) -> bool:
     try:
         return information.is_item(store.anomaly(key))
@@ -101,6 +108,8 @@ def display_name(owner: str | None, name_of) -> str | None:
 
 def apply(store: Store, action: dict, jira=None, settings=None, base_url: str = '', notify=None, extra_projects=(), name_of=None, meta=None, field_kind=None, pager=None) -> str:
     kind, key = action['type'], action['key']
+    if maintenance_group(store, key):
+        raise Refused(msg('engine.maintenance.refused', key=key))
     if kind not in ANY_RECORD and information_item(store, key):
         raise Refused(msg('cards.information_item', key=key))
     if kind == 'ticket':

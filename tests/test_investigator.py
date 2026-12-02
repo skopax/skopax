@@ -404,7 +404,7 @@ def test_nothing_is_reaped_without_the_lease_and_the_reap_comes_before_the_pick(
     calls = []
     real_reap, real_pick = inv.reap, inv.pick
     monkeypatch.setattr(inv, 'reap', lambda now: calls.append('reap') or real_reap(now))
-    monkeypatch.setattr(inv, 'pick', lambda now: calls.append('pick') or real_pick(now))
+    monkeypatch.setattr(inv, 'pick', lambda *a: calls.append('pick') or real_pick(*a))
     assert store.take_lease('other-replica', 600)
 
     # when
@@ -1018,3 +1018,110 @@ def test_a_run_records_its_pod_and_the_scheduler_checks_in_as_that_pod(store: St
     # then
     assert store.investigations.find_one({'_id': record['id']})['pod'] == inv.owner
     assert boot == owner
+
+
+def test_a_card_skipped_while_the_cap_was_reached_is_investigated_late_once_the_cap_is_lifted(store: Store):
+    # given
+    seed(store, anomaly(KEY, firstSeen=iso(NOW - 9 * 3600)), history=[{'t': iso(NOW - 9 * 3600), 'key': KEY, 'ev': 'new', 'sev': 'warn', 'text': KEY, 'muted': False}])
+    inv = investigator(store, note_and_recap(), investigate_daily_usd=1.0)
+    store.add_spend(clock.day(NOW), 1.0)
+
+    # when
+    capped = inv.run_once(NOW)
+    store.add_spend(clock.day(NOW), -1.0)
+    record = inv.run_once(NOW)
+    rows = store.card_history_tail(store.anomaly(KEY))
+
+    # then
+    assert capped is None and record['outcome'] == 'done' and record['keys'] == [KEY]
+    assert store.list_investigations(KEY, 1)[0]['late'] == [KEY]
+    assert any(r['text'].startswith('Investigated late, it was not looked at when it fired') for r in rows)
+
+
+def test_a_fresh_card_is_not_marked_late(store: Store):
+    # given
+    seed(store, anomaly(KEY, firstSeen=iso(NOW - 600)))
+    inv = investigator(store, note_and_recap())
+
+    # when
+    inv.run_once(NOW)
+
+    # then
+    assert 'late' not in store.list_investigations(KEY, 1)[0]
+
+
+def test_after_the_investigator_was_away_only_cards_from_six_hours_before_it_returned_are_caught_up(store: Store):
+    # given
+    old = [{'t': iso(NOW - 30 * 3600), 'key': 'log|b|ERROR|x', 'ev': 'new', 'sev': 'warn', 'text': 'b', 'muted': False}]
+    recent = [{'t': iso(NOW - 9 * 3600), 'key': KEY, 'ev': 'new', 'sev': 'warn', 'text': KEY, 'muted': False}]
+    seed(store, anomaly(KEY), anomaly('log|b|ERROR|x'), history=old + recent)
+    store.set_investigator_pulse(iso(NOW - 60), iso(NOW - 14 * 3600))
+    inv = investigator(store, note_and_recap())
+
+    # when
+    first = inv.run_once(NOW)
+    second = inv.run_once(NOW)
+
+    # then
+    assert first['keys'] == [KEY] and second is None
+
+
+def test_the_investigator_coming_back_after_being_away_counts_six_hours_before_it_returned(store: Store):
+    # given
+    store.set_investigator_pulse(iso(NOW - 5 * 3600), iso(NOW - 40 * 3600))
+    inv = investigator(store, [])
+
+    # when
+    inv.run_once(NOW)
+
+    # then
+    assert store.investigator_pulse() == {'at': iso(NOW), 'since': iso(NOW - 6 * 3600)}
+
+
+def test_a_pass_that_changes_nothing_does_not_write_the_pulse(store: Store, monkeypatch):
+    # given
+    seed(store, anomaly(KEY, firstSeen=iso(NOW - 600)))
+    inv = investigator(store, [])
+    store.set_investigator_stop(True, 'oscar.green')
+    inv.run_once(NOW)
+    writes = []
+    monkeypatch.setattr(store, 'set_investigator_pulse', lambda *a: writes.append(a))
+
+    # when
+    inv.run_once(NOW + 60)
+
+    # then
+    assert writes == []
+
+
+def test_a_pulse_that_cannot_be_read_catches_up_only_the_last_six_hours(store: Store):
+    # given
+    old = [{'t': iso(NOW - 9 * 3600), 'key': KEY, 'ev': 'new', 'sev': 'warn', 'text': KEY, 'muted': False}]
+    seed(store, anomaly(KEY), history=old)
+    store.meta.replace_one({'_id': 'investigator-pulse'}, {'_id': 'investigator-pulse', 'at': 'bad', 'since': 'bad'}, upsert=True)
+    inv = investigator(store, note_and_recap())
+
+    # when
+    record = inv.run_once(NOW)
+
+    # then
+    assert record is None
+
+
+def test_the_late_mark_is_per_card_and_reaches_the_run_list_of_the_page(store: Store):
+    # given
+    other = 'log|b|ERROR|x'
+    history = [{'t': iso(NOW - 9 * 3600), 'key': KEY, 'ev': 'new', 'sev': 'warn', 'text': KEY, 'muted': False}, {'t': iso(NOW - 300), 'key': other, 'ev': 'new', 'sev': 'warn', 'text': other, 'muted': False}]
+    seed(store, anomaly(KEY), anomaly(other), history=history)
+    inv = investigator(store, note_and_recap())
+
+    # when
+    inv.run_once(NOW)
+    page = store.list_investigations(KEY, 5, page=True)
+    rows_late = store.card_history_tail(store.anomaly(KEY))
+    rows_fresh = store.card_history_tail(store.anomaly(other))
+
+    # then
+    assert page[0]['late'] == [KEY]
+    assert any(r['text'].startswith('Investigated late') for r in rows_late)
+    assert not any(r['text'].startswith('Investigated late') for r in rows_fresh)

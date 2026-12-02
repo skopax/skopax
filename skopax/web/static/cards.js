@@ -676,6 +676,12 @@ function alreadyActiveHtml(a) {
   var text = alreadyActiveText(a);
   return text ? '<p class="rec-line already-active">' + esc(text) + '</p>' : '';
 }
+function burstHtml(a) {
+  var b = a.burst, at = b && typeof b === 'object' ? hm(b.start) : '';
+  if (!at || !Array.isArray(b.services) || !b.services.length) return '';
+  var text = b.services.length + ' services failing together since ' + at + (typeof b.cluster === 'string' && b.cluster ? ' (cluster ' + b.cluster + ')' : '');
+  return '<p class="rec-line burst-line">' + esc(text) + '</p>';
+}
 function stateBadge(a) {
   if (a.live === false || a.muted || (a.status === 'cleared' && !a.triage)) return statusTag(a);
   if (a.triage === 'handled') return '<span class="spill k-cleared">Resolved</span>';
@@ -750,7 +756,7 @@ function anomCard(a, i, panel) {
     '<div class="inc-more" id="more-' + i + '" hidden>' + tabsHtml(a, i) + '<div class="cd-details" role="tabpanel" id="cdp-d-' + i + '" aria-labelledby="cdt-d-' + i + '"' + (CARD_TAB[a.key] === 'history' ? ' hidden' : '') + '>' +
     cardState(a, panel) + closingHtml(a) + (tags.rest ? '<div class="inc-tags">' + chipRow(tags.restList) + '</div>' : '') + threadHtml(a) + whatHtml(a) + todoHtml(a, isOpen) + susHtml(a) + '<div class="last-act" hidden></div>' + bizHtml(a, i) +
     (a.muted ? '<section class="muted-why"><h5>Muted</h5><p class="reason-line">' + esc(a.muted) + '</p></section>' : '') +
-    techFold('<div class="line">' + line + '</div>' + causeHtml(a) + alreadyActiveHtml(a) + seenHtml(a) + (techTags ? '<div class="tech-tags">' + techTags + '</div>' : '') + '<div class="notif" data-i="' + i + '" data-key="' + esc(a.key) + '" hidden></div>', body(a, i)) + '</div>' + histPane(a, i) + '</div>';
+    techFold('<div class="line">' + line + '</div>' + causeHtml(a) + alreadyActiveHtml(a) + burstHtml(a) + seenHtml(a) + (techTags ? '<div class="tech-tags">' + techTags + '</div>' : '') + '<div class="notif" data-i="' + i + '" data-key="' + esc(a.key) + '" hidden></div>', body(a, i)) + '</div>' + histPane(a, i) + '</div>';
   card.querySelector('.inc-title').addEventListener('click', function (e) {
     if (e.target.closest('a, input, select, textarea, label, button:not(.fold)')) return;
     var s = window.getSelection && window.getSelection();

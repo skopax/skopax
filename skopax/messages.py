@@ -14,7 +14,9 @@ log = logging.getLogger('skopax.messages')
 ENGLISH = 'en'
 LANG_TAG = re.compile(r'[a-z]{2,3}(-[A-Za-z0-9]{2,8})?')
 OUTBOUND = frozenset({'proposals', 'slack', 'slackevents', 'slackhealth', 'reminder', 'clear', 'autosend', 'notes', 'tickets', 'jiraauto', 'postdeploy', 'review', 'push', 'gate', 'assign', 'routes', 'pagescan', 'tagreport', 'warndigest', 'costalert', 'slo', 'mail', 'embed', 'search'})
-OUTBOUND_KEYS = frozenset({'engine.window.hour', 'engine.window.hours', 'engine.window.day', 'engine.window.days'})
+OUTBOUND_KEYS = frozenset({'engine.window.hour', 'engine.window.hours', 'engine.window.day', 'engine.window.days', 'engine.maintenance.grouped', 'engine.maintenance.closed', 'engine.maintenance.forgotten',
+                           'engine.maintenance.kept_firing', 'engine.maintenance.counts', 'engine.maintenance.note', 'engine.maintenance.refused',
+                           'engine.burst.grouped', 'engine.burst.formed', 'engine.burst.released', 'engine.burst.recovered', 'engine.burst.long', 'engine.burst.rose', 'engine.burst.taken', 'engine.burst.reopened', 'engine.burst.promoted'})
 TEXT_MAX = 4000
 SHOWN_MAX = 80
 
@@ -60,6 +62,22 @@ MESSAGES: dict[str, str] = {
     'engine.auto.event': 'Stopped after the event; nobody opened a task',
     'engine.grouped.twin': 'grouped {key} under {host}: the Grafana alert repeats the {product} card of the same namespace',
     'engine.grouped.sibling': 'grouped {key} under {host}: the same check on a sibling of the same set',
+    'engine.burst.grouped': 'grouped {key} under {host}: many services in one cluster started failing within minutes of each other',
+    'engine.burst.formed': '{count} cards of {services} services in cluster {cluster} started failing within minutes of each other; the rest are grouped under this card',
+    'engine.burst.recovered': 'took {key} out of the group of {host}: it kept firing after the rest recovered',
+    'engine.burst.released': 'took {key} out of the group of {host}: its group no longer exists',
+    'engine.burst.long': 'took {key} out of the group of {host}: it kept firing for more than 2 hours after joining',
+    'engine.burst.rose': 'took {key} out of the group of {host}: its severity rose above the group',
+    'engine.burst.taken': 'took {key} out of the group of {host}: taken by a person',
+    'engine.burst.reopened': 'took {key} out of the group of {host}: it stopped and fired again',
+    'engine.burst.promoted': 'made {key} the parent of the group: {host} stopped firing and its group still has firing cards',
+    'engine.maintenance.grouped': 'grouped {count} cards under planned maintenance {name}: they fired inside the announced window',
+    'engine.maintenance.closed': 'planned maintenance {name} closed: {closed} stopped cards resolved as planned maintenance, {released} still firing released to the normal path',
+    'engine.maintenance.counts': '{total} grouped, {stopped} stopped, {firing} still firing',
+    'engine.maintenance.note': 'Planned maintenance: {name}',
+    'engine.maintenance.kept_firing': 'kept firing during the planned maintenance {name}: taken out of the group',
+    'engine.maintenance.refused': '{key} is a planned-maintenance group, not an alert: it takes no actions here',
+    'engine.maintenance.forgotten': 'planned maintenance {name} is no longer announced: {released} cards released to the normal path, nothing closed',
     'engine.window.hour': '{n} hour',
     'engine.window.hours': '{n} hours',
     'engine.window.day': '{n} day',
@@ -401,6 +419,15 @@ MESSAGES: dict[str, str] = {
     'slackevents.click.done': 'Already opened: {key}',
     'slackevents.click.busy': 'Opening\u2026',
     'slackevents.click.gone': 'The draft or the card no longer exists.',
+    'slackevents.notice.saved': '\U0001F4DD Noted as a team notice until {until}: {summary}. I will use it when alerts in that window come in.',
+    'slackevents.notice.updated': '\U0001F4DD Updated the team notice, now until {until}: {summary}. I will use it when alerts in that window come in.',
+    'slackevents.notice.offered': '\U0001F4DD This looks like a team notice until {until}: {summary}. An operator can keep it, so that I use it when alerts in that window come in.',
+    'slackevents.notice.keep_button': 'Keep as a notice',
+    'slackevents.notice.forget_button': 'Forget',
+    'slackevents.notice.kept_line': 'Kept as a team notice by {login} until {until}.',
+    'slackevents.notice.forgotten_line': 'Forgotten by {login}: I will not use this notice any more.',
+    'slackevents.notice.non_operator': 'Only {product} operators can keep or forget team notices.',
+    'slackevents.notice.gone': 'This team notice no longer exists.',
     'slackevents.click.refused': 'Could not open the task: {reason}',
     'slackevents.click.opened': '<{url}|{key}> opened \u00b7 {login}',
     'slackevents.click.action_non_operator': 'Only {product} operators can act on cards.',

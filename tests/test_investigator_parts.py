@@ -109,8 +109,8 @@ def test_new_and_escalated_warn_and_crit_cards_qualify_worst_first():
     shadow = [a['key'] for a in select.eligible(st, 'shadow', [], T0, 5)]
 
     # then
-    assert live == ['c', 'w', 'host']
-    assert shadow == ['c', 'w', 't', 'host']
+    assert live == ['c', 'w', 'host', 'old']
+    assert shadow == ['c', 'w', 't', 'host', 'old']
 
 
 def test_a_card_done_after_its_event_or_failed_twice_is_skipped_and_stopped_runs_do_not_count():
@@ -144,7 +144,7 @@ def test_a_warn_card_firing_again_within_three_days_of_a_finished_run_keeps_its_
     # then
     assert keys == ['crit-again', 'worse', 'long-ago', 'fresh']
     assert shorter == ['crit-again', 'again', 'worse', 'long-ago', 'fresh'], 'the wait is a setting: with 2 hours the card that ran 3 hours ago is investigated again'
-    assert select.run_window() == 72 * 3600 and select.run_window(2 * 3600) == select.EVENT_WINDOW_S
+    assert select.run_window() == 72 * 3600 and select.run_window(2 * 3600) == select.CATCH_UP_S
 
 
 def test_a_card_that_came_back_after_a_person_resolved_it_is_investigated_again_without_the_wait_and_the_brief_says_the_old_findings_are_from_last_time():
@@ -685,3 +685,96 @@ def test_a_business_sentence_with_a_relative_day_is_refused_and_a_dated_one_pass
     assert tools.business_problem(dated) is None
     assert tools.business_problem('Payments are not working on iOS since 23 Nov 09:40.') is None
     assert tools.business_problem("Ödeme sayfası çalışıyor ama kampanya kodu reddediliyor.") is None
+
+
+HOUR = 3600
+
+
+def old(key, hours, sev='warn', **extra):
+    return card(key, sev, **extra), ev(key, at=T0 - hours * HOUR)
+
+
+def test_old_open_cards_are_caught_up_after_the_fresh_ones_worst_first_then_oldest_and_within_the_limit():
+    # given
+    pairs = [old('stale-warn-a', 20), old('stale-warn-b', 10), old('stale-crit', 8, 'crit'), (card('fresh'), ev('fresh'))]
+    st = {'anomalies': [c for c, _ in pairs], 'history': [e for _, e in pairs]}
+
+    # when
+    picked, late = select.plan(st, 'live', [], T0, 5)
+    cut, cut_late = select.plan(st, 'live', [], T0, 2)
+
+    # then
+    assert [a['key'] for a in picked] == ['fresh', 'stale-crit', 'stale-warn-a', 'stale-warn-b']
+    assert late == {'stale-crit', 'stale-warn-a', 'stale-warn-b'}
+    assert [a['key'] for a in cut] == ['fresh', 'stale-crit'] and cut_late == {'stale-crit'}
+
+
+def test_a_catch_up_skips_cleared_muted_merged_resolved_done_and_too_old_cards():
+    # given
+    pairs = [old('cleared', 9, status='cleared'), old('muted', 9, muted='x'), old('host', 9), old('kid', 9, parent='host'), old('seen', 9, triage='dived'), old('done', 9), old('ancient', 49), old('edge', 47)]
+    st = {'anomalies': [c for c, _ in pairs], 'history': [e for _, e in pairs]}
+    runs = [{'keys': ['done'], 'startedAt': iso(T0 - 8 * HOUR), 'outcome': 'done', 'trigger': 'cards'}]
+
+    # when
+    live = [a['key'] for a in select.eligible(st, 'live', runs, T0, 10)]
+    shadow = [a['key'] for a in select.eligible(st, 'shadow', runs, T0, 10)]
+
+    # then
+    assert live == ['edge', 'host'] and shadow == ['edge', 'host']
+
+
+def test_a_catch_up_keeps_the_own_findings_access_and_cooling_filters():
+    # given
+    pairs = [old('scan', 9, src='pagescan'), old('acc', 9, ranKey='capacity:access:volumes'), old('again', 9)]
+    st = {'anomalies': [c for c, _ in pairs], 'history': [e for _, e in pairs[:2]] + [ev('again', 'reopened', T0 - 9 * HOUR)]}
+    runs = [{'keys': ['again'], 'startedAt': iso(T0 - 20 * HOUR), 'outcome': 'done', 'trigger': 'cards'}]
+
+    # then
+    assert [a['key'] for a in select.eligible(st, 'live', runs, T0, 5)] == []
+
+
+def test_a_card_that_failed_twice_gets_one_more_try_after_six_hours_and_then_stops_for_good():
+    # given
+    st = {'anomalies': [card('a'), card('b'), card('c')], 'history': [ev('a', at=T0 - 20 * HOUR), ev('b', at=T0 - 20 * HOUR), ev('c', at=T0 - 20 * HOUR)]}
+    twice = lambda key, ago: [{'keys': [key], 'startedAt': iso(T0 - ago * HOUR), 'outcome': 'failed', 'trigger': 'cards'} for _ in range(2)]
+    runs = twice('a', 7) + twice('b', 5) + twice('c', 15) + [{'keys': ['c'], 'startedAt': iso(T0 - 8 * HOUR), 'outcome': 'failed', 'trigger': 'cards'}]
+
+    # when
+    keys = [a['key'] for a in select.eligible(st, 'live', runs, T0, 5)]
+
+    # then
+    assert keys == ['a']
+
+
+def test_a_fresh_card_that_failed_twice_still_waits_for_the_catch_up():
+    # given
+    st = {'anomalies': [card('a')], 'history': [ev('a', at=T0 - 2 * HOUR)]}
+    runs = [{'keys': ['a'], 'startedAt': iso(T0 - 1 * HOUR), 'outcome': 'failed', 'trigger': 'cards'} for _ in range(2)]
+
+    # then
+    assert select.eligible(st, 'live', runs, T0, 5) == []
+
+
+def test_after_the_investigator_was_off_only_cards_from_the_last_six_hours_before_it_came_back_are_caught_up():
+    # given
+    pairs = [old('before', 30), old('edge', 12), old('after', 9)]
+    st = {'anomalies': [c for c, _ in pairs], 'history': [e for _, e in pairs]}
+
+    # when
+    keys = [a['key'] for a in select.eligible(st, 'live', [], T0, 5, since=T0 - 10 * HOUR - 1800)]
+
+    # then
+    assert keys == ['after']
+
+
+def test_a_card_whose_runs_keep_being_abandoned_waits_six_hours_and_stops_after_four():
+    # given
+    st = {'anomalies': [card('a'), card('b'), card('c'), card('d')], 'history': [ev(k, at=T0 - 20 * HOUR) for k in 'abcd']}
+    idle = lambda key, hours: [{'keys': [key], 'startedAt': iso(T0 - h * HOUR), 'outcome': 'abandoned', 'trigger': 'cards'} for h in hours]
+    runs = idle('a', [10]) + idle('b', [9, 3]) + idle('c', [15, 9]) + idle('d', [18, 15, 12, 9])
+
+    # when
+    keys = [a['key'] for a in select.eligible(st, 'live', runs, T0, 5)]
+
+    # then
+    assert keys == ['a', 'c']

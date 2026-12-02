@@ -4,6 +4,7 @@ import threading
 import time
 from collections.abc import Callable
 
+from skopax import maintenance
 from skopax.bounded import HOOK_TIMEOUT_S, Bound, Busy, TimedOut
 from skopax.cardlink import card_url
 from skopax.contract import ReadError, Refused
@@ -124,7 +125,7 @@ class OnCalls:
         return base | row | {'pageable': row['pageable'] and plugin.on_call.page is not None}, False
 
     def rows(self, card: dict) -> list[dict]:
-        if card.get('status') != OPEN or not str(card.get('svc') or '').strip():
+        if card.get('status') != OPEN or not str(card.get('svc') or '').strip() or maintenance.is_parent(card):
             return []
         view = view_of(card)
         return [found for found in (self._lookup(plugin, instance, view) for plugin, instance in self._instances()) if found]

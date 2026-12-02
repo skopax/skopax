@@ -60,6 +60,7 @@ CORE: dict[str, Spec] = {s.name: s for s in (
     _core('open_cards', 'read'),
     _core('deploys_since', 'read'),
     _core('slos', 'read'),
+    _core('team_notices', 'read'),
     _core('past_cards', 'read', per_run=10),
     _core('self_review', 'read', per_run=2),
     _core('past_runs', 'read', per_run=8),

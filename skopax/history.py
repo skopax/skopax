@@ -3,7 +3,7 @@ import re
 from collections.abc import Iterable
 from typing import Callable
 
-from skopax import brand
+from skopax import brand, maintenance
 from skopax.actors import POD_BY, SYSTEM, investigator_label, is_token, token_label
 from skopax.errkind import Refusal
 from skopax.ownwords import REASONS as OWN_REASONS
@@ -49,8 +49,9 @@ CLOSED_DAYS_MAX = 365
 CARD_NUMBER = re.compile(r'^#?(\d{1,7})$')
 RUN_FIELDS = {'trigger': 1, 'outcome': 1, 'recap': 1, 'startedAt': 1}
 OUTCOME_TEXT = {'handled': 'No action needed', 'fixed': 'Fixed', 'duplicate': 'Duplicate', 'auto-resolved': 'auto-resolved', 'progress': 'In progress', 'muted': 'muted',
-                'known': 'known noise', 'cleared': 'cleared, nobody acted', 'open': 'still open'}
+                'known': 'known noise', 'cleared': 'cleared, nobody acted', 'open': 'still open', maintenance.KIND: 'Planned maintenance'}
 RESOLVE_KINDS = ('fixed', 'handled', 'duplicate')
+RESOLUTION_KINDS = RESOLVE_KINDS + (maintenance.KIND,)
 LEGACY_RESOLVED = 'Resolved'
 RESOLVE_VIAS = ('page', 'chat', 'slack', SYSTEM)
 VIA_TEXT = {'page': 'page', 'chat': 'chat', 'slack': 'Slack'}
@@ -144,7 +145,7 @@ def via_text(via) -> str | None:
 
 def resolution_of(card: dict) -> dict | None:
     r = card.get('resolution')
-    return r if isinstance(r, dict) and r.get('kind') in RESOLVE_KINDS else None
+    return r if isinstance(r, dict) and r.get('kind') in RESOLUTION_KINDS else None
 
 
 def ref_text(resolution: dict) -> str:
@@ -189,8 +190,8 @@ def duplicate_ref(store, key: str, ref: str) -> str:
 
 
 def outcome_text(outcome_id: str | None, resolution=None) -> str:
-    if outcome_id in RESOLVE_KINDS:
-        r = resolution if isinstance(resolution, dict) and resolution.get('kind') in RESOLVE_KINDS else None
+    if outcome_id in RESOLUTION_KINDS:
+        r = resolution if isinstance(resolution, dict) and resolution.get('kind') in RESOLUTION_KINDS else None
         return resolution_text(r)
     return OUTCOME_TEXT.get(outcome_id, str(outcome_id or '?'))
 
@@ -257,7 +258,7 @@ def exits(items: list[dict], stored: dict[str, dict], gone: list[dict]) -> list[
     out = []
     for a in items:
         old = stored.get(a['key'])
-        if not old:
+        if not old or maintenance.is_parent(a):
             continue
         if old.get('firstSeen') and a.get('firstSeen') and old['firstSeen'] != a['firstSeen']:
             out.append((old, 'reopened'))
@@ -267,7 +268,7 @@ def exits(items: list[dict], stored: dict[str, dict], gone: list[dict]) -> list[
             out.append((a, a['triage']))
         elif a.get('muted') and not old.get('muted'):
             out.append((a, 'muted'))
-    return out + [(old, 'left') for old in gone]
+    return out + [(old, 'left') for old in gone if not maintenance.is_parent(old)]
 
 
 def closed_row(doc: dict) -> dict:
@@ -335,7 +336,7 @@ def person_note(doc: dict) -> str | None:
 
 
 def event_at(doc: dict, kind: str) -> str | None:
-    names = {kind, 'handled'} if kind in RESOLVE_KINDS else {kind}
+    names = {kind, 'handled'} if kind in RESOLUTION_KINDS else {kind}
     return next((e.get('at') for e in reversed(doc.get('events') or []) if isinstance(e, dict) and e.get('ev') in names), None)
 
 
@@ -620,6 +621,9 @@ def hist_time(s) -> float | None:
         return None
 
 
+LATE_RUN = 'Investigated late, it was not looked at when it fired'
+
+
 def card_rows(card: dict | None, actions, activity, runs, names: dict | None = None) -> list[dict]:
     c = card or {}
     key = c.get('key') or ''
@@ -667,7 +671,7 @@ def card_rows(card: dict | None, actions, activity, runs, names: dict | None = N
         if not isinstance(r, dict) or not r.get('id'):
             continue
         line = hist_first(r.get('recap'))
-        add(r.get('startedAt'), 'Investigator', 'Investigation run', hist_cut(line) if line else r.get('outcome') or '', kind='run')
+        add(r.get('startedAt'), 'Investigator', LATE_RUN if key in (r.get('late') or []) else 'Investigation run', hist_cut(line) if line else r.get('outcome') or '', kind='run')
     for t in c.get('tags') or []:
         label = hist_label(t.get('id'), names)
         if f'tags:tagged {label.lower()}' in said:

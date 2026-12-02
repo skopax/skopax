@@ -85,6 +85,7 @@ class FakeModels:
 
 
 def verdict(addressed: bool = True, on_topic: bool = True, language: str = 'nl', reason: str = 'asks about the card', u: NS | None = None, small_talk: bool = False,
-            card_intent: str = 'none', agrees: bool = False, mind_blown: bool = False, great: bool = False) -> NS:
+            card_intent: str = 'none', agrees: bool = False, mind_blown: bool = False, great: bool = False, notice: bool | None = None, also_asks: bool | None = None) -> NS:
     body = {'addressed': addressed, 'onTopic': on_topic, 'smallTalk': small_talk, 'cardIntent': card_intent, 'agrees': agrees, 'mindBlown': mind_blown, 'great': great, 'language': language, 'reason': reason}
+    body |= {k: v for k, v in (('notice', notice), ('alsoAsks', also_asks)) if v is not None}
     return reply(text(json.dumps(body)), stop='end_turn', u=u or usage(1500, 40))

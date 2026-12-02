@@ -145,11 +145,13 @@ function ticketKey(t) { return (String(t || '').match(ISSUE_KEY) || [])[0]; }
 function recurs(a) { return !!(a.recurring && a.recurringCount && !(a.triage === 'progress' && ticketKey(a.ticket))); }
 var TRI = {investigating: ['Investigating', 'k-act'], dived: ['Investigated', 'k-cleared'], progress: ['In progress', 'k-info'], handled: ['No action needed', 'k-good']};
 var RES_KINDS = [['fixed', 'Fixed'], ['handled', 'No action needed'], ['duplicate', 'Duplicate']];
+var SYS_KINDS = [['maintenance', 'Planned maintenance']];
+function knownKinds() { return RES_KINDS.concat(SYS_KINDS); }
 var RES_VIA = {page: 'via page', chat: 'via chat', slack: 'via Slack'};
 RES_VIA[SYSTEM_ACTOR] = 'via ' + brandName();
 var RES_BY = {pod: 'investigator', auto: 'auto-resolve', 'jira-links': 'Jira link sweep'};
 RES_BY[SYSTEM_ACTOR] = 'quality check';
-function resolutionOf(x) { var r = x && x.resolution; return r && RES_KINDS.some(function (k) { return k[0] === r.kind; }) ? r : null; }
+function resolutionOf(x) { var r = x && x.resolution; return r && knownKinds().some(function (k) { return k[0] === r.kind; }) ? r : null; }
 function resWho(by) { return RES_BY[by] || (isTokenActor(by) ? tokenActorLabel(by, 'Investigator') : !by || isInvestigatorBy(by) ? investigatorName() : String(by).split('@')[0]); }
 function resRefHtml(ref) {
   var t = String(ref || '').trim(), n = /^#?(\d{1,7})$/.exec(t);
@@ -160,15 +162,15 @@ function resRefHtml(ref) {
 function resKindHtml(r) {
   if (!r) return '<span>Resolved</span>';
   if (r.kind === 'duplicate') return '<span>Duplicate of</span> ' + resRefHtml(r.ref);
-  var name = RES_KINDS.filter(function (k) { return k[0] === r.kind; })[0][1];
+  var name = knownKinds().filter(function (k) { return k[0] === r.kind; })[0][1];
   return '<span>' + esc(name) + '</span>' + (r.ref ? ' (' + resRefHtml(r.ref) + ')' : '');
 }
 function resolutionHtml(r) {
   if (!r) return resKindHtml(null);
-  return resKindHtml(r) + (RES_VIA[r.via] ? ' · <span>' + esc(RES_VIA[r.via]) + '</span>' : '') + (r.by ? ' · <span data-no-tx>' + esc(resWho(r.by)) + '</span>' : '');
+  return resKindHtml(r) + (RES_VIA[r.via] ? ' · <span>' + esc(RES_VIA[r.via]) + '</span>' : '') + (r.by && r.kind !== 'maintenance' ? ' · <span data-no-tx>' + esc(resWho(r.by)) + '</span>' : '');
 }
 function outcomeHtml(outcome, r) {
-  return outcome === 'handled' || outcome === 'fixed' || outcome === 'duplicate' ? resolutionHtml(resolutionOf({resolution: r})) : null;
+  return outcome === 'handled' || outcome === 'fixed' || outcome === 'duplicate' || outcome === 'maintenance' ? resolutionHtml(resolutionOf({resolution: r})) : null;
 }
 function resKindPicker(picked, onPick) {
   var g = el('div', 'res-kinds');

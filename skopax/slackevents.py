@@ -16,7 +16,7 @@ from slack_sdk.socket_mode.response import SocketModeResponse
 from skopax.actions import PRESET
 from skopax.cardlink import card_url
 from skopax.config import Setting
-from skopax import brand, drafts, history
+from skopax import brand, drafts, history, teamnotices
 from skopax.engine import iso as epoch_iso, parse_iso
 from skopax.errkind import Authored, kind as error_kind
 from skopax.features import off_text
@@ -30,7 +30,7 @@ from skopax import messages
 from skopax.investigator.toolset import NoProposal, ProposalClosed, ProposalUnavailable
 from skopax.messages import msg
 from skopax.operators import OperatorUnknown
-from skopax.slack import CARD_ACTION, CARD_MENU, CREATE_TASK, FILE_HOST, IMAGE_BYTES_MAX, IMAGE_MIMES, KNOWN_VIEW, POST_ACTIONS, PROPOSAL_CONFIRM, RESOLVE_DUP, RESOLVE_KIND, RESOLVE_VIEW, SCOPE_ERRORS, SECTION_LIMIT, SlackError, answer_blocks, card_action_label, cut, esc, known_view, resolve_choice, resolve_fields, resolve_view, cut_clear, guard_addresses, link_addresses, reason_of, redact, take_offer_blocks
+from skopax.slack import CARD_ACTION, CARD_MENU, CREATE_TASK, FILE_HOST, NOTICE_FORGET, NOTICE_KEEP, IMAGE_BYTES_MAX, IMAGE_MIMES, KNOWN_VIEW, POST_ACTIONS, PROPOSAL_CONFIRM, RESOLVE_DUP, RESOLVE_KIND, RESOLVE_VIEW, SCOPE_ERRORS, SECTION_LIMIT, SlackError, answer_blocks, card_action_label, cut, esc, known_view, resolve_choice, resolve_fields, resolve_view, cut_clear, guard_addresses, link_addresses, reason_of, redact, take_offer_blocks, notice_blocks
 from skopax.statenotes import card_name, who_of
 from skopax.store import NotFound, new_id
 from skopax.tickets import slack_reason
@@ -52,6 +52,8 @@ THREAD_FULL = 3
 CUT_MARK = ' [cut]'
 MAX_AGE_S = 7 * 86400
 ASK_WINDOW_S = 3600
+NOTICE_USER_CAP = 5
+NOTICE_HOURLY_CAP = 20
 NOT_READY = 'not-ready'
 NOT_READY_HELD = 'not-ready-held'
 PICK_WINDOW_S = 900
@@ -206,7 +208,8 @@ class Intake:
 
     def __init__(self, store, slack, operators, gate, talk, investigator, settings, clock=time.time, base_url: str = '', ticket_extra=lambda: (),
                  on: Callable[[], bool] = lambda: True, chat: Callable[[], bool] = lambda: True, not_ready: Callable[[], str] = lambda: msg('slackevents.not_ready'),
-                 jira_site: Callable[[], str] = lambda: '', threads=None):
+                 jira_site: Callable[[], str] = lambda: '', threads=None, notes=None):
+        self.notes = notes
         self.jira_site = jira_site
         self.threads = threads
         self.on = on
@@ -239,6 +242,7 @@ class Intake:
         thread_ts = event.get('thread_ts')
         soft = not tagged and named(text)
         is_reply = bool(thread_ts) and thread_ts != ts
+        noted = None
         dm = event.get('channel_type') == 'im'
         card = self.store.anomaly_by_post(channel, thread_ts) if is_reply and not dm else None
         if dm:
@@ -254,6 +258,8 @@ class Intake:
             where, root, born = 'channel', ts, None
         elif is_reply and (first := self.store.channel_ask_root(channel, thread_ts)):
             where, root, born = 'channel', thread_ts, first.get('requestedAt')
+        elif is_reply and (noted := self.store.team_notices.of_root(channel, thread_ts, self.clock())):
+            where, root, born = 'channel', thread_ts, noted.get('createdAt')
         elif tagged and is_reply:
             if not self._ask_channel(channel):
                 return None
@@ -267,7 +273,7 @@ class Intake:
             return None
         if self.store.seen(channel, ts, dt.datetime.fromtimestamp(now, dt.timezone.utc)):
             return None
-        record = {'tagged': tagged, 'where': where, 'user': user, 'threadTs': root} | ({'named': True} if soft else {})
+        record = {'tagged': tagged, 'where': where, 'user': user, 'threadTs': root} | ({'named': True} if soft else {}) | ({'_found': noted} if noted else {})
         try:
             return self._process(event, bot, text, tagged, where, root, card, now, record)
         except Exception as e:
@@ -357,6 +363,8 @@ class Intake:
         return kept, skipped, thread if root != ts else None
 
     def _decide(self, channel, ts, root, where, user, login, question, card, tagged, record, now, thread=None, attached=((), 0)) -> str:
+        if '_found' in record and not tagged and not record.get('operator'):
+            return self._record(channel, ts, record, 'notice-reply-ignored')
         if self.listen == 'off' or not (self.investigator.enabled or tagged):
             return self._record(channel, ts, record, 'off')
         if not self.investigator.enabled:
@@ -407,7 +415,7 @@ class Intake:
                 asked = question + (f" [{shown} image{'' if shown == 1 else 's'} attached]" if shown else f" [{other} file{'' if other == 1 else 's'} attached]" if other else '')
                 verdict = self.gate.check(prompt.gate_input(prompt.gate_context(card), thread, asked, tagged), 'slack', login, keys)
                 record['gate'] = {'addressed': verdict.addressed, 'onTopic': verdict.on_topic, 'smallTalk': verdict.small_talk, 'cardIntent': verdict.card_intent, 'agrees': verdict.agrees, 'mindBlown': verdict.mind_blown,
-                                  'great': verdict.great,
+                                  'great': verdict.great, 'notice': verdict.notice, 'alsoAsks': verdict.also_asks,
                                   'language': verdict.language, 'reason': verdict.reason, 'usd': round(verdict.usd, 6)}
                 record.setdefault('question', question[:LABEL_LIMIT])
             except GateDown as e:
@@ -420,6 +428,10 @@ class Intake:
         if verdict is not None:
             self._react(channel, ts, record, [name for name, on in ((AGREE, verdict.agrees and not tagged and not verdict.addressed), (MIND_BLOWN, verdict.mind_blown),
                                                                     (self.great_emoji, verdict.great and not verdict.mind_blown and bool(self.great_emoji))) if on])
+        if verdict is not None and verdict.notice and verdict.on_topic and where != 'dm' and self._notice_ok(channel, root, tagged, record, now):
+            noted = self._notice(channel, ts, root, login, question, tagged, record, now)
+            if noted is not None and not verdict.also_asks:
+                return noted
         if verdict is not None and verdict.small_talk and not verdict.on_topic and (tagged or verdict.addressed):
             said = self._small_talk(prompt.gate_input(prompt.gate_context(card), thread, question, tagged), login, keys, record, now)
             if said is not None:
@@ -586,8 +598,7 @@ class Intake:
             except SlackError as e:
                 log.warning('placeholder in %s failed: %s', channel, error_kind(e))
         images = {'images': list(attached[0]), 'imagesSkipped': attached[1]} if attached[0] or attached[1] else {}
-        planted = masked_scan('chat' if dm else 'slack', '\n'.join(record.get('_raw') or []), REQUESTS)
-        planted += masked_asked('chat' if dm else 'slack', '\n'.join([question] + [str(t.get('text') or '') for t in thread or [] if t.get('who') != 'bot']))
+        planted = self._planted('chat' if dm else 'slack', question, thread, record)
         images |= {'askFlags': planted} if planted else {}
         if dm:
             action = self.store.add_action({'type': 'ask', 'source': 'chat', 'key': 'ask', 'target': f"chat:{dm['chatId']}", 'text': question, 'cards': [], 'label': question[:LABEL_LIMIT],
@@ -601,6 +612,87 @@ class Intake:
         self._record(channel, ts, record, decision)
         self.investigator.kick(self.clock())
         return decision
+
+    @staticmethod
+    def _planted(tool: str, question: str, thread: list[dict] | None, record: dict) -> list[dict]:
+        return (masked_scan(tool, '\n'.join(record.get('_raw') or []), REQUESTS)
+                + masked_asked(tool, '\n'.join([question] + [str(t.get('text') or '') for t in thread or [] if t.get('who') != 'bot'])))
+
+    def _notice_ok(self, channel: str, root: str, tagged: bool, record: dict, now: float) -> bool:
+        if '_found' not in record:
+            record['_found'] = self.store.team_notices.of_root(channel, root, now)
+        return tagged or record['_found'] is not None
+
+    def _notice_root(self, channel: str, root: str, record: dict) -> str:
+        bot = self.slack.bot_user()
+        first = next((m for m in self._replies(channel, root, record) if m.get('ts') == root), None)
+        return '' if first is None or from_bot(first, bot) else decode(first.get('text') or '', bot)
+
+    def _notice(self, channel: str, ts: str, root: str, login: str, question: str, tagged: bool, record: dict, now: float) -> str | None:
+        notes = self.notes
+        if notes is None or not notes.enabled:
+            return None
+        found = record.get('_found')
+        operator = bool(record.get('operator'))
+        if found is not None and (found.get('forgottenAt') or found.get('state') != teamnotices.KEPT or not operator):
+            return None
+        if found is None and not tagged:
+            return None
+        decision = 'notice-updated' if found is not None else 'notice' if operator else 'notice-offered'
+        if self.listen != 'live':
+            record['noticeWould'] = decision
+            return self._record(channel, ts, record, decision)
+        if not self._notice_room(login, now, record):
+            return None
+        vouched = self._notice_root(channel, root, record) if found is None and root != ts and operator else ''
+        written = '\n'.join(x for x in (vouched, question) if x)
+        if self._planted('slack', written, None, {'_raw': [written]}):
+            record['noticeSkipped'] = 'flagged'
+            return None
+        heard = f"{found.get('text') or ''}\n{question}".strip()[-teamnotices.TEXT_MAX:] if found is not None else written
+        record['noticeRead'] = True
+        reading = notes.read(heard, [], (teamnotices.epoch(found.get('startsAt')) if found is not None else None) or float(ts), now, login, [])
+        if reading is None:
+            record['noticeSkipped'] = 'failed'
+            return None
+        if masked_scan('slack', '\n'.join([reading.summary, *reading.scope]), REQUESTS):
+            record['noticeSkipped'] = 'flagged'
+            return None
+        key = {'notice': 'saved', 'notice-updated': 'updated', 'notice-offered': 'offered'}[decision]
+        saved = {'summary': reading.summary, 'startsAt': teamnotices.stamp(reading.starts_at), 'endsAt': teamnotices.stamp(reading.ends_at), 'scope': reading.scope, 'language': reading.language, 'maintenance': reading.maintenance, 'explicitWindow': reading.explicit,
+                 'updatedAt': epoch_iso(now)}
+        record['notice'] = {'summary': reading.summary, 'usd': round(reading.usd, 6)}
+        notices = self.store.team_notices
+        notice_id = found['id'] if found is not None else notices.new_id()
+        with messages.speaking(reading.language):
+            text = msg(f'slackevents.notice.{key}', until=teamnotices.until(saved), summary=esc(teamnotices.head(reading.summary)))
+            blocks = notice_blocks(text, notice_id, operator)
+        said = redact(written)[:teamnotices.TEXT_MAX]
+        if found is not None:
+            if notices.revise(notice_id, saved | {'text': f"{found.get('text') or ''}\n{redact(question)}".strip()[-teamnotices.TEXT_MAX:]}) is None:
+                record['noticeSkipped'] = 'gone'
+                return None
+        else:
+            doc = {'channel': channel, 'rootTs': root, 'ts': ts, 'permalink': self.slack.permalink(channel, ts), 'by': login, 'operator': operator, 'text': said,
+                   'state': teamnotices.KEPT if operator else teamnotices.OFFERED, 'createdAt': epoch_iso(now)} | saved | ({'keptBy': login} if operator else {})
+            if operator and notices.add(doc, notice_id) is None:
+                record['noticeSkipped'] = 'gone'
+                return None
+        record['noticeId'] = notice_id
+        try:
+            self.slack.post({'channel': channel, 'thread_ts': root, 'text': text, 'blocks': blocks}, sign=False)
+        except SlackError as e:
+            log.warning('notice line in %s failed: %s', channel, error_kind(e))
+            return self._record(channel, ts, record, 'notice-offer-failed' if not operator and found is None else decision)
+        if not operator and found is None and notices.add(doc, notice_id) is None:
+            record['noticeSkipped'] = 'gone'
+        return self._record(channel, ts, record, decision)
+
+    def _notice_room(self, login: str, now: float, record: dict) -> bool:
+        if not self.store.team_notices.reserve_read(record.get('user'), now, NOTICE_USER_CAP, NOTICE_HOURLY_CAP, ASK_WINDOW_S):
+            record['noticeSkipped'] = 'cap'
+            return False
+        return True
 
     def _hold(self, channel: str, ts: str, root: str, record: dict, held: tuple, verdict=None) -> str:
         decision, key, values = held
@@ -632,7 +724,7 @@ class Intake:
             log.warning('ephemeral line in %s failed: %s', channel, error_kind(e))
 
     def _record(self, channel: str, ts: str, record: dict, decision: str) -> str:
-        kept = {k: v for k, v in record.items() if k not in ('_dm', '_raw') and not (record.get('where') == 'dm' and k in DM_HIDDEN)}
+        kept = {k: v for k, v in record.items() if k not in ('_dm', '_raw', '_found') and not (record.get('where') == 'dm' and k in DM_HIDDEN)}
         self.store.record_intake(channel, ts, {**kept, 'decision': decision})
         return decision
 
@@ -793,7 +885,8 @@ def way_in(sso: bool, account: bool, base: str, added_only: bool = False, viewer
 class Clicks:
     def __init__(self, store, slack, operators, apply: Callable[[dict], str], jira_site: str | Callable[[], str] = '', on: Callable[[], bool] = lambda: True,
                  confirm: Callable[[str, str], dict] | None = None, background: Callable[[Callable[[], None]], None] | None = None, way_in: Callable[[str], str] | None = None,
-                 hosts: Callable[[], tuple[str, ...]] = lambda: (), base_url: str = ''):
+                 hosts: Callable[[], tuple[str, ...]] = lambda: (), base_url: str = '', clock: Callable[[], float] = time.time):
+        self.clock = clock
         self.on = on
         self.hosts = hosts
         self.base_url = base_url
@@ -817,6 +910,9 @@ class Clicks:
         menu = next((a for a in payload.get('actions') or [] if a.get('action_id') == CARD_MENU), None)
         if menu is not None:
             return self._menu(payload, menu)
+        notice = next((a for a in payload.get('actions') or [] if a.get('action_id') in (NOTICE_KEEP, NOTICE_FORGET)), None)
+        if notice is not None:
+            return self._notice_click(payload, notice)
         button = next((a for a in payload.get('actions') or [] if a.get('action_id') in (CREATE_TASK, CARD_ACTION, PROPOSAL_CONFIRM) or str(a.get('action_id') or '').startswith(CARD_ACTION + '_')), None)
         if button is None:
             return None
@@ -849,6 +945,44 @@ class Clicks:
         if card_click:
             return self._card_action(channel, user, login, ask, call, message, thread_ts)
         return self._create_task(channel, user, login, ask, message, thread_ts)
+
+    def _notice_click(self, payload: dict, button: dict) -> str:
+        user = (payload.get('user') or {}).get('id') or ''
+        channel = (payload.get('channel') or {}).get('id') or ''
+        message = payload.get('message') or {}
+        thread_ts = message.get('thread_ts') or message.get('ts')
+        login, refused = self._operator_of(channel, user, thread_ts, 'slackevents.notice.non_operator')
+        if login is None:
+            return refused
+        notices = self.store.team_notices
+        found = notices.get(str(button.get('value') or ''))
+        if found is None or found.get('channel') != channel or found.get('forgottenAt'):
+            return self._tell(channel, user, msg('slackevents.notice.gone'), thread_ts, 'gone')
+        at = epoch_iso(self.clock())
+        forgetting = button['action_id'] == NOTICE_FORGET
+        done = notices.forget(found['id'], login, at) if forgetting else notices.keep(found['id'], login, at)
+        if done is None:
+            return self._tell(channel, user, msg('slackevents.notice.gone'), thread_ts, 'gone')
+        with messages.speaking(found.get('language')):
+            line = msg('slackevents.notice.forgotten_line', login=esc(login)) if forgetting else msg('slackevents.notice.kept_line', login=esc(login), until=teamnotices.until(done))
+            forget = [] if forgetting else [notice_blocks('', found['id'], True)[1]]
+        note = {'type': 'context', 'elements': [{'type': 'mrkdwn', 'text': line}]}
+        blocks = without_buttons(message.get('blocks'), NOTICE_FORGET if forgetting else NOTICE_KEEP) + [note] + forget
+        try:
+            self.slack.update(channel, message.get('ts'), message.get('text') or '', blocks)
+        except SlackError as e:
+            log.warning('notice button swap in %s failed: %s', channel, error_kind(e))
+        return 'forgotten' if forgetting else 'kept'
+
+    def _operator_of(self, channel: str, user: str, thread_ts: str | None, refusal: str) -> tuple[str | None, str | None]:
+        try:
+            login = self.operators.login_for(user)
+        except OperatorUnknown:
+            log.warning('click from %s: operator lookup is down, ignoring the click', user)
+            return None, 'operator-unknown'
+        if login is None:
+            return None, self._tell(channel, user, self._refused(refusal, user), thread_ts, 'not-operator')
+        return login, None
 
     def _create_task(self, channel: str, user: str, login: str, ask: dict, message: dict, thread_ts: str | None) -> str:
         if self.store.claim_ticket(ask['id'], login) is None:
@@ -893,14 +1027,7 @@ class Clicks:
         return f'{text} {hint}' if hint else text
 
     def _operator(self, channel: str, user: str, thread_ts: str | None) -> tuple[str | None, str | None]:
-        try:
-            login = self.operators.login_for(user)
-        except OperatorUnknown:
-            log.warning('click from %s: operator lookup is down, ignoring the click', user)
-            return None, 'operator-unknown'
-        if login is None:
-            return None, self._tell(channel, user, self._refused('slackevents.click.action_non_operator', user), thread_ts, 'not-operator')
-        return login, None
+        return self._operator_of(channel, user, thread_ts, 'slackevents.click.action_non_operator')
 
     def _menu(self, payload: dict, menu: dict) -> str | None:
         kind, _, ask_id = str((menu.get('selected_option') or {}).get('value') or '').partition(':')

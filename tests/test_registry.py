@@ -175,7 +175,7 @@ def test_core_version_range_is_checked():
 
     # then
     assert loaded.state == 'incompatible'
-    assert skopax.__version__ == '0.8.4' and '0.8.4' in loaded.reason and '>=9' in loaded.reason
+    assert skopax.__version__ == '0.8.5' and '0.8.5' in loaded.reason and '>=9' in loaded.reason
     assert [p.id for p in reg.usable()] == ['demo']
 
 
@@ -845,8 +845,8 @@ def test_the_registry_import_closure_is_the_allowlist():
 
     root = Path(__file__).resolve().parent.parent
     code = 'import sys; sys.path.insert(0, sys.argv[1]); import skopax.registry; print(sorted(m for m in sys.modules if m.startswith("skopax")))'
-    allowed = {'skopax', 'skopax.actors', 'skopax.bounded', 'skopax.brand', 'skopax.businesstime', 'skopax.cardlink', 'skopax.causes', 'skopax.chattext', 'skopax.clock', 'skopax.contract', 'skopax.engine', 'skopax.errkind', 'skopax.history', 'skopax.information', 'skopax.jiralinks', 'skopax.messages', 'skopax.ownwords', 'skopax.redact', 'skopax.rescore', 'skopax.registry', 'skopax.remote',
-               'skopax.settle', 'skopax.severity', 'skopax.store', 'skopax.summary', 'skopax.tags'}
+    allowed = {'skopax', 'skopax.actors', 'skopax.bounded', 'skopax.brand', 'skopax.bursts', 'skopax.businesstime', 'skopax.cardlink', 'skopax.causes', 'skopax.chattext', 'skopax.clock', 'skopax.contract', 'skopax.engine', 'skopax.errkind', 'skopax.history', 'skopax.information', 'skopax.jiralinks', 'skopax.maintenance', 'skopax.messages', 'skopax.ownwords', 'skopax.redact', 'skopax.rescore', 'skopax.registry', 'skopax.remote',
+               'skopax.settle', 'skopax.severity', 'skopax.store', 'skopax.summary', 'skopax.tags', 'skopax.teamnotices'}
 
     # when
     out = subprocess.run([sys.executable, '-I', '-c', code, str(root)], capture_output=True, text=True, check=True).stdout

@@ -991,6 +991,8 @@
   "Person added": "Personne ajoutée",
   "Pick the project this task goes to.": "Choisissez le projet de cette tâche.",
   "Plain-text report": "Rapport en texte brut",
+  "Planned maintenance": "Maintenance planifiée",
+  "Planned maintenance notice": "Avis de maintenance planifiée",
   "Pod restarts": "Redémarrages de pods",
   "Pods waiting": "Pods en attente",
   "Points": "Points",
@@ -1713,6 +1715,7 @@
   "Posted to Teams": "Publié sur Teams",
   "Sent by email": "Envoyé par e-mail",
   "Investigation run": "Investigation lancée",
+  "Investigated late, it was not looked at when it fired": "Investiguée en retard, personne ne l’a regardée quand elle s’est déclenchée",
   "Assigned to": "Assignée à",
   "Not posted: auto-send is off": "Non publié : l’envoi automatique est désactivé",
   "Not posted: the run read suspicious text": "Non publié : l’exécution a lu un texte suspect",
@@ -3078,7 +3081,21 @@
   "Your sites are added to the built-in list; write -host to leave one out; any lifts the limit; off turns web search and reading off. Host names are separated by commas, and a host covers its subdomains": "Vos sites s'ajoutent \u00e0 la liste int\u00e9gr\u00e9e ; \u00e9crivez -host pour en exclure un ; any l\u00e8ve la limite ; off d\u00e9sactive la recherche et la lecture web. Les noms d'h\u00f4te sont s\u00e9par\u00e9s par des virgules, et un h\u00f4te couvre ses sous-domaines",
   "Your websites": "Vos sites web",
   "metadata sends names, models, tokens, cost, timing, status, card keys and run ids only. full also sends prompts, questions, answers and tool output, redacted and cut; Warning: they can hold customer data and pass to the Langfuse project and everyone who can read it": "metadata envoie seulement noms, mod\u00e8les, jetons, co\u00fbt, dur\u00e9es, statut, cl\u00e9s de carte et identifiants d'ex\u00e9cution. full envoie aussi invites, questions, r\u00e9ponses et sorties d'outils, masqu\u00e9es et coup\u00e9es ; Avertissement : elles peuvent contenir des donn\u00e9es clients et passent au projet Langfuse et \u00e0 toute personne qui peut le lire",
-  "off, shadow (records what it would write) or live; a change applies from the next run, and a run already started keeps its mode. To stop it at once use the Stop investigator button, or a daily limit of 0": "off, shadow (consigne ce qu'il \u00e9crirait) ou live ; un changement s'applique d\u00e8s l'ex\u00e9cution suivante, et une ex\u00e9cution d\u00e9j\u00e0 lanc\u00e9e garde son mode. Pour l'arr\u00eater aussit\u00f4t, utilisez le bouton Arr\u00eater l'enqu\u00eateur, ou une limite quotidienne de 0"
+  "off, shadow (records what it would write) or live; a change applies from the next run, and a run already started keeps its mode. To stop it at once use the Stop investigator button, or a daily limit of 0": "off, shadow (consigne ce qu'il \u00e9crirait) ou live ; un changement s'applique d\u00e8s l'ex\u00e9cution suivante, et une ex\u00e9cution d\u00e9j\u00e0 lanc\u00e9e garde son mode. Pour l'arr\u00eater aussit\u00f4t, utilisez le bouton Arr\u00eater l'enqu\u00eateur, ou une limite quotidienne de 0",
+  "Team notices": "Avis d\u2019\u00e9quipe",
+  "Things people told the bot to remember in the last 7 days. A notice that is forgotten stays here and is no longer used.": "Ce que des personnes ont demand\u00e9 au bot de retenir ces 7 derniers jours. Un avis oubli\u00e9 reste ici et n\u2019est plus utilis\u00e9.",
+  "No team notices in the last 7 days.": "Aucun avis d\u2019\u00e9quipe ces 7 derniers jours.",
+  "Active now": "Actif maintenant",
+  "Ended": "Termin\u00e9",
+  "Forgotten": "Oubli\u00e9",
+  "Waiting for an operator to keep": "Attend qu\u2019un op\u00e9rateur le conserve",
+  "kept by": "conserv\u00e9 par",
+  "Slack message": "Message Slack",
+  "Forget this notice?": "Oublier cet avis ?",
+  "It stays in the history and stops being used.": "Il reste dans l\u2019historique et n\u2019est plus utilis\u00e9.",
+  "Forget": "Oublier",
+  "Window": "P\u00e9riode",
+  "Notice": "Avis"
  },
  "rules": [
   ["^This pages (.+), who is on call for (.+), about (.+)\\. They are alerted at once\\.$", "Cela alerte $1, d\u2019astreinte pour $2, au sujet de $3. La personne est pr\u00e9venue tout de suite."],
@@ -3551,6 +3568,14 @@
    "Déjà actif quand $1 a été connecté (depuis le $2 $3$4 $5)"
   ],
   [
+   "^(\\d+) services failing together since (\\d{1,2}:\\d{2}) \\(cluster (.+)\\)$",
+   "$1 services en panne ensemble depuis $2 (cluster $3)"
+  ],
+  [
+   "^(\\d+) services failing together since (\\d{1,2}:\\d{2})$",
+   "$1 services en panne ensemble depuis $2"
+  ],
+  [
    "^Set by (\\S+) (.+)$",
    "D\u00e9fini par $1 $2"
   ],
@@ -3565,6 +3590,10 @@
   [
    "^Not done: the Who does what table could not be redrawn: (.+)\\.$",
    "Non fait : le tableau Qui fait quoi n\u2019a pas pu \u00eatre redessin\u00e9 : $1."
+  ],
+  [
+   "^Not done: the team notices could not be loaded\\.$",
+   "Non effectu\u00e9 : les avis d\u2019\u00e9quipe n\u2019ont pas pu \u00eatre charg\u00e9s."
   ],
   ["^Questions people asked (.+?): in Slack by tagging @(.+?) in any channel it is in, or here with Ask the investigator\\. Each one is investigated: a question asked here opens a private chat.+whichever thread they came from\\.$", "Questions pos\u00e9es \u00e0 $1 : dans Slack en mentionnant @$2 dans n'importe quel canal o\u00f9 il se trouve, ou ici avec Interroger l'investigateur. Chacune est investigu\u00e9e : une question pos\u00e9e ici ouvre un chat priv\u00e9 et y re\u00e7oit sa r\u00e9ponse, une question Slack est r\u00e9pondue dans son fil Slack ; les questions sur la m\u00eame carte sont regroup\u00e9es sous cette carte, quel que soit le fil d'origine."],
   ["^The name (.+) is reserved: a built-in setting, another plug-in, a check id or a word like no-data uses it; pick another name$", "Le nom $1 est r\u00e9serv\u00e9 : un r\u00e9glage int\u00e9gr\u00e9, un autre plug-in, un identifiant de contr\u00f4le ou un mot comme no-data l'utilise ; choisissez un autre nom"],

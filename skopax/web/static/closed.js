@@ -1,6 +1,6 @@
 var CLOSED = {range: '7d', from: '', to: '', q: '', outcome: '', page: 0, size: 50, data: null, loading: false, failed: false, seq: 0, key: null};
 var CLOSED_RANGES = [['1d', '24 h', 1], ['7d', '7 days', 7], ['30d', '30 days', 30], ['custom', 'Custom', 0]];
-var CLOSED_OUTCOMES = [['', 'Every outcome', ''], ['fixed', 'Fixed', 'k-good'], ['handled', 'No action needed', 'k-good'], ['duplicate', 'Duplicate', 'k-good'], ['auto-resolved', 'Auto-resolved', 'k-good'], ['progress', 'In progress', 'k-act'],
+var CLOSED_OUTCOMES = [['', 'Every outcome', ''], ['fixed', 'Fixed', 'k-good'], ['handled', 'No action needed', 'k-good'], ['duplicate', 'Duplicate', 'k-good'], ['auto-resolved', 'Auto-resolved', 'k-good'], ['maintenance', 'Planned maintenance', 'k-good'], ['progress', 'In progress', 'k-act'],
   ['muted', 'Muted', 'k-muted'], ['known', 'Known noise', 'k-muted'], ['cleared', 'Cleared, nobody acted', 'k-cleared'], ['open', 'Expired', 'k-cleared']];
 var CLOSED_SEARCH_MS = 350, closedTimer = null;
 
