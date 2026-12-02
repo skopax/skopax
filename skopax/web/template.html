@@ -2786,6 +2786,10 @@ button.st.flag-link::after { content: " \203A"; }
 #slackq td.sq-d { max-width: 52ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); cursor: help; }
 #slackq td.sq-c { width: 1%; }
 #slackq .state + .svc, #slack-sent .state + .svc { margin-left: 10px; }
+#team-notices td.sn-what { white-space: normal; overflow-wrap: anywhere; min-width: 12rem; }
+#team-notices .sn-scope { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+#team-notices td.sn-acts { white-space: nowrap; }
+#team-notices .sn-forget { margin-left: 8px; }
 .sq-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
 .sq-acts .btn svg { width: 13px; height: 13px; }
 
@@ -3223,6 +3227,16 @@ html[data-density="compact"] .grp, html[data-density="compact"] .dreps { gap: 6p
     <div class="box">
       <table id="slack-sent">
         <thead><tr><th>Posted</th><th>What</th><th>By</th><th>Message</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    </div>
+    <div id="hist-notices" hidden>
+    <h3 class="sub-h">Team notices</h3>
+    <p class="panel-note"><span>Things people told the bot to remember in the last 7 days. A notice that is forgotten stays here and is no longer used.</span></p>
+    <div class="box">
+      <table id="team-notices">
+        <thead><tr><th>State</th><th>Window</th><th>Notice</th><th>By</th><th>Message</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>

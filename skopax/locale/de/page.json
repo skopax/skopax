@@ -990,6 +990,8 @@
   "Person added": "Person hinzugefügt",
   "Pick the project this task goes to.": "Wählen Sie das Projekt, in das dieser Task kommt.",
   "Plain-text report": "Bericht als Klartext",
+  "Planned maintenance": "Geplante Wartung",
+  "Planned maintenance notice": "Hinweis zur geplanten Wartung",
   "Pod restarts": "Pod-Neustarts",
   "Pods waiting": "Wartende Pods",
   "Points": "Punkte",
@@ -1712,6 +1714,7 @@
   "Posted to Teams": "In Teams gepostet",
   "Sent by email": "Per E-Mail gesendet",
   "Investigation run": "Untersuchungslauf",
+  "Investigated late, it was not looked at when it fired": "Spät untersucht, beim Auslösen wurde nicht hingesehen",
   "Assigned to": "Zugewiesen an",
   "Not posted: auto-send is off": "Nicht gepostet: automatisches Senden ist aus",
   "Not posted: the run read suspicious text": "Nicht gepostet: Der Lauf hat verdächtigen Text gelesen",
@@ -3078,7 +3081,21 @@
   "Your sites are added to the built-in list; write -host to leave one out; any lifts the limit; off turns web search and reading off. Host names are separated by commas, and a host covers its subdomains": "Ihre Websites werden der eingebauten Liste hinzugef\u00fcgt; -host schreiben, um eine auszulassen; any hebt das Limit auf; off schaltet Websuche und Lesen ab. Hostnamen durch Kommas getrennt, und ein Host deckt seine Subdomains ab",
   "Your websites": "Ihre Websites",
   "metadata sends names, models, tokens, cost, timing, status, card keys and run ids only. full also sends prompts, questions, answers and tool output, redacted and cut; Warning: they can hold customer data and pass to the Langfuse project and everyone who can read it": "metadata sendet nur Namen, Modelle, Tokens, Kosten, Zeiten, Status, Kartenschl\u00fcssel und Lauf-IDs. full sendet auch Prompts, Fragen, Antworten und Tool-Ausgaben, geschw\u00e4rzt und gek\u00fcrzt; Warnung: Sie k\u00f6nnen Kundendaten enthalten und gehen an das Langfuse-Projekt und alle, die es lesen k\u00f6nnen",
-  "off, shadow (records what it would write) or live; a change applies from the next run, and a run already started keeps its mode. To stop it at once use the Stop investigator button, or a daily limit of 0": "off, shadow (zeichnet auf, was es schreiben w\u00fcrde) oder live; eine \u00c4nderung gilt ab dem n\u00e4chsten Lauf, ein bereits gestarteter Lauf beh\u00e4lt seinen Modus. Zum sofortigen Stoppen die Schaltfl\u00e4che Investigator stoppen nutzen oder ein Tageslimit von 0"
+  "off, shadow (records what it would write) or live; a change applies from the next run, and a run already started keeps its mode. To stop it at once use the Stop investigator button, or a daily limit of 0": "off, shadow (zeichnet auf, was es schreiben w\u00fcrde) oder live; eine \u00c4nderung gilt ab dem n\u00e4chsten Lauf, ein bereits gestarteter Lauf beh\u00e4lt seinen Modus. Zum sofortigen Stoppen die Schaltfl\u00e4che Investigator stoppen nutzen oder ein Tageslimit von 0",
+  "Team notices": "Team-Hinweise",
+  "Things people told the bot to remember in the last 7 days. A notice that is forgotten stays here and is no longer used.": "Dinge, die Leute dem Bot in den letzten 7 Tagen zum Merken gesagt haben. Ein vergessener Hinweis bleibt hier stehen und wird nicht mehr verwendet.",
+  "No team notices in the last 7 days.": "Keine Team-Hinweise in den letzten 7 Tagen.",
+  "Active now": "Jetzt aktiv",
+  "Ended": "Beendet",
+  "Forgotten": "Vergessen",
+  "Waiting for an operator to keep": "Wartet darauf, dass ein Operator ihn beh\u00e4lt",
+  "kept by": "behalten von",
+  "Slack message": "Slack-Nachricht",
+  "Forget this notice?": "Diesen Hinweis vergessen?",
+  "It stays in the history and stops being used.": "Er bleibt im Verlauf und wird nicht mehr verwendet.",
+  "Forget": "Vergessen",
+  "Window": "Zeitraum",
+  "Notice": "Hinweis"
  },
  "rules": [
   ["^This pages (.+), who is on call for (.+), about (.+)\\. They are alerted at once\\.$", "Das alarmiert $1, in Bereitschaft f\u00fcr $2, wegen $3. Die Person wird sofort benachrichtigt."],
@@ -3551,6 +3568,14 @@
    "Bereits aktiv, als $1 verbunden wurde (seit $2. $3$4 $5)"
   ],
   [
+   "^(\\d+) services failing together since (\\d{1,2}:\\d{2}) \\(cluster (.+)\\)$",
+   "$1 Dienste fallen seit $2 gemeinsam aus (Cluster $3)"
+  ],
+  [
+   "^(\\d+) services failing together since (\\d{1,2}:\\d{2})$",
+   "$1 Dienste fallen seit $2 gemeinsam aus"
+  ],
+  [
    "^Set by (\\S+) (.+)$",
    "Gesetzt von $1 $2"
   ],
@@ -3565,6 +3590,10 @@
   [
    "^Not done: the Who does what table could not be redrawn: (.+)\\.$",
    "Nicht erledigt: Die Tabelle \u201eWer macht was\u201c konnte nicht neu gezeichnet werden: $1."
+  ],
+  [
+   "^Not done: the team notices could not be loaded\\.$",
+   "Nicht erledigt: Die Team-Hinweise konnten nicht geladen werden."
   ],
   ["^Questions people asked (.+?): in Slack by tagging @(.+?) in any channel it is in, or here with Ask the investigator\\. Each one is investigated: a question asked here opens a private chat.+whichever thread they came from\\.$", "Fragen an $1: in Slack durch Erw\u00e4hnen von @$2 in jedem Kanal, in dem es ist, oder hier mit Den Investigator fragen. Jede wird untersucht: eine hier gestellte Frage \u00f6ffnet einen privaten Chat und wird dort beantwortet, eine Slack-Frage in ihrem Slack-Thread; Fragen zur selben Karte werden unter dieser Karte gruppiert, aus welchem Thread sie auch kamen."],
   ["^The name (.+) is reserved: a built-in setting, another plug-in, a check id or a word like no-data uses it; pick another name$", "Der Name $1 ist reserviert: Eine eingebaute Einstellung, ein anderes Plug-in, eine Pr\u00fcf-ID oder ein Wort wie no-data belegt ihn; w\u00e4hlen Sie einen anderen Namen"],

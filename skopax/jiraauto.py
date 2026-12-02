@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from pymongo.errors import PyMongoError
 
-from skopax import clock as zone_clock, information, jirafields, severity, tickets
+from skopax import clock as zone_clock, information, jirafields, maintenance, severity, tickets
 from skopax.actors import SYSTEM
 from skopax.contract import Refused, SourceDown
 from skopax.engine import iso, parse_iso
@@ -227,7 +227,7 @@ class JiraAuto:
         return sum(1 for r in tried if r.get('outcome') not in NOT_FAILURES) < MAX_FAILURES
 
     def judge(self, card: dict, plan: Plan, since: float | None, now: float, backlog: bool = False) -> str | None:
-        if not information.is_card(card) or card.get('sev') not in plan.sevs:
+        if not information.is_card(card) or maintenance.is_parent(card) or card.get('sev') not in plan.sevs:
             return 'severity'
         if card.get('status') != 'open' or card.get('muted'):
             return 'closed'

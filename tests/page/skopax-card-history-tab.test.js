@@ -45,6 +45,22 @@ async function historyRowsComeNewestFirstWithWhoWhenAndOldToNew() {
   console.log('PASS history rows come newest first from what the card records, with who, when and old to new for severity');
 }
 
+async function aLateRunIsLabelledOnlyOnTheCardsItWasLateFor() {
+  //given
+  const {w, errors} = await boot([card(KEY)]);
+  const {c, data} = fixture();
+  const runs = [{id: 'run-9', startedAt: T(230), outcome: 'done', recap: 'one client retried', keys: [KEY, 'other'], late: [KEY]}];
+  //when
+  const here = JSON.parse(JSON.stringify(w.cardHistoryRows(c, data, runs))).filter((r) => r.kind === 'run').map((r) => r.what);
+  const there = JSON.parse(JSON.stringify(w.cardHistoryRows(card('other'), {actions: [], activity: []}, runs))).filter((r) => r.kind === 'run').map((r) => r.what);
+  //then
+  assert.deepStrictEqual(here, ['Investigated late, it was not looked at when it fired: one client retried']);
+  assert.deepStrictEqual(there, ['Investigation run: one client retried']);
+  assert.deepStrictEqual(errors, []);
+  w.close();
+  console.log('PASS a late run is labelled only on the cards it was late for');
+}
+
 async function theHistoryListsFollowUpRowsAndKeepOpen() {
   //given
   const {w, errors} = await boot([card(KEY)]);
@@ -251,7 +267,7 @@ async function anUnknownRoutePluginNamesItsIdAsARouteInTheReadersLanguage() {
 }
 
 (async () => {
-  for (const t of [aRouteSendInTheActivityShowsOnceInTheHistoryTab, anUnknownRoutePluginNamesItsIdAsARouteInTheReadersLanguage, emailPostsReadAsEmailAndTeamsPostsStillReadTeams, failedAndCancelledActionsReadInTheReadersLanguage, anAssignmentRowReadsAssignedToNameWithNoColon, historyRowsComeNewestFirstWithWhoWhenAndOldToNew, historyRowsAreTranslatedButTheirDataStaysAsWritten, theHistoryListsFollowUpRowsAndKeepOpen, theDetailsAndHistoryTabsSwitchByClickAndKeyboardAndStayAcrossARepaint]) {
+  for (const t of [aLateRunIsLabelledOnlyOnTheCardsItWasLateFor, aRouteSendInTheActivityShowsOnceInTheHistoryTab, anUnknownRoutePluginNamesItsIdAsARouteInTheReadersLanguage, emailPostsReadAsEmailAndTeamsPostsStillReadTeams, failedAndCancelledActionsReadInTheReadersLanguage, anAssignmentRowReadsAssignedToNameWithNoColon, historyRowsComeNewestFirstWithWhoWhenAndOldToNew, historyRowsAreTranslatedButTheirDataStaysAsWritten, theHistoryListsFollowUpRowsAndKeepOpen, theDetailsAndHistoryTabsSwitchByClickAndKeyboardAndStayAcrossARepaint]) {
     try { await t(); } catch (e) { console.error('FAIL ' + t.name + ': ' + e.message.replace(/\x1b\[[0-9;]*m/g, '').split('\n').slice(0, 30).join(' | ')); process.exitCode = 1; }
   }
   process.exit(process.exitCode || 0);

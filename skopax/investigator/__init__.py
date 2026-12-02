@@ -11,11 +11,11 @@ from collections.abc import Callable, Mapping
 
 import anthropic
 
-from skopax import advisor, followup, history, information, messages, severity, tracing
+from skopax import advisor, followup, history, information, messages, severity, teamnotices, tracing
 from skopax.ai import IMAGES_OFF, ModelSetting, clients_for, label_of, provider_of_ref, route, wrap
 from skopax.config import Setting, Settings
 from skopax.contract import OrgPack
-from skopax.engine import iso as epoch_iso
+from skopax.engine import iso as epoch_iso, parse_iso
 from skopax.errkind import Refusal, kind as error_kind, text_of
 from skopax.features import off_text
 from skopax.investigator import pricing, prompt, select, similar
@@ -45,6 +45,8 @@ SHUTDOWN = 'the pod stopped (a deploy or a restart) before the run ended'
 DEAD_POD_S = 300
 DEAD_POD = 'the pod running it stopped checking in'
 JOB_PERIOD = 120
+AWAY_S = 30 * 60
+PULSE_S = 5 * 60
 JOB_OFFSET = 30
 REQUEST_TIMEOUT = 240.0
 MAX_RETRIES = 2
@@ -53,6 +55,8 @@ RESULT_LIMIT = 300
 ASK_LINE = 100
 URL_TAIL = re.compile(r'https://\S*$')
 LIMIT_WINDOW_S = 3600
+NOTICE_BEHIND_S = 6 * 3600
+NOTICE_AHEAD_S = 3600
 GATE_HOURLY_CAP = 60
 SOURCE_OF = {'cards': 'pod', 'action': 'pod', 'ask': 'page', 'slack': 'slack', 'chat': 'chat', 'assess': 'assess', 'review': 'pod'}
 MCP = 'mcp'
@@ -409,6 +413,16 @@ class Investigator:
             return 'failed', LEASE_LOST
         return self._limit(day)
 
+    def _notices(self, cards: list[dict], now: float, ask: bool) -> str:
+        try:
+            spans = [(now - NOTICE_BEHIND_S, now + NOTICE_AHEAD_S)] + ([] if ask else [(t, t) for t in (teamnotices.epoch(c.get('firstSeen')) for c in cards) if t is not None])
+            found = {n['id']: n for since, until in spans for n in self.store.team_notices.overlapping(since, until, prompt.NOTICES_SHOWN)}
+            ordered = sorted(found.values(), key=lambda n: (n.get('updatedAt') or '', n['id']), reverse=True)
+            return prompt.notices_text(ordered)
+        except Exception as e:
+            log.warning('team notices are not added to the brief: %s', error_kind(e))
+            return ''
+
     def limits(self, now: float) -> str:
         since = epoch_iso(now - LIMIT_WINDOW_S)
         talk = ''
@@ -499,6 +513,7 @@ class Investigator:
         if asks:
             log.warning('failed %d stale slack asks', asks)
             self.store.add_activity('reap', 'investigator', f"reaped {asks} stale Slack ask{'' if asks == 1 else 's'}")
+        since = self._pulse(now)
         if self._halted(clock.day(now)):
             return None
         try:
@@ -516,19 +531,35 @@ class Investigator:
         if not self._card_turn.acquire(blocking=False):
             return None
         try:
-            return self._card_run(now)
+            return self._card_run(now, since)
         finally:
             self._card_turn.release()
 
-    def _card_run(self, now: float) -> dict | None:
+    def _card_run(self, now: float, since: float | None = None) -> dict | None:
         if not self.store.take_lease(self.owner, LEASE_SECONDS):
             return None
         try:
             self.reap(now)
-            work = self.pick(now)
-            return self.investigate(*work, now) if work else None
+            work, late = self.pick(now, since)
+            return self.investigate(*work, now, late=late) if work else None
         finally:
             self.store.drop_lease(self.owner)
+
+    def _pulse(self, now: float) -> float:
+        try:
+            doc = self.store.investigator_pulse()
+            at = parse_iso(doc['at']) if doc else None
+            if doc is None or now - at > AWAY_S:
+                since = now - (select.CATCH_UP_S if doc is None else select.EVENT_WINDOW_S)
+                self.store.set_investigator_pulse(epoch_iso(now), epoch_iso(since))
+                return since
+            since = parse_iso(doc['since'])
+            if now - at >= PULSE_S:
+                self.store.set_investigator_pulse(epoch_iso(now), doc['since'])
+            return since
+        except Exception as e:
+            log.warning('investigator pulse not kept, catching up the last %d hours only: %s', select.EVENT_WINDOW_S // 3600, error_kind(e))
+            return now - select.EVENT_WINDOW_S
 
     def reap(self, now: float) -> tuple[int, int, int]:
         before = epoch_iso(now - STALE_AFTER_S)
@@ -546,14 +577,14 @@ class Investigator:
             self._slack_reply(act, 'failed', '')
         return len(failed)
 
-    def pick(self, now: float) -> tuple[list[dict], dict | None] | None:
+    def pick(self, now: float, since: float | None = None) -> tuple[tuple[list[dict], dict | None] | None, frozenset[str]]:
         work = self.pick_action()
         if work:
-            return work
+            return work, frozenset()
         cooldown, mode = self.refire_hours * 3600, self.mode
         runs = self.store.recent_investigations(mode, epoch_iso(now - select.run_window(cooldown)))
-        cards = select.eligible(self.store.load(), mode, runs, now, self.max_cards, cooldown)
-        return (cards, None) if cards else None
+        cards, late = select.plan(self.store.load(), mode, runs, now, self.max_cards, cooldown, since)
+        return ((cards, None) if cards else None), late
 
     def pick_action(self) -> tuple[list[dict], dict] | None:
         if self.mode in ('live', 'shadow'):
@@ -624,7 +655,7 @@ class Investigator:
                 self.store.drop_lease(cur['lease'][1], cur['lease'][0])
         self.store.drop_lease(self.owner)
 
-    def investigate(self, cards: list[dict], action: dict | None, now: float, lease: tuple[str, str] | None = None) -> dict | None:
+    def investigate(self, cards: list[dict], action: dict | None, now: float, lease: tuple[str, str] | None = None, late: frozenset[str] = frozenset()) -> dict | None:
         if not (self.clients.injected or self.keyed()):
             if action is not None:
                 self.store.requeue_action(action['id'])
@@ -661,6 +692,8 @@ class Investigator:
             quick_model = model = used_model
             record = {'id': run_id, 'mode': mode, 'trigger': trigger, 'actionId': action['id'] if action else None,
                       'keys': keys, 'pod': self.owner, 'room': (lease or (LEASE_ID, self.owner))[0], 'startedAt': epoch_iso(now), 'model': used_model, 'effort': (self.chat_effort if chat_ask else self.slack_effort) if quick else self.slack_effort if review else self.effort, 'outcome': 'running'}
+            if action is None and late & set(keys):
+                record['late'] = sorted(late & set(keys))
             if fallback:
                 record['fallbackFrom'] = fallback
             if card_fallback:
@@ -721,6 +754,8 @@ class Investigator:
                     config = RunConfig(model, self.effort, self.assess_max_tool_calls if report else self.max_tool_calls, capabilities=caps)
                     brief = prompt.brief(cards, {**action, 'report': report} if report else action, self.base_url, config.max_tool_calls, None if ask or report else self._announced(cards, now),
                                          '' if ask or report else similar.brief_block(toolbox, cards)) + ('' if ask else prompt.language_note(self.language))
+                if not review and not report:
+                    brief += self._notices(cards, now, bool(ask))
                 plan = None
                 if client is not None and (wanted := self.advisor_use(use, quick, bool(review), bool(ask or report), cards)) is not None:
                     plan = advisor.resolve(self.settings, wanted, provider, caps, config.model)[0]

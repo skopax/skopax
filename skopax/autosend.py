@@ -6,7 +6,7 @@ from typing import Callable
 
 from pymongo.errors import PyMongoError
 
-from skopax import clock, information, severity
+from skopax import clock, information, maintenance, severity
 from skopax.engine import ALREADY_ACTIVE, SEV_RANK, Applied, draft_current, fmt, iso as epoch_iso, parse_iso
 from skopax.errkind import Authored, kind as error_kind
 from skopax.investigator.select import EVENT_WINDOW_S, announced_twin, merged, own_findings, stamps
@@ -110,7 +110,7 @@ class AutoSend:
         return information.is_card(host) and (host.get('status') == 'open' or a.get('status') == 'cleared')
 
     def live(self, a: dict, force: bool = False) -> bool:
-        if not information.is_card(a) or a.get('muted') or (a.get('triage') in STOPPED_TRIAGE and not force) or self.merged(a):
+        if not information.is_card(a) or maintenance.is_parent(a) or a.get('muted') or (a.get('triage') in STOPPED_TRIAGE and not force) or self.merged(a):
             return False
         return a.get('status') == 'open' or (a.get('status') == 'cleared' and a.get('sev') in LIVE_WHEN_CLEARED)
 

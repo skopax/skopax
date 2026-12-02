@@ -11,7 +11,7 @@ from typing import Callable, Mapping
 
 from pymongo.errors import PyMongoError
 
-from skopax import causes, clock, history, information, rescore, severity, summary, tags
+from skopax import bursts, causes, clock, history, information, maintenance, rescore, severity, summary, tags
 from skopax.actors import SYSTEM
 from skopax.businesstime import elapsed
 from skopax.errkind import kind as error_kind
@@ -38,7 +38,8 @@ AGE_UNITS = ('dur', 'min', 'h')
 KEPT_WARNING = 'Warning: listed in Alerts kept at Warning.'
 FIXED = 'fixed'
 NO_ACTION = 'handled'
-CARRY = ('note', 'suspects', 'recommend', 'assessedAt', 'triage', 'ticket', 'owner', 'absorb', 'code', 'slackDraft', 'slackPost', 'autoSend', 'slackFallback', 'triagedBy', 'investigator', 'teamsPosts', 'tags', 'tagsOff', 'business', 'tagsAt', 'fixPosts', 'num', 'assigned', 'sevSet', 'resolution', 'cause', 'noteBy', 'recommendBy', 'noteFlagged', 'recommendFlagged', 'autoAssigned', 'handAssigned', 'ownerName', LIFTED, 'sevBefore', 'previousResolution', 'cameBack', 'followUp', 'threadSummary', 'threadSummaryDay', 'threadSeenTs', 'threadSeenAt', RISES, 'jiraAuto', 'jiraAutoQueue', 'resolvedBackAt')
+CARRY = ('note', 'suspects', 'recommend', 'assessedAt', 'triage', 'ticket', 'owner', 'absorb', 'code', 'slackDraft', 'slackPost', 'autoSend', 'slackFallback', 'triagedBy', 'investigator', 'teamsPosts', 'tags', 'tagsOff', 'business', 'tagsAt', 'fixPosts', 'num', 'assigned', 'sevSet', 'resolution', 'cause', 'noteBy', 'recommendBy', 'noteFlagged', 'recommendFlagged', 'autoAssigned', 'handAssigned', 'ownerName', LIFTED, 'sevBefore', 'previousResolution', 'cameBack', 'followUp', 'threadSummary', 'threadSummaryDay', 'threadSeenTs', 'threadSeenAt', RISES, 'jiraAuto', 'jiraAutoQueue', 'resolvedBackAt', maintenance.JOINED)
+MAINT_KEEP = (maintenance.SEEN, maintenance.SINCE, maintenance.JOIN_SEV)
 STALE_AFTER_RESOLVE = ('slackDraft', 'autoSend')
 POST_LISTS = ('teamsPosts', 'fixPosts')
 WHEN_SET = POST_LISTS + ('followUp', 'threadSummary', 'threadSummaryDay', 'threadSeenTs', 'threadSeenAt')
@@ -274,8 +275,8 @@ def merge(state: dict, found: list[dict], ran: dict[str, bool | frozenset], now:
             ev = 'reopened'
         else:
             was = a.get('sev')
-            keep = {x: a.get(x) for x in ('firstSeen', 'pushedAt', 'pushedSev', 'pushedPeak', 'peak', 'parent', BACK_AFTER_RESOLVE, SHOTS, ALREADY_ACTIVE) + OFFER_MARKS + CARRY
-                    if x not in WHEN_SET + OFFER_MARKS + (BACK_AFTER_RESOLVE, SHOTS, ALREADY_ACTIVE) or a.get(x) is not None}
+            keep = {x: a.get(x) for x in ('firstSeen', 'pushedAt', 'pushedSev', 'pushedPeak', 'peak', 'parent', BACK_AFTER_RESOLVE, SHOTS, ALREADY_ACTIVE) + MAINT_KEEP + bursts.KEEP_MARKS + OFFER_MARKS + CARRY
+                    if x not in WHEN_SET + OFFER_MARKS + (BACK_AFTER_RESOLVE, SHOTS, ALREADY_ACTIVE) + MAINT_KEEP or a.get(x) is not None}
             a.clear()
             a.update(f, **keep)
             a['lastSeen'] = t
@@ -654,6 +655,133 @@ def group_siblings(state: dict) -> list[tuple[str, str]]:
     return out
 
 
+def maintenance_candidate(a: dict, t: str, before: Mapping[str, str | None] | None = None) -> bool:
+    first = str(a.get('firstSeen') or '')
+    earlier = (before or {}).get(a.get('key'))
+    paged = bool(earlier and earlier >= first) or (bool(a.get('pushedAt')) and a['pushedAt'] != t and a['pushedAt'] >= first)
+    return (not maintenance.is_parent(a) and a.get('sev') in SEVERITIES and bool(a.get('firstSeen')) and not a.get('muted') and not a.get('parent') and not a.get('burst') and not has_owner(a) and not a.get('ticket')
+            and a.get('triage') not in ADDRESSED_TRIAGE + ('investigating',) and not a.get('slackDraft') and not posted_this_time(a) and not paged)
+
+
+def maintenance_closable(a: dict) -> bool:
+    return (a.get('status') != 'open' and not a.get('muted') and not has_owner(a) and not a.get('ticket') and a.get('triage') not in ADDRESSED_TRIAGE + ('investigating',)
+            and not a.get('slackPost') and not draft_current(a))
+
+
+def maintenance_name(p: dict) -> str:
+    return str((p.get(maintenance.MARK) or {}).get('summary') or maintenance.NO_SUMMARY)
+
+
+def release_maintenance(kid: dict, t: str, resolve: dict | None = None, paging: bool = False) -> str:
+    kid.pop('parent', None)
+    for field in (maintenance.JOINED, maintenance.SINCE, maintenance.JOIN_SEV):
+        kid.pop(field, None)
+    kid[maintenance.SEEN] = kid.get('firstSeen')
+    if resolve is not None and maintenance_closable(kid):
+        kid.update(triage='handled', triagedAt=t, resolution=resolve)
+        kid.pop('triagedBy', None)
+        if not kid.get('note'):
+            with speaking(ENGLISH):
+                put_note(kid, msg('engine.maintenance.note', name=resolve['ref']), t, 'system')
+        return 'closed'
+    if kid.get('status') == 'open':
+        if not paging:
+            kid['pushedAt'] = kid['pushedSev'] = kid['pushedPeak'] = None
+        kid.pop(ALREADY_ACTIVE, None)
+        return 'released'
+    return 'kept'
+
+
+def escape_maintenance(state: dict, parent: dict, now: float, t: str) -> None:
+    for kid in [a for a in state.get('anomalies') or [] if a.get('parent') == parent['key'] and a.get('status') == 'open']:
+        since = information.stamp(kid.get(maintenance.SINCE))
+        long = since > 0 and now - since > maintenance.LONG_S
+        rose = severity.rank(kid.get('sev')) > severity.rank(kid.get(maintenance.JOIN_SEV))
+        if not (long or rose):
+            continue
+        release_maintenance(kid, t, paging=kid.get('pushedAt') == t)
+        state['history'] = [dict(t=t, key=kid['key'], ev='escalated', sev=kid.get('sev'), text=msg('engine.maintenance.kept_firing', name=maintenance_name(parent)), muted=False)] + state.get('history', [])
+
+
+def hold_maintenance(state: dict, now: float) -> list[tuple[str, str]]:
+    t = iso(now)
+    expired = set()
+    for p in [a for a in state.get('anomalies') or [] if maintenance.is_parent(a) and a.get('status') == 'open']:
+        since = information.stamp(p.get(maintenance.UNKNOWN))
+        if since <= 0:
+            p[maintenance.UNKNOWN] = t
+        elif now - since > maintenance.FREEZE_S:
+            expired.add(p['key'])
+    return settle_maintenance(state, [], now, expired) if expired else []
+
+
+def settle_maintenance(state: dict, wins: list[dict], now: float, only: set[str] | None = None) -> list[tuple[str, str]]:
+    t = iso(now)
+    cards = state.get('anomalies') or []
+    by_id = {w['id']: w for w in wins}
+    lines = []
+    for p in [a for a in cards if maintenance.is_parent(a) and a.get('status') == 'open' and (only is None or a['key'] in only)]:
+        mark = p.get(maintenance.MARK) if isinstance(p.get(maintenance.MARK), dict) else {}
+        w = by_id.get(mark.get('id'))
+        until = w['until'] if w else information.stamp(mark.get('until'))
+        over = until > 0 and now > until
+        if w is not None and not over:
+            p[maintenance.MARK] = maintenance.mark_of(w)
+            p.pop(maintenance.UNKNOWN, None)
+            escape_maintenance(state, p, now, t)
+            continue
+        name = maintenance_name(p)
+        resolve = {'kind': maintenance.KIND, 'by': SYSTEM, 'via': SYSTEM, 'at': t, 'ref': name} if over else None
+        counts = collections.Counter(release_maintenance(a, t, resolve) for a in cards if a.get('parent') == p['key'])
+        cards.remove(p)
+        text = msg('engine.maintenance.closed' if over else 'engine.maintenance.forgotten', name=name, closed=counts['closed'], released=counts['released'] + counts['kept'])
+        state['history'] = [dict(t=t, key=p['key'], ev='cleared', sev=p['sev'], text=text, muted=False)] + state.get('history', [])
+        lines.append((p['key'], text))
+    return lines
+
+
+def group_maintenance(state: dict, wins: list[dict], now: float, reopened: set[str], before: Mapping[str, str | None] | None = None) -> list[tuple[str, str]]:
+    t = iso(now)
+    cards = state.get('anomalies') or []
+    parents = {a['key']: a for a in cards if maintenance.is_parent(a) and a.get('status') == 'open'}
+    joined = []
+    for a in list(cards):
+        if not wins or not maintenance_candidate(a, t, before) or a.get(maintenance.SEEN) == a['firstSeen']:
+            continue
+        first = information.stamp(a['firstSeen'])
+        w = next((w for w in wins if now <= w['until'] and w['start'] <= first <= w['until']), None)
+        if w is None:
+            continue
+        if a['key'] in reopened and a.get(BACK_AT) != a['firstSeen'] and a.get(maintenance.JOINED) != w['id']:
+            a[maintenance.SEEN] = a['firstSeen']
+            continue
+        key = maintenance.parent_key(w['id'])
+        if key not in parents:
+            parents[key] = maintenance.parent_card(w, t)
+            cards.append(parents[key])
+        a.update(parent=key, **{maintenance.JOINED: w['id'], maintenance.SEEN: a['firstSeen'], maintenance.SINCE: t, maintenance.JOIN_SEV: a.get('sev')})
+        joined.append((a['key'], key))
+    kids = collections.defaultdict(list)
+    for a in cards:
+        if a.get('parent') in parents:
+            kids[a['parent']].append(a)
+    for key, p in parents.items():
+        p.update(maintenance.texts(maintenance_name(p), len(kids[key]), sum(1 for k in kids[key] if k.get('status') != 'open')), links=maintenance.links_of(p.get(maintenance.MARK)))
+    return [(key, msg('engine.maintenance.grouped', count=n, name=maintenance_name(parents[key]))) for key, n in collections.Counter(k for _, k in joined).items()]
+
+
+def group_bursts(state: dict, now: float, clusters: Mapping[str, tuple[str | None, ...]] | None = None, first: bool = False) -> list[tuple]:
+    return bursts.run(state, now, SIBLING_ORDINAL, posted_this_time, clusters, first)
+
+
+def burst_text(kind: str, key: str, host: str, hosts: dict) -> str:
+    named = parent_name(hosts[host]) if host in hosts else host
+    if kind == 'burst':
+        burst = (hosts.get(key) or {}).get('burst') or {}
+        return msg('engine.burst.formed', count=burst.get('count'), services=len(burst.get('services') or []), cluster=burst.get('cluster') or '-')
+    return msg(f'engine.burst.{kind}', key=key, host=named)
+
+
 def push_line(push: list[dict]) -> str:
     if not push:
         return ''
@@ -688,6 +816,18 @@ class PassResult:
     found: list[dict] = field(default_factory=list)
     sections: dict = field(default_factory=dict)
     ran: tuple[str, ...] = ()
+
+
+@dataclass
+class Merged:
+    results: list[PassResult]
+    events: list[dict]
+    push: list[dict]
+    first: bool
+    twins: list[tuple[str, str]] = field(default_factory=list)
+    siblings: list[tuple[str, str]] = field(default_factory=list)
+    bursts: list[tuple] = field(default_factory=list)
+    plan: list[tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -746,7 +886,7 @@ def reach_of(results: list[PassResult], clusters: Mapping[str, tuple[str | None,
 
 
 def number_cards(store: Store, cards: list[dict]) -> None:
-    missing = [a for a in cards if not a.get('num') and information.is_card(a)]
+    missing = [a for a in cards if not a.get('num') and information.is_card(a) and not maintenance.is_parent(a)]
     if not missing:
         return
     try:
@@ -770,41 +910,62 @@ def kept_at_warning(found: list[dict], patterns: tuple[str, ...]) -> list[dict]:
     return found
 
 
-def _merged(state: dict, all_results: list[PassResult], now: float, alert_twins: tuple[str, ...], screen, clusters, alerts_warn: tuple[str, ...] = ()) -> tuple:
+def given_windows(source, now: float) -> list[dict] | None:
+    try:
+        raw = source(now) if callable(source) else source
+        return maintenance.windows_of(raw, now)
+    except Exception as e:
+        log.warning('planned maintenance windows not read, open groups are held for a while: %s', error_kind(e))
+        return None
+
+
+def _merged(state: dict, all_results: list[PassResult], now: float, alert_twins: tuple[str, ...], screen, clusters, alerts_warn: tuple[str, ...] = (), wins: list[dict] | None = ()) -> 'Merged':
     results = screen(state, all_results) if screen else all_results
+    before = {a['key']: a.get('pushedAt') for a in state.get('anomalies') or [] if isinstance(a, dict) and a.get('key')}
     found = kept_at_warning(copy.deepcopy([x for r in results if r.ok for x in r.found]), alerts_warn)
     events, push, first = merge(state, copy.deepcopy(found), reach_of(results, clusters), now)
+    if wins is None:
+        plan = hold_maintenance(state, now)
+    else:
+        plan = settle_maintenance(state, wins, now) + group_maintenance(state, wins, now, {e['key'] for e in events if e.get('ev') == 'reopened'}, before)
     twins = group_alert_twins(state, alert_twins)
     siblings = group_siblings(state)
-    if twins or siblings:
-        grouped = {k for k, _ in twins + siblings}
+    burst_lines = group_bursts(state, now, clusters, first)
+    held = {a['key'] for a in state.get('anomalies') or [] if maintenance.is_parent(a)}
+    if twins or siblings or burst_lines or held:
+        grouped = ({k for k, _ in twins + siblings} | {k for kind, k, _ in burst_lines if kind == 'grouped'}
+                   | {a['key'] for a in state.get('anomalies') or [] if a.get('parent') in held})
         push = [a for a in push if a.get('key') not in grouped]
-    return results, events, push, twins, siblings, first
+    return Merged(results, events, push, first, twins=twins, siblings=siblings, bursts=burst_lines, plan=plan)
 
 
 def apply(store: Store, results: list[PassResult], now: float, links: Callable[[dict], list[dict] | None] | None = None, dm: bool = False,
           attempts: int = APPLY_ATTEMPTS, after: Callable[[dict], None] | None = None, auto_resolve_hours: int = AUTO_RESOLVE_HOURS,
           recurring_count: int = history.RECURRING_COUNT, recurring_days: int = history.RECURRING_DAYS, tag_rules: tuple | None = None,
           alert_twins: tuple[str, ...] = (), screen: Callable[[dict, list[PassResult]], list[PassResult]] | None = None,
-          clusters: Mapping[str, tuple[str | None, ...]] | None = None, kind_windows: tuple = (),
+          clusters: Mapping[str, tuple[str | None, ...]] | None = None, kind_windows: tuple = (), maintenance_windows: Callable[[float], list[dict]] | list | tuple | None = None,
           severity_hours: Mapping[str, int] | None = None, business: tzinfo | None = None, alerts_warn: tuple[str, ...] = (), follow_up_days: int = FOLLOW_UP_DAYS, checks_run: bool = True) -> Applied | None:
     all_results = results
+    wins = given_windows(maintenance_windows, now)
     hooks = tags.text_hooks() if tag_rules is not None else []
     texts = None
     if hooks:
         ahead = store.load()
-        _merged(ahead, all_results, now, alert_twins, screen, clusters, alerts_warn)
+        _merged(ahead, all_results, now, alert_twins, screen, clusters, alerts_warn, wins)
         texts = tags.texts_with(ahead['anomalies'], tag_rules, iso(now), hooks)
     for attempt in range(attempts):
         state = store.load()
         loaded = copy.deepcopy(state)
         base = state.get('rev', 0)
-        results, events, push, twins, siblings, first = _merged(state, all_results, now, alert_twins, screen, clusters, alerts_warn)
+        merged = _merged(state, all_results, now, alert_twins, screen, clusters, alerts_warn, wins)
+        results, events, push, twins, siblings, first, burst_lines, planned = merged.results, merged.events, merged.push, merged.twins, merged.siblings, merged.first, merged.bursts, merged.plan
         if tag_rules is not None:
             tags.apply_rules(state['anomalies'], tag_rules, iso(now), texts if hooks else tags.texts_with(state['anomalies'], tag_rules, iso(now), hooks))
         number_cards(store, state['anomalies'])
         if links:
             for a in state['anomalies']:
+                if maintenance.is_parent(a):
+                    continue
                 got = links(a)
                 if got is not None:
                     a['links'] = got
@@ -852,5 +1013,9 @@ def apply(store: Store, results: list[PassResult], now: float, links: Callable[[
             store.add_activity('auto', SYSTEM, msg('engine.grouped.twin', key=key, host=parent_name(hosts[host]) if host in hosts else host), key=key)
         for key, host in siblings:
             store.add_activity('auto', SYSTEM, msg('engine.grouped.sibling', key=key, host=parent_name(hosts[host]) if host in hosts else host), key=key)
+        for key, line in planned:
+            store.add_activity('auto', SYSTEM, line, key=key)
+        for kind, key, host in burst_lines:
+            store.add_activity('auto', SYSTEM, burst_text(kind, key, host, hosts), key=key)
         return Applied(rev, events, push, resolved, state['anomalies'], first)
     raise Conflict(store.rev()['rev'])

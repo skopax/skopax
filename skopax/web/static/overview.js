@@ -291,6 +291,7 @@ function showTab(id) {
   markTab();
   if ((id === 'reps' || id === 'rels' || id === 'slack') && reports) reports.refresh();
   if (typeof ntTab === 'function') ntTab(id === 'slack');
+  if (id === 'acts' && typeof loadSlackNotices === 'function') loadSlackNotices();
   if (id === 'costs') loadCosts();
   if (id === 'slos') loadSlos();
   if (id === 'tools') loadTools();

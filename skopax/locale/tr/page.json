@@ -781,6 +781,8 @@
   "Per day": "Günlük",
   "Pick the project this task goes to.": "Bu task'ın gideceği projeyi seçin.",
   "Plain-text report": "Düz metin raporu",
+  "Planned maintenance": "Planlı bakım",
+  "Planned maintenance notice": "Planlı bakım duyurusu",
   "Pod restarts": "Pod restart'ları",
   "Pods waiting": "Bekleyen pod'lar",
   "Points": "Story point",
@@ -1713,6 +1715,7 @@
   "Posted to Teams": "Teams’e gönderildi",
   "Sent by email": "E-postayla gönderildi",
   "Investigation run": "İnceleme çalışması",
+  "Investigated late, it was not looked at when it fired": "Geç incelendi, tetiklendiğinde bakılmamıştı",
   "Assigned to": "Atanan",
   "Not posted: auto-send is off": "Gönderilmedi: otomatik gönderim kapalı",
   "Not posted: the run read suspicious text": "Gönderilmedi: çalışma şüpheli metin okudu",
@@ -3078,7 +3081,21 @@
   "Your sites are added to the built-in list; write -host to leave one out; any lifts the limit; off turns web search and reading off. Host names are separated by commas, and a host covers its subdomains": "Siteleriniz yerle\u015fik listeye eklenir; birini d\u0131\u015far\u0131da b\u0131rakmak i\u00e7in -host yaz\u0131n; any s\u0131n\u0131r\u0131 kald\u0131r\u0131r; off web aramas\u0131n\u0131 ve okumay\u0131 kapat\u0131r. Sunucu adlar\u0131 virg\u00fclle ayr\u0131l\u0131r ve bir sunucu alt alan adlar\u0131n\u0131 kapsar",
   "Your websites": "Web siteleriniz",
   "metadata sends names, models, tokens, cost, timing, status, card keys and run ids only. full also sends prompts, questions, answers and tool output, redacted and cut; Warning: they can hold customer data and pass to the Langfuse project and everyone who can read it": "metadata yaln\u0131zca adlar\u0131, modelleri, belirte\u00e7leri, maliyeti, zamanlamay\u0131, durumu, kart anahtarlar\u0131n\u0131 ve \u00e7al\u0131\u015ft\u0131rma kimliklerini g\u00f6nderir. full ayr\u0131ca istemleri, sorular\u0131, yan\u0131tlar\u0131 ve ara\u00e7 \u00e7\u0131kt\u0131s\u0131n\u0131 g\u00f6nderir, gizlenmi\u015f ve k\u0131salt\u0131lm\u0131\u015f olarak; Uyar\u0131: m\u00fc\u015fteri verisi i\u00e7erebilirler ve Langfuse projesine ve onu okuyabilen herkese ge\u00e7er",
-  "off, shadow (records what it would write) or live; a change applies from the next run, and a run already started keeps its mode. To stop it at once use the Stop investigator button, or a daily limit of 0": "off, shadow (yazaca\u011f\u0131n\u0131 kaydeder) veya live; de\u011fi\u015fiklik sonraki \u00e7al\u0131\u015ft\u0131rmadan itibaren ge\u00e7erlidir, ba\u015flam\u0131\u015f bir \u00e7al\u0131\u015ft\u0131rma kipini korur. Hemen durdurmak i\u00e7in Investigator'\u0131 durdur d\u00fc\u011fmesini veya 0 g\u00fcnl\u00fck s\u0131n\u0131r\u0131 kullan\u0131n"
+  "off, shadow (records what it would write) or live; a change applies from the next run, and a run already started keeps its mode. To stop it at once use the Stop investigator button, or a daily limit of 0": "off, shadow (yazaca\u011f\u0131n\u0131 kaydeder) veya live; de\u011fi\u015fiklik sonraki \u00e7al\u0131\u015ft\u0131rmadan itibaren ge\u00e7erlidir, ba\u015flam\u0131\u015f bir \u00e7al\u0131\u015ft\u0131rma kipini korur. Hemen durdurmak i\u00e7in Investigator'\u0131 durdur d\u00fc\u011fmesini veya 0 g\u00fcnl\u00fck s\u0131n\u0131r\u0131 kullan\u0131n",
+  "Team notices": "Ekip duyurular\u0131",
+  "Things people told the bot to remember in the last 7 days. A notice that is forgotten stays here and is no longer used.": "\u0130nsanlar\u0131n son 7 g\u00fcnde botun hat\u0131rlamas\u0131n\u0131 istedi\u011fi \u015feyler. Unutulan duyuru burada kal\u0131r ve art\u0131k kullan\u0131lmaz.",
+  "No team notices in the last 7 days.": "Son 7 g\u00fcnde ekip duyurusu yok.",
+  "Active now": "\u015eimdi etkin",
+  "Ended": "Bitti",
+  "Forgotten": "Unutuldu",
+  "Waiting for an operator to keep": "Bir operat\u00f6r\u00fcn korumas\u0131n\u0131 bekliyor",
+  "kept by": "koruyan",
+  "Slack message": "Slack mesaj\u0131",
+  "Forget this notice?": "Bu duyuru unutulsun mu?",
+  "It stays in the history and stops being used.": "Ge\u00e7mi\u015fte kal\u0131r ve art\u0131k kullan\u0131lmaz.",
+  "Forget": "Unut",
+  "Window": "Zaman aral\u0131\u011f\u0131",
+  "Notice": "Duyuru"
  },
  "rules": [
   ["^This pages (.+), who is on call for (.+), about (.+)\\. They are alerted at once\\.$", "$1 \u00e7a\u011fr\u0131l\u0131r; $2 i\u00e7in n\u00f6bet\u00e7i, konu: $3. Ki\u015fi hemen uyar\u0131l\u0131r."],
@@ -3551,6 +3568,14 @@
    "$1 bağlandığında zaten etkindi ($2 $3$4 $5 tarihinden beri)"
   ],
   [
+   "^(\\d+) services failing together since (\\d{1,2}:\\d{2}) \\(cluster (.+)\\)$",
+   "$1 servis $2 saatinden beri birlikte hata veriyor (küme $3)"
+  ],
+  [
+   "^(\\d+) services failing together since (\\d{1,2}:\\d{2})$",
+   "$1 servis $2 saatinden beri birlikte hata veriyor"
+  ],
+  [
    "^Set by (\\S+) (.+)$",
    "Ayarlayan $1 $2"
   ],
@@ -3565,6 +3590,10 @@
   [
    "^Not done: the Who does what table could not be redrawn: (.+)\\.$",
    "Yap\u0131lmad\u0131: Kim ne yap\u0131yor tablosu yeniden \u00e7izilemedi: $1."
+  ],
+  [
+   "^Not done: the team notices could not be loaded\\.$",
+   "Yap\u0131lamad\u0131: ekip duyurular\u0131 y\u00fcklenemedi."
   ],
   ["^Questions people asked (.+?): in Slack by tagging @(.+?) in any channel it is in, or here with Ask the investigator\\. Each one is investigated: a question asked here opens a private chat.+whichever thread they came from\\.$", "$1 i\u00e7in sorulan sorular: Slack'te bulundu\u011fu herhangi bir kanalda @$2 etiketlenerek ya da burada Ara\u015ft\u0131rmac\u0131ya sor ile. Her biri ara\u015ft\u0131r\u0131l\u0131r: burada sorulan soru \u00f6zel bir sohbet a\u00e7ar ve orada yan\u0131tlan\u0131r, Slack sorusu kendi Slack konusunda yan\u0131tlan\u0131r; ayn\u0131 kartla ilgili sorular, hangi konudan gelirse gelsin o kart\u0131n alt\u0131nda gruplan\u0131r."],
   ["^The name (.+) is reserved: a built-in setting, another plug-in, a check id or a word like no-data uses it; pick another name$", "$1 ad\u0131 ayr\u0131lm\u0131\u015f: yerle\u015fik bir ayar, ba\u015fka bir eklenti, bir kontrol kimli\u011fi ya da no-data gibi bir s\u00f6zc\u00fck onu kullan\u0131yor; ba\u015fka bir ad se\u00e7in"],

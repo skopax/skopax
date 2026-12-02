@@ -23,10 +23,13 @@ CARD_INTENTS = ('none', 'take', 'resolve', 'known', 'mute')
 DEFAULT_LANGUAGE = 'en'
 LANGUAGE = re.compile(r'[a-z]{2}')
 SUBTAG = re.compile(r'[-_]')
-GATE_SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['reason', 'addressed', 'onTopic', 'smallTalk', 'cardIntent', 'agrees', 'mindBlown', 'great', 'language'],
+GATE_SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['reason', 'addressed', 'onTopic', 'smallTalk', 'cardIntent', 'agrees', 'mindBlown', 'great', 'notice', 'alsoAsks', 'language'],
                'properties': {'reason': {'type': 'string'}, 'addressed': {'type': 'boolean'}, 'onTopic': {'type': 'boolean'}, 'smallTalk': {'type': 'boolean'},
-                              'cardIntent': {'type': 'string', 'enum': list(CARD_INTENTS)}, 'agrees': {'type': 'boolean'}, 'mindBlown': {'type': 'boolean'}, 'great': {'type': 'boolean'}, 'language': {'type': 'string', 'description': 'ISO 639-1 two-letter language code of the question, e.g. en'}}}
+                              'cardIntent': {'type': 'string', 'enum': list(CARD_INTENTS)}, 'agrees': {'type': 'boolean'}, 'mindBlown': {'type': 'boolean'}, 'great': {'type': 'boolean'},
+                              'notice': {'type': 'boolean', 'description': 'the message mainly gives information for the bot to keep: planned work, a window, an expected alert, a fact'},
+                              'alsoAsks': {'type': 'boolean', 'description': 'with notice: the message also asks something that needs an answer'}, 'language': {'type': 'string', 'description': 'ISO 639-1 two-letter language code of the question, e.g. en'}}}
 FLAGS = ('addressed', 'onTopic', 'smallTalk', 'agrees', 'mindBlown', 'great')
+OPTIONAL_FLAGS = ('notice', 'alsoAsks')
 NO_KEY = 'no-key'
 NO_PRICE = 'no-price'
 REFUSED = 'refused'
@@ -57,6 +60,8 @@ class Verdict:
     agrees: bool = False
     mind_blown: bool = False
     great: bool = False
+    notice: bool = False
+    also_asks: bool = False
 
 
 EXAMPLES_DEFAULT = {'examples': '', 'updatedAt': None, 'updatedBy': None}
@@ -126,8 +131,9 @@ class Gate:
             body = json.loads(next(iter(resp.texts)))
             if not all(isinstance(body[k], bool) for k in FLAGS) or body['cardIntent'] not in CARD_INTENTS:
                 raise ValueError('addressed, onTopic, smallTalk, agrees, mindBlown and great must be booleans, cardIntent one of its enum')
+            notice, also_asks = (body.get(k) is True for k in OPTIONAL_FLAGS)
             return Verdict(body['addressed'], body['onTopic'], language_of(body.get('language')), outward(str(body['reason']))[:REASON_LIMIT], usd, body['smallTalk'], body['cardIntent'], body['agrees'],
-                           body['mindBlown'], body['great'])
+                           body['mindBlown'], body['great'], notice, notice and also_asks)
         except (StopIteration, ValueError, KeyError, TypeError):
             raise GateDown(SCHEMA) from None
 

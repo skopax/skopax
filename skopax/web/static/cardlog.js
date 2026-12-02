@@ -66,7 +66,7 @@ function cardHistoryRows(c, data, runs, names) {
   (runs || []).forEach(function (r) {
     if (!r || !r.id) return;
     var line = histFirst(r.recap);
-    add(r.startedAt, 'Investigator', 'Investigation run', line ? histCut(line) : r.outcome || '', {kind: 'run', href: '/api/investigations/' + encodeURIComponent(r.id)});
+    add(r.startedAt, 'Investigator', (r.late || []).indexOf(key) >= 0 ? 'Investigated late, it was not looked at when it fired' : 'Investigation run', line ? histCut(line) : r.outcome || '', {kind: 'run', href: '/api/investigations/' + encodeURIComponent(r.id)});
   });
   (c.tags || []).forEach(function (t) {
     var label = histLabel(t.id, names);

@@ -16,7 +16,8 @@ from pymongo.database import Database
 from pymongo.errors import BulkWriteError, DuplicateKeyError, OperationFailure, PyMongoError
 from pymongo.results import UpdateResult
 
-from skopax import causes, history, information, rescore, severity
+from skopax import causes, history, information, maintenance, rescore, severity
+from skopax.teamnotices import TeamNotices
 from skopax.actors import POD_BY, is_token
 from skopax.errkind import Authored, kind as error_kind
 from skopax.tags import FIELDS as TAG_FIELDS
@@ -101,6 +102,7 @@ REDEPLOY_GAP_S = 2 * 3600
 TRIAGE_STATES = ('investigating', 'dived', 'progress', 'handled')
 LEASE_ID = 'investigator'
 STOP_ID = 'investigator-stop'
+PULSE_ID = 'investigator-pulse'
 SMALL_TALK_ID = 'small-talk'
 GATE_EXAMPLES_ID = 'gate-examples'
 POSTDEPLOY_IGNORE_ID = 'postdeploy-ignore'
@@ -124,7 +126,7 @@ USAGE_TOP_SLOW = 5
 REQUEST_FIELDS = {'source': 1, 'text': 1, 'status': 1, 'requestedAt': 1, 'requestedBy': 1, 'result': 1, 'cards': 1, 'doneAt': 1, 'failedAt': 1, 'cancelledAt': 1,
                   'slack.channel': 1, 'slack.channelName': 1, 'slack.outside': 1, 'slack.permalink': 1, 'slack.where': 1, 'slack.threadTs': 1}
 REQUEST_RUN_FIELDS = {'actionId': 1, 'outcome': 1, 'mode': 1, 'startedAt': 1, 'usd': 1, 'recap': 1, 'toolCalls.name': 1}
-RUN_PAGE_FIELDS = {'mode': 1, 'trigger': 1, 'actionId': 1, 'ask': 1, 'keys': 1, 'startedAt': 1, 'outcome': 1, 'usd': 1, 'recap': 1, 'writes': 1, 'flags': 1, 'toolCalls.name': 1, 'screenshots': 1,
+RUN_PAGE_FIELDS = {'late': 1, 'mode': 1, 'trigger': 1, 'actionId': 1, 'ask': 1, 'keys': 1, 'startedAt': 1, 'outcome': 1, 'usd': 1, 'recap': 1, 'writes': 1, 'flags': 1, 'toolCalls.name': 1, 'screenshots': 1,
                    'proposal': 1, 'trace': 1, 'guard.questions': 1, 'guard.answers': 1, 'guard.masked': 1, 'guard.watch': 1, 'guard.outcome': 1, 'guard.noted': 1, 'held.until': 1}
 BACKFILL_RUN_FIELDS = {'keys': 1, 'startedAt': 1, 'endedAt': 1, 'trigger': 1, 'outcome': 1, 'recap': 1, 'writes': 1, 'ask': 1, 'usd': 1}
 BACKFILL_ACTION_FIELDS = {'type': 1, 'key': 1, 'status': 1, 'requestedAt': 1, 'requestedBy': 1, 'reason': 1, 'ticket': 1, 'result': 1}
@@ -518,6 +520,7 @@ class Store:
         self.activity = db['activity']
         self.chat_shares = db['chat_shares']
         self.slack_seen = db['slack_seen']
+        self.team_notices = TeamNotices(db)
         self.ledger = db['spend']
         self.card_history = db['card_history']
         self.screenshots = db['screenshots']
@@ -1973,8 +1976,8 @@ class Store:
         return [_with_id(a) for a in self.actions.find(query, sort=[('requestedAt', DESCENDING), ('_id', DESCENDING)], limit=min(limit, CARD_HISTORY_MAX))]
 
     def history_runs(self, key: str) -> list[dict]:
-        docs = self.investigations.find({'keys': key} | NOT_CHAT, {'startedAt': 1, 'recap': 1, 'outcome': 1}, sort=[('startedAt', DESCENDING), ('_id', DESCENDING)], limit=history.HISTORY_RUNS)
-        return [{'id': d['_id']} | {k: d[k] for k in ('startedAt', 'recap', 'outcome') if k in d} for d in docs]
+        docs = self.investigations.find({'keys': key} | NOT_CHAT, {'startedAt': 1, 'recap': 1, 'outcome': 1, 'late': 1}, sort=[('startedAt', DESCENDING), ('_id', DESCENDING)], limit=history.HISTORY_RUNS)
+        return [{'id': d['_id']} | {k: d[k] for k in ('startedAt', 'recap', 'outcome', 'late') if k in d} for d in docs]
 
     def card_history_tail(self, card: dict, verdicts: list[dict] | None = None) -> list[dict]:
         key = card['key']
@@ -1988,6 +1991,13 @@ class Store:
         doc = {'_id': STOP_ID, 'by': by, 'at': iso(utc_now())}
         self.meta.replace_one({'_id': STOP_ID}, doc, upsert=True)
         return _without_ids(doc)
+
+    def investigator_pulse(self) -> dict | None:
+        doc = self.meta.find_one({'_id': PULSE_ID})
+        return _without_ids(doc) if doc else None
+
+    def set_investigator_pulse(self, at: str, since: str) -> None:
+        self.meta.replace_one({'_id': PULSE_ID}, {'_id': PULSE_ID, 'at': at, 'since': since}, upsert=True)
 
     def investigator_stop(self) -> dict | None:
         doc = self.meta.find_one({'_id': STOP_ID})
@@ -2148,7 +2158,7 @@ class Store:
 
     def number_card(self, key: str) -> int | None:
         doc = self._anomaly(key)
-        if doc.get('num') or not information.is_card(doc):
+        if doc.get('num') or not information.is_card(doc) or maintenance.is_parent(doc):
             return doc.get('num')
         n = self.card_number(key)
         with self._locked():

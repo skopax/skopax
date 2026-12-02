@@ -77,8 +77,8 @@ def test_the_tree_version_is_the_current_release():
     declared = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))['project']['version']
 
     # then
-    assert release_version.package_version() == declared == skopax.__version__ == '0.8.4'
-    assert release_version.main(['check', 'v0.8.4']) == 0
+    assert release_version.package_version() == declared == skopax.__version__ == '0.8.5'
+    assert release_version.main(['check', 'v0.8.5']) == 0
 
 
 def test_the_chart_version_and_app_version_follow_the_package_version():
@@ -87,17 +87,17 @@ def test_the_chart_version_and_app_version_follow_the_package_version():
     expected = release_version.release_tag(release_version.package_version()).removeprefix('v')
 
     # then
-    assert chart['version'] == chart['appVersion'] == expected == '0.8.4'
+    assert chart['version'] == chart['appVersion'] == expected == '0.8.5'
     assert release_version.main(['check', f'v{chart["version"]}']) == 0
 
 
 @pytest.mark.parametrize('tag, version, app, code', [
-    ('v0.8.4', '0.8.4', '0.8.4', 0),
-    ('v0.8.4-rc.1', '0.8.4-rc.1', '0.8.4-rc.1', 0),
-    ('v0.8.4', '0.7.6', '0.8.4', 1),
-    ('v0.8.4', '0.8.4', '0.7.6', 1),
-    ('v0.8.4-rc.1', '0.8.4', '0.8.4', 1),
-    ('0.8.4', '0.8.4', '0.8.4', 1),
+    ('v0.8.5', '0.8.5', '0.8.5', 0),
+    ('v0.8.5-rc.1', '0.8.5-rc.1', '0.8.5-rc.1', 0),
+    ('v0.8.5', '0.7.6', '0.8.5', 1),
+    ('v0.8.5', '0.8.5', '0.7.6', 1),
+    ('v0.8.5-rc.1', '0.8.5', '0.8.5', 1),
+    ('0.8.5', '0.8.5', '0.8.5', 1),
 ])
 def test_the_chart_versions_must_match_the_tag(tmp_path, capsys, tag, version, app, code):
     # given

@@ -1,6 +1,6 @@
 import datetime as dt
 
-from skopax import severity
+from skopax import maintenance, severity
 
 CARD_SEVS = severity.CARD_LEVELS
 IN_FLIGHT = ('progress', 'handled')
@@ -31,7 +31,7 @@ def in_flight(a: dict) -> bool:
 
 def is_card(a: dict | None) -> bool:
     a = a or {}
-    return a.get('sev') in CARD_SEVS or in_flight(a)
+    return a.get('sev') in CARD_SEVS or in_flight(a) or maintenance.is_parent(a)
 
 
 def calm(a: dict | None) -> bool:

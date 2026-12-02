@@ -51,6 +51,8 @@ REACTIONS_SCOPE = 'reactions:write'
 CREATE_TASK = 'create_task'
 CARD_ACTION = 'card_action'
 PROPOSAL_CONFIRM = 'proposal_confirm'
+NOTICE_KEEP = 'notice_keep'
+NOTICE_FORGET = 'notice_forget'
 BUTTON_LIMIT = 75
 POST_ACTIONS = ('take', 'resolve', 'known')
 SLACK_MARKS = str.maketrans({'*': '\u2217', '_': '\u02cd', '~': '\u223c', '`': '\u02cb'})
@@ -1278,6 +1280,12 @@ def task_confirm(title: str, draft: dict | None) -> dict:
 def take_offer_blocks(text: str, action_id: str, call: dict) -> list[dict]:
     return [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': cut(text, SECTION_LIMIT)}},
             {'type': 'actions', 'elements': [card_button(CARD_ACTION, action_id, card_action_label(call), call.get('action'), primary=True)]}]
+
+
+def notice_blocks(text: str, notice_id: str, kept: bool) -> list[dict]:
+    action, label = (NOTICE_FORGET, msg('slackevents.notice.forget_button')) if kept else (NOTICE_KEEP, msg('slackevents.notice.keep_button'))
+    return [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': cut(text, SECTION_LIMIT)}},
+            {'type': 'actions', 'elements': [{'type': 'button', 'action_id': action, 'value': notice_id, 'text': {'type': 'plain_text', 'text': cut(label, BUTTON_LIMIT)}} | ({} if kept else {'style': 'primary'})]}]
 
 
 def confirm_button(run_id: str, title: str) -> dict:
