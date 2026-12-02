@@ -129,7 +129,7 @@ function renderBrief() {
   var icon = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M1.55 13.82 10.4 1 14.8 1 3.05 14.98ZM12.95 14.98 1.2 1 5.6 1 14.45 13.82Z' fill='#3cc8f0'/><path d='M6.25 7.01 8 4.48 9.75 7.01 8 9.09Z' fill='#b3eefc'/>" +
     (dot ? "<circle cx='12.5' cy='3.5' r='3.5' fill='" + dot + "' stroke='#14171c' stroke-width='1.2'/>" : '') + '</svg>';
   document.getElementById('favicon').href = 'data:image/svg+xml,' + encodeURIComponent(icon);
-  var sevTxt = CARD_SEVS.map(function (s) { var n = briefOpen.filter(function (a) { return a.sev === s; }).length; return n ? n + ' ' + SEV[s][0].toLowerCase() : ''; }).filter(Boolean).join(' · ');
+  var sevTxt = CARD_SEVS.map(function (s) { var n = briefOpen.filter(function (a) { return a.sev === s; }).length; return n ? n + ' ' + mapGet(SEV, s)[0].toLowerCase() : ''; }).filter(Boolean).join(' · ');
   var waitTxt = strip.waiting.length ? strip.waiting.length + ' waiting to be addressed' : '';
   var links = (briefOpen.length ? '<button type="button" class="xlink" data-open-anoms title="Show the open cards">' + esc(sevTxt || briefOpen.length) + ' open</button>' : waitTxt ? '<button type="button" class="xlink" data-open-anoms title="Show the open cards">' + esc(waitTxt) + '</button>' : '<span>Nothing open</span>') +
     (D.summary && /\brelease\b/i.test(D.summary.headline || '') ? ' · <button type="button" class="xlink" data-reps>Deploy reports ›</button>' : '');
@@ -212,7 +212,7 @@ function openTabPath(raw) {
   if (id === 'anoms') {
     var known = LINK_FILTERS.indexOf(sub) >= 0, given = known ? parts[2] : sub;
     var picks = String(given || '').split('+');
-    typeF = given && picks.every(function (p) { return /^(tag:|who:(u:)?|sev:|state:)?[a-z0-9.-]{1,60}$/.test(p) && (!isSevF(p) || cardSev(p.slice(4))) && (!isStateF(p) || !!STATE_NAMES[p]); }) ? picks.slice(0, F_MAX).join('+') : '';
+    typeF = given && picks.every(function (p) { return /^(tag:|who:(u:)?|sev:|state:)?[a-z0-9.-]{1,60}$/.test(p) && (!isSevF(p) || cardSev(p.slice(4))) && (!isStateF(p) || !!mapGet(STATE_NAMES, p)) && !(p in Object.prototype); }) ? picks.slice(0, F_MAX).join('+') : '';
     if (known && cardSev(sub)) typeF = sevPicked(sub);
     OPEN_PINNED = known && sub === 'open';
     showTab(id);
@@ -227,13 +227,13 @@ var relCount;
 function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
 function renderTabs() {
   var bad = S.filter(function (s) { return s.status !== 'ok'; });
-  var svcTop = CARD_SEVS.filter(function (v) { return bad.some(function (s) { return s.status === v; }); })[0], svcK = svcTop ? SEV[svcTop][1] : 'k-info';
-  var badTip = bad.slice(0, 5).map(function (s) { return s.svc + ' (' + (SEV[s.status] || SEV.info)[0] + ')'; }).join(', ') + (bad.length > 5 ? ', +' + (bad.length - 5) + ' more' : '');
+  var svcTop = CARD_SEVS.filter(function (v) { return bad.some(function (s) { return s.status === v; }); })[0], svcK = svcTop ? mapGet(SEV, svcTop)[1] : 'k-info';
+  var badTip = bad.slice(0, 5).map(function (s) { return s.svc + ' (' + (mapGet(SEV, s.status) || SEV.info)[0] + ')'; }).join(', ') + (bad.length > 5 ? ', +' + (bad.length - 5) + ' more' : '');
   var openNow = openAll(), openTop = CARD_SEVS.filter(function (s) { return openNow.some(function (a) { return healthCard(a) && a.sev === s; }); })[0];
   var anomTip = [[openBySev('crit').length, 'critical'], [openBySev('high').length, 'high'], [openBySev('warn').length, 'warning']].filter(function (x) { return x[0]; }).map(function (x) { return x[0] + ' ' + x[1]; });
   if (!openAll().length) anomTip.push('nothing open');
   var T = {
-    anoms: [String(openNow.length), openTop ? SEV[openTop][1] : SEV[worst][1], !!openNow.length, anomTip.join(' · ')],
+    anoms: [String(openNow.length), openTop ? mapGet(SEV, openTop)[1] : mapGet(SEV, worst)[1], !!openNow.length, anomTip.join(' · ')],
     svcs: [S.length ? svcOk + '/' + S.length : '', svcK, !!bad.length, !S.length ? 'no services yet' : bad.length ? bad.length + ' of ' + S.length + ' not healthy: ' + badTip : 'all ' + S.length + ' healthy'],
     info: [infoFiring().length, 'k-info', false, infoFiring().length ? plural(infoFiring().length, 'item', 'items') + ' still firing' : 'nothing firing'],
     lat: [(D.routes || []).length, 'k-info', false, ''],
@@ -308,7 +308,7 @@ function renderFilters() {
   var triCount = function (t) { return A.filter(function (a) { return a.triage === t; }).length; };
   CH = [
     {id: 'all', label: 'All', k: 'k-act', n: A.length, seg: 'anom-chips'},
-    {id: 'open', label: 'Open', k: SEV[worst][1], n: openAll().length, seg: 'anom-chips', tip: 'firing, or stopped with nobody acting on it yet'},
+    {id: 'open', label: 'Open', k: mapGet(SEV, worst)[1], n: openAll().length, seg: 'anom-chips', tip: 'firing, or stopped with nobody acting on it yet'},
     {id: 'progress', label: TRI.progress[0], k: TRI.progress[1], n: inprog.length, seg: 'anom-chips'},
     {id: 'taken', label: 'Done', k: 'k-good', n: taken.length, seg: 'anom-chips'},
     {id: 'muted', label: 'Muted', k: 'k-muted', n: muted.length, seg: 'anom-chips'},
@@ -326,7 +326,7 @@ function renderFilterNote(c) {
   var note = document.getElementById('filter-note');
   var f = c ? c.id : 'open';
   var statusOn = CARD_VIEW === 'board' ? !boardAll() : f !== 'open';
-  note.className = 'filter-note ' + (c ? c.k : SEV[worst][1]) + (statusOn || typeF ? ' on' : '');
+  note.className = 'filter-note ' + (c ? c.k : mapGet(SEV, worst)[1]) + (statusOn || typeF ? ' on' : '');
   note.title = [[openBySev('crit').length, 'critical'], [openBySev('high').length, 'high'], [openBySev('warn').length, 'warning'], [inprog.length, 'in progress'], [taken.length, 'done'], [muted.length, 'muted'], [cleared.length, 'stopped firing'], [recurringL.length, 'recurring']].filter(function (x) { return x[0]; }).map(function (x) { return x[0] + ' ' + x[1]; }).join(' \u00b7 ') || 'nothing on the page';
   var lead = CARD_VIEW === 'board' && boardAll() ? '' : '<b>' + esc(c ? c.label : 'Open') + '</b>';
   var types = typeF ? '<b>' + esc(noteName(typeF)) + '</b>' : '';

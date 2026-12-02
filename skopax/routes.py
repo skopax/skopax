@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-from skopax import information, severity, tags
+from skopax import incident, information, severity, tags
 from skopax.assign import plain_email
 from skopax.bounded import HOOK_TIMEOUT_S, Bound, TimedOut
 from skopax.cardposts import summary_body
@@ -23,7 +23,7 @@ from skopax.investigator.tools import draft_problem
 from skopax.kit.links import sendable
 from skopax.messages import msg
 from skopax.outward import outward
-from skopax.slack import ENTITY_CUT, SLACK_MARKS, cut, esc, thread_why
+from skopax.slack import ENTITY_CUT, SLACK_MARKS, WORD_JOINER, cut, esc, inert as inert_address, thread_why
 from skopax.store import NotFound
 
 log = logging.getLogger('skopax.routes')
@@ -55,6 +55,9 @@ ECHO_PASS_S = 30.0
 ECHO_WAIT_S = 300.0
 ECHO_WAIT_MAX_S = 21600.0
 ECHO_TRIES = 5
+BARE_ADDRESS = re.compile(r'(?:https?://|www\.)[^\s<>"\')\]]+', re.I)
+MENTION = re.compile(r'(?<![\w.@<])@(?=\w)')
+TAG_OPEN = re.compile(r'<(?=/?at>)', re.I)
 MD_LINK = re.compile(r'\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(([^)]*)\)')
 REASON_MAX = 300
 SLACK_LINK = re.compile(r'<(https?://[^|>\s]+)\|([^>]*)>')
@@ -153,8 +156,16 @@ def unslacked(text: str) -> str:
     return SLACK_BOLD.sub(r'\1', SLACK_URL.sub(r'\1', SLACK_LINK.sub(r'\2 (\1)', text)))
 
 
+def defused(text):
+    if not isinstance(text, str):
+        return text
+    shown = BARE_ADDRESS.sub(lambda m: inert_address(m.group()), text)
+    shown = MENTION.sub('@' + WORD_JOINER, shown)
+    return TAG_OPEN.sub('<' + WORD_JOINER, shown)
+
+
 def unlinked(text: str) -> str:
-    return MD_LINK.sub(r'\1 (\2)', text).replace('](', '] (')
+    return defused(MD_LINK.sub(r'\1 (\2)', text).replace('](', '] ('))
 
 
 def closed(card: dict, now: float) -> bool:
@@ -224,6 +235,10 @@ def tag_id(term: str) -> str:
 def number(card: dict) -> int | None:
     n = card.get('num')
     return n if isinstance(n, int) and not isinstance(n, bool) else None
+
+
+def shown(card: dict) -> str:
+    return f'#{number(card)}' if number(card) else str(card.get('key') or '')
 
 
 def page_of(card: dict) -> str:
@@ -326,7 +341,7 @@ def route_of(plugin, item) -> Parsed:
 
 def thread_of(card: dict) -> dict:
     summary = card.get('threadSummary') if isinstance(card.get('threadSummary'), dict) else {}
-    bullets = [str(b) for b in summary.get('bullets') or [] if isinstance(b, str) and b.strip()]
+    bullets = [defused(str(b)) for b in summary.get('bullets') or [] if isinstance(b, str) and b.strip()]
     return {'threadSummary': {'bullets': bullets}} if bullets else {}
 
 
@@ -644,8 +659,8 @@ class Routes:
         return {'text': line['text'], 'href': line['href'] if isinstance(line.get('href'), str) else ''}
 
     def _card(self, card: dict) -> dict:
-        return {'key': card.get('key'), 'svc': str(card.get('svc') or ''), 'ns': str(card.get('ns') or ''), 'sev': str(card.get('sev') or 'info'), 'label': str(card.get('label') or ''),
-                'short': str(card.get('short') or ''), 'number': number(card)} | ({'cameBack': came_back_line(card)} if came_back_line(card) else {}) | thread_of(card)
+        return {'key': card.get('key'), 'svc': defused(str(card.get('svc') or '')), 'ns': defused(str(card.get('ns') or '')), 'sev': str(card.get('sev') or 'info'), 'label': defused(str(card.get('label') or '')),
+                'short': defused(str(card.get('short') or '')), 'number': number(card)} | ({'cameBack': came_back_line(card)} if came_back_line(card) else {}) | thread_of(card)
 
     def _message(self, kind_: str, title: str, card: dict, mention: Iterable[str], **extra) -> dict:
         base = self._base()
@@ -668,7 +683,7 @@ class Routes:
     def cards_message(self, cards: list[dict], mention: Iterable[str], label: str | None) -> dict:
         base = self._base()
         shown = cards[:MAX_CARDS]
-        rows = [self._card(a) | {'what': tags.clip(a.get('what'), WHAT_LIMIT), 'link': card_url(base, a['key'], number(a)), 'chat': chat_url(base, a['key'], number(a))}
+        rows = [self._card(a) | {'what': defused(tags.clip(a.get('what'), WHAT_LIMIT)), 'link': card_url(base, a['key'], number(a)), 'chat': chat_url(base, a['key'], number(a))}
                 | ({'finding': found} if (found := self.finding(a)) else {}) for a in shown]
         title = msg('routes.title', label=label) if label else msg('routes.title_one') if len(cards) == 1 else msg('routes.title_many', count=len(cards))
         return self._message('card', title, shown[0], mention, text=rows[0]['what'], cards=rows, more=max(0, len(cards) - MAX_CARDS))
@@ -901,22 +916,66 @@ class Routes:
             log.warning('earlier route posts of %s not read: %s', card['key'], kind(e))
             return []
 
-    def told(self, card: dict, names, plugin: str) -> dict | None:
-        own = [p for p in card.get('teamsPosts') or [] if ours(p, names, plugin)]
-        return last_told(own or self.past(card), names, plugin)
+    def told(self, card: dict, names, plugin: str, folded: bool = True) -> dict | None:
+        own = [p for p in card.get('teamsPosts') or [] if ours(p, names, plugin) and (folded or not p.get('into'))]
+        found = own or [p for p in self.past(card) if folded or not (isinstance(p, dict) and p.get('into'))]
+        return last_told(found, names, plugin)
 
     def closed_after_told(self, card: dict, route: Route) -> bool:
         told = self.told(card, {route.instance}, route.plugin)
         try:
-            return told is not None and parse_iso(card['clearedAt']) > parse_iso(str(told.get('at') or ''))
+            return told is not None and not told.get('into') and parse_iso(card['clearedAt']) > parse_iso(str(told.get('at') or ''))
         except (KeyError, TypeError, ValueError):
             return False
 
     def recent(self, group: list[Route], route: Route, card: dict, now: float, days: float) -> bool:
         if days <= 0:
             return False
-        told = self.told(card, {r.instance for r in group if r.business == route.business}, route.plugin)
+        told = self.told(card, {r.instance for r in group if r.business == route.business}, route.plugin, folded=False)
         return told is not None and str(told.get('at') or '') >= epoch_iso(now - days * 86400)
+
+    def crowd(self, host: str) -> int:
+        return len([c for c in self.store.open_naming(host) if incident.term_in(host, incident.source_text(c))])
+
+    def earlier(self, route: Route, card: dict, now: float, pool: dict) -> dict | None:
+        since, upto = epoch_iso(now - incident.WINDOW_S), epoch_iso(now)
+        if 'cards' not in pool:
+            try:
+                pool['cards'] = self.store.posted_since(since)
+            except Exception as e:
+                log.warning('earlier route posts not read for the one-post-per-incident check: %s', kind(e))
+                pool['cards'] = []
+        for host in pool['cards']:
+            if not isinstance(host, dict) or host.get('key') == card['key'] or host.get('status') != 'open' or host.get('muted'):
+                continue
+            posted = host.get('teamsPosts')
+            posts = [p for p in posted if ours(p, {route.instance}, route.plugin) and not p.get('fixed') and not p.get('into') and p.get('ok') is True
+                     and since <= str(p.get('at') or '') <= upto] if isinstance(posted, list) else []
+            if posts and not incident.urgent_after(card, posts[-1]) and incident.shares(card, host, self.crowd, incident.own_hosts(self._base())):
+                return host
+        return None
+
+    def fold(self, route: Route, card: dict, now: float, pool: dict, by: str) -> bool:
+        host = self.earlier(route, card, now, pool) if route.business else None
+        return host is not None and self.fold_into(route, card, host, now, by)
+
+    def fold_into(self, route: Route, card: dict, host: dict, now: float, by: str) -> bool:
+        try:
+            claimed = self.store.teams_claim(card['key'], route.instance, str(card.get('firstSeen') or ''), self._stamp(route, by, now) | {'ok': True, 'into': host['key']},
+                                             plugin=route.plugin, rev=False)
+        except Exception as e:
+            log.warning('route record of %s told with %s not kept, so it is posted: %s', card['key'], host['key'], kind(e))
+            return False
+        if not claimed:
+            return False
+        self.store.add_activity(ACTIVITY, by, msg('routes.also_affected', ref=shown(card), text=tags.clip(said(card), 200), into=shown(host), plugin=self.runtime.plugin_name(route.plugin),
+                                                  route=route.name), keys=[host['key'], card['key']])
+        self._changed()
+        return True
+
+    def same_pass(self, route: Route, card: dict, batch: list[dict]) -> dict | None:
+        own = incident.own_hosts(self._base())
+        return next((x for x in batch if not incident.urgent_after(card, x) and incident.shares(card, x, self.crowd, own)), None)
 
     def shared(self, live: list[Route]) -> list[list[Route]]:
         groups: dict[tuple, list[Route]] = {}
@@ -929,8 +988,8 @@ class Routes:
         taken: dict[str, list[dict]] = {}
         claims = []
         for route in group:
-            post = self._stamp(route, by, now, fixed)
             for a in cards:
+                post = self._stamp(route, by, now, fixed) | ({} if fixed or not a.get('sev') else {'sev': a['sev']})
                 if due(route, a) and claim(a, route, post):
                     taken.setdefault(route.id, []).append(a)
                     claims.append((a, post, route))
@@ -996,6 +1055,10 @@ class Routes:
                 done, cleared, claims = self.together(group, cards, by, now, lambda r, a: loud(a) and r.fixed_due(a, now, by_key) and self.closed_after_told(a, r)
                                                       and not held(records, r.id + FIXED, r.link, a['key'], now), self.claim_fixed, True)
                 sent.update(self.one_by_one(group, done, cleared, claims, lambda a: self.fixed_message(a, named(a, team_tags)), by, records, now, FIXED))
+            pool: dict = {}
+            batch: dict[str, list[dict]] = {}
+            deferred: list[tuple[Route, dict, dict]] = []
+
             def due_now(r: Route, a: dict) -> bool:
                 kept = not r.business and self.holding(records, r, a, now)
                 row = records.get((r.id, a['key'])) or {}
@@ -1004,7 +1067,16 @@ class Routes:
                     return loud(a) and r.due(a | {'status': 'open'}, by_key) and not self.recent(group, r, a, now, days)
                 if not (loud(a) and r.due(a, by_key) and (kept or retrying or self.fresh(since, r, a)) and not self.recent(group, r, a, now, days) and not held(records, r.id, r.link, a['key'], now)):
                     return False
-                if r.business or self.ready(a, now):
+                if r.business:
+                    if self.fold(r, a, now, pool, by):
+                        return False
+                    first = self.same_pass(r, a, batch.get(r.id, []))
+                    if first is not None:
+                        deferred.append((r, a, first))
+                        return False
+                    batch.setdefault(r.id, []).append(a)
+                    return True
+                if self.ready(a, now):
                     return True
                 if not kept:
                     self._waits(records, r.id, r.link, a['key'], now, INVESTIGATING)
@@ -1016,9 +1088,19 @@ class Routes:
                     row = records.get((r.id, a['key'])) or {}
                     if row.get('reason') == INVESTIGATING and (not self.young(row, now) or a.get('muted') or a.get('triage') == 'handled' or a.get('status') not in ('open', 'cleared') or a.get('expired')):
                         self._done(records, [r.id], a['key'])
+            def build(plain: set[str]):
+                return lambda a: (self.business_message(a, named(a, team_tags), mention, self.kids(a, cards), teams_of(a, team_tags)) if a['key'] in plain
+                                  else self.cards_message([a], mention, named(a, tech_tags)))
+
             plain = {a['key'] for r in group if r.business for a in taken.get(r.id, [])}
-            sent.update(self.one_by_one(group, due, taken, claims, lambda a: self.business_message(a, named(a, team_tags), mention, self.kids(a, cards), teams_of(a, team_tags))
-                                        if a['key'] in plain else self.cards_message([a], mention, named(a, tech_tags)), by, records, now))
+            round_one = self.one_by_one(group, due, taken, claims, build(plain), by, records, now)
+            sent.update(round_one)
+            posted = {k for keys in round_one.values() for k in keys}
+            redo = {(r.id, a['key']) for r, a, first in deferred if not (first['key'] in posted and self.fold_into(r, a, first, now, by))}
+            if redo:
+                more, taken2, claims2 = self.together(group, cards, by, now, lambda r, a: (r.id, a['key']) in redo, self.claim, False)
+                plain2 = {a['key'] for r in group if r.business for a in taken2.get(r.id, [])}
+                sent = joined(sent, self.one_by_one(group, more, taken2, claims2, build(plain2), by, records, now))
         return sent
 
     def push(self, items: list[dict], routes: list[Route] | None = None, by: str = 'server', now: float | None = None, live: list[Route] | None = None,

@@ -22,7 +22,7 @@ function renderSvcs() {
   list.forEach(function (s) {
     var req = s.req != null ? s.req : s['gw-req'] != null ? s['gw-req'] : s['ing-req'];
     var tr = el('tr'), bad = s.status !== 'ok', n = (s.drivers || []).length;
-    var st = bad ? '<td title="' + esc(svcTip(s)) + '"><button type="button" class="state go ' + (SEV[s.status] || SEV.info)[1] + '">' + esc((SEV[s.status] || [s.status])[0]) + (n ? ' <span class="go-n">' + n + (n === 1 ? ' card' : ' cards') + ' ›</span>' : '') + '</button></td>' : '<td>' + state(s.status) + '</td>';
+    var st = bad ? '<td title="' + esc(svcTip(s)) + '"><button type="button" class="state go ' + (mapGet(SEV, s.status) || SEV.info)[1] + '">' + esc((mapGet(SEV, s.status) || [s.status])[0]) + (n ? ' <span class="go-n">' + n + (n === 1 ? ' card' : ' cards') + ' ›</span>' : '') + '</button></td>' : '<td>' + state(s.status) + '</td>';
     tr.innerHTML = st + '<td><span class="svc">' + esc(s.svc) + '</span><span class="ns" data-no-tx>' + esc(s.ns) + '</span></td><td><span class="tag plain">' + esc(s.kind) + '</span></td>' +
       '<td class="num">' + num(req) + '</td><td class="num">' + num(s.err) + '</td><td class="num">' + num(s.warn) + '</td><td class="num">' + num(s['5xx'] != null ? s['5xx'] : s['ing-5xx']) + '</td>' +
       '<td class="num">' + num(s['out-err']) + '</td><td class="num">' + num(s['gw-err']) + '</td><td class="num">' + num(s.avgMs, 'ms') + '</td><td class="num">' + num(s.p95Ms, 'ms') + '</td>' +
@@ -30,7 +30,7 @@ function renderSvcs() {
     tr.dataset.svc = s.svc;
     tr.dataset.ns = s.ns;
     if (bad) {
-      tr.className = 'clk ' + (SEV[s.status] || SEV.info)[1];
+      tr.className = 'clk ' + (mapGet(SEV, s.status) || SEV.info)[1];
       tr.addEventListener('click', function () { showSvcCards(s); });
     }
     tb.appendChild(tr);
@@ -39,7 +39,7 @@ function renderSvcs() {
 function svcTip(s) {
   var by = s.drivers || [];
   if (!by.length) return 'Status from the last check. Click to see this service’s cards.';
-  return by.slice(0, 3).map(function (a) { return (SEV[a.sev] || SEV.info)[0] + ' · ' + (a.label || String(a.key).split('|')[2]); })
+  return by.slice(0, 3).map(function (a) { return (mapGet(SEV, a.sev) || SEV.info)[0] + ' · ' + (a.label || String(a.key).split('|')[2]); })
     .concat(by.length > 3 ? ['+' + (by.length - 3) + ' more'] : [])
     .concat(['Click to see ' + (by.length === 1 ? 'this card' : 'these cards')]).join('\n');
 }
@@ -49,7 +49,7 @@ function svcCards(s) {
   var tiers = [['open', open.filter(own)], ['stopped, not addressed', stale.filter(held), 'k-warn'], ['in progress, done or muted', inprog.concat(taken).concat(muted).filter(held), 'k-good'], ['stopped firing', cleared.filter(held), 'k-cleared']];
   for (var i = 0; i < tiers.length; i++) {
     var list = tiers[i][1].sort(bySevOrd);
-    if (list.length) return {tier: tiers[i][0], list: list, k: tiers[i][2] || (SEV[list[0].sev] || SEV.info)[1]};
+    if (list.length) return {tier: tiers[i][0], list: list, k: tiers[i][2] || (mapGet(SEV, list[0].sev) || SEV.info)[1]};
   }
   return {tier: 'nothing open', list: [], k: 'k-ok'};
 }

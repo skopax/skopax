@@ -36,6 +36,7 @@ RISES = 'sevRises'
 RISES_KEEP = 5
 AGE_UNITS = ('dur', 'min', 'h')
 KEPT_WARNING = 'Warning: listed in Alerts kept at Warning.'
+WARN_LOG_CAPPED = {severity.WARN: 'Warning: WARN log patterns are kept at Warning.', severity.INFO: 'Info: WARN log patterns are kept at Info.'}
 FIXED = 'fixed'
 NO_ACTION = 'handled'
 CARRY = ('note', 'suspects', 'recommend', 'assessedAt', 'triage', 'ticket', 'owner', 'absorb', 'code', 'slackDraft', 'slackPost', 'autoSend', 'slackFallback', 'triagedBy', 'investigator', 'teamsPosts', 'tags', 'tagsOff', 'business', 'tagsAt', 'fixPosts', 'num', 'assigned', 'sevSet', 'resolution', 'cause', 'noteBy', 'recommendBy', 'noteFlagged', 'recommendFlagged', 'autoAssigned', 'handAssigned', 'ownerName', LIFTED, 'sevBefore', 'previousResolution', 'cameBack', 'followUp', 'threadSummary', 'threadSummaryDay', 'threadSeenTs', 'threadSeenAt', RISES, 'jiraAuto', 'jiraAutoQueue', 'resolvedBackAt', maintenance.JOINED)
@@ -108,6 +109,8 @@ def lift(a: dict) -> None:
     floor = a.get(LIFTED)
     if a.get('keptWarning'):
         return
+    if a.get('warnLogMax') and severity.higher(floor, a['warnLogMax']):
+        floor = a['warnLogMax']
     if (a.get('sev') in SEVERITIES or a.get('cameBack')) and severity.higher(floor, a.get('sev')):
         a['sev'] = floor
 
@@ -303,7 +306,7 @@ def merge(state: dict, found: list[dict], ran: dict[str, bool | frozenset], now:
             pushable = False
         if pushable:
             doubled = a.get('pushedPeak') is not None and a['now'] >= 2 * a['pushedPeak'] and a['now'] - a['pushedPeak'] >= a.get('slack', 1)
-            if doubled and ev != 'new' and not hand and not a.get('keptWarning') and a.get('unit') not in AGE_UNITS and severity.up(a['sev']) != a['sev']:
+            if doubled and ev != 'new' and not hand and not a.get('keptWarning') and a.get('unit') not in AGE_UNITS and severity.up(a['sev']) != a['sev'] and not severity.higher(severity.up(a['sev']), a.get('warnLogMax') or severity.CRIT):
                 a[LIFTED] = a['sev'] = severity.up(a['sev'])
             higher = a.get('pushedSev') not in SEV_RANK or SEV_RANK[a['sev']] > SEV_RANK[a['pushedSev']]
             quiet = a.get('pushedAt') is None or now - parse_iso(a['pushedAt']) > REOPEN_QUIET_S
@@ -910,6 +913,22 @@ def kept_at_warning(found: list[dict], patterns: tuple[str, ...]) -> list[dict]:
     return found
 
 
+def capped_warn_logs(found: list[dict], top: str) -> list[dict]:
+    if top not in WARN_LOG_CAPPED:
+        return found
+    for x in found:
+        if not rescore.warn_log_card(x):
+            continue
+        x['warnLogMax'] = top
+        sev = x.get('sev')
+        if severity.at_most(sev, top) == sev:
+            continue
+        x['sev'] = top
+        x['short'] = re.sub(r'^[A-Z]+ ', f'{top.upper()} ', str(x.get('short') or ''))
+        x['what'] = f"{x.get('what') or ''} {WARN_LOG_CAPPED[top]}".strip()
+    return found
+
+
 def given_windows(source, now: float) -> list[dict] | None:
     try:
         raw = source(now) if callable(source) else source
@@ -919,10 +938,11 @@ def given_windows(source, now: float) -> list[dict] | None:
         return None
 
 
-def _merged(state: dict, all_results: list[PassResult], now: float, alert_twins: tuple[str, ...], screen, clusters, alerts_warn: tuple[str, ...] = (), wins: list[dict] | None = ()) -> 'Merged':
+def _merged(state: dict, all_results: list[PassResult], now: float, alert_twins: tuple[str, ...], screen, clusters, alerts_warn: tuple[str, ...] = (), wins: list[dict] | None = (),
+            warn_log_max: str = severity.HIGH) -> 'Merged':
     results = screen(state, all_results) if screen else all_results
     before = {a['key']: a.get('pushedAt') for a in state.get('anomalies') or [] if isinstance(a, dict) and a.get('key')}
-    found = kept_at_warning(copy.deepcopy([x for r in results if r.ok for x in r.found]), alerts_warn)
+    found = capped_warn_logs(kept_at_warning(copy.deepcopy([x for r in results if r.ok for x in r.found]), alerts_warn), warn_log_max)
     events, push, first = merge(state, copy.deepcopy(found), reach_of(results, clusters), now)
     if wins is None:
         plan = hold_maintenance(state, now)
@@ -944,20 +964,21 @@ def apply(store: Store, results: list[PassResult], now: float, links: Callable[[
           recurring_count: int = history.RECURRING_COUNT, recurring_days: int = history.RECURRING_DAYS, tag_rules: tuple | None = None,
           alert_twins: tuple[str, ...] = (), screen: Callable[[dict, list[PassResult]], list[PassResult]] | None = None,
           clusters: Mapping[str, tuple[str | None, ...]] | None = None, kind_windows: tuple = (), maintenance_windows: Callable[[float], list[dict]] | list | tuple | None = None,
-          severity_hours: Mapping[str, int] | None = None, business: tzinfo | None = None, alerts_warn: tuple[str, ...] = (), follow_up_days: int = FOLLOW_UP_DAYS, checks_run: bool = True) -> Applied | None:
+          severity_hours: Mapping[str, int] | None = None, business: tzinfo | None = None, alerts_warn: tuple[str, ...] = (), follow_up_days: int = FOLLOW_UP_DAYS, checks_run: bool = True,
+          warn_log_max: str = severity.HIGH) -> Applied | None:
     all_results = results
     wins = given_windows(maintenance_windows, now)
     hooks = tags.text_hooks() if tag_rules is not None else []
     texts = None
     if hooks:
         ahead = store.load()
-        _merged(ahead, all_results, now, alert_twins, screen, clusters, alerts_warn, wins)
+        _merged(ahead, all_results, now, alert_twins, screen, clusters, alerts_warn, wins, warn_log_max)
         texts = tags.texts_with(ahead['anomalies'], tag_rules, iso(now), hooks)
     for attempt in range(attempts):
         state = store.load()
         loaded = copy.deepcopy(state)
         base = state.get('rev', 0)
-        merged = _merged(state, all_results, now, alert_twins, screen, clusters, alerts_warn, wins)
+        merged = _merged(state, all_results, now, alert_twins, screen, clusters, alerts_warn, wins, warn_log_max)
         results, events, push, twins, siblings, first, burst_lines, planned = merged.results, merged.events, merged.push, merged.twins, merged.siblings, merged.first, merged.bursts, merged.plan
         if tag_rules is not None:
             tags.apply_rules(state['anomalies'], tag_rules, iso(now), texts if hooks else tags.texts_with(state['anomalies'], tag_rules, iso(now), hooks))

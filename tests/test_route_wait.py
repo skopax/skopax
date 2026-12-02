@@ -412,7 +412,7 @@ def test_a_finding_from_the_investigator_s_slack_draft_reaches_the_route_as_plai
 
     # then
     shown = said(t)
-    assert 'Orders fail since 14:02, see the checkout graph (https://grafana.example.com/d/1) and https://example.com/status.' in shown.replace('\\', ''), shown
+    assert 'Orders fail since 14:02, see the checkout graph (https:\u2060//grafana.\u2060example.\u2060com/d/1) and https:\u2060//example.\u2060com/status.' in shown.replace('\\', ''), shown
     assert '<https' not in shown and '|the checkout' not in shown
 
 

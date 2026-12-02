@@ -139,7 +139,7 @@ function pageLink(a) {
   return '<a class="tag open-page" href="' + esc(a.url) + '" target="_blank" rel="noopener" title="' + esc('Open ' + a.url) + '">' + ICON_LINK + 'Open page<span aria-hidden="true">↗</span></a>';
 }
 function teamsTag(posts) {
-  var named = function (r) { return TAG_NAMES[r] || r; };
+  var named = function (r) { return mapGet(TAG_NAMES, r) || r; };
   var plugins = posts.map(function (p) { return p.plugin || 'teams'; }).filter(function (x, i, l) { return l.indexOf(x) === i; });
   return plugins.map(function (plugin) {
     var mine = posts.filter(function (p) { return (p.plugin || 'teams') === plugin; }), words = routePosted(plugin);
@@ -202,16 +202,16 @@ document.addEventListener('click', function (e) {
 });
 function bizTagList(a) {
   return (a.tags || []).map(function (t) {
-    var tip = tagName(t.id) + ' · tagged by ' + tagBy(t) + ' ' + dayhm(t.at) + (TECH_TAGS[t.id] ? '\n\nTo fix this card, ' + TECH_TAGS[t.id] : a.business && a.business.text ? '\n\n' + (a.business.why ? 'Why: ' + a.business.why + '\n' : '') + bizLead(a.business) + ': ' + a.business.text : '\n\nNo action written yet, so nothing goes to Teams');
-    return '<span class="tag biz-tag ' + tagClass(t.id) + (TECH_TAGS[t.id] ? ' tech-tag' : '') + '"' + (tagBuiltin(t.id) ? '' : ' data-no-tx') + ' title="' + esc(tip) + '">' + esc(tagName(t.id)) + '</span>';
+    var tip = tagName(t.id) + ' · tagged by ' + tagBy(t) + ' ' + dayhm(t.at) + (mapGet(TECH_TAGS, t.id) ? '\n\nTo fix this card, ' + mapGet(TECH_TAGS, t.id) : a.business && a.business.text ? '\n\n' + (a.business.why ? 'Why: ' + a.business.why + '\n' : '') + bizLead(a.business) + ': ' + a.business.text : '\n\nNo action written yet, so nothing goes to Teams');
+    return '<span class="tag biz-tag ' + tagClass(t.id) + (mapGet(TECH_TAGS, t.id) ? ' tech-tag' : '') + '"' + (tagBuiltin(t.id) ? '' : ' data-no-tx') + ' title="' + esc(tip) + '">' + esc(tagName(t.id)) + '</span>';
   });
 }
 function bizHtml(a, i) {
-  var b = a.business || {}, on = tagIds(a).filter(function (id) { return !TECH_TAGS[id]; }), off = a.tagsOff || [];
+  var b = a.business || {}, on = tagIds(a).filter(function (id) { return !mapGet(TECH_TAGS, id); }), off = a.tagsOff || [];
   var btns = Object.keys(TAG_NAMES).map(function (id) {
     var t = (a.tags || []).filter(function (x) { return x.id === id; })[0];
     var tip = t ? tagName(id) + ': tagged by ' + tagBy(t) + ' ' + dayhm(t.at) + '. Click to remove; the rules and the investigator then leave it off'
-      : (TECH_TAGS[id] ? 'Tag as ' + tagName(id) + ': ' + TECH_TAGS[id] + '. The card goes in full, once, to a Teams channel whose route takes tag:' + id + '; it needs no sentence'
+      : (mapGet(TECH_TAGS, id) ? 'Tag as ' + tagName(id) + ': ' + mapGet(TECH_TAGS, id) + '. The card goes in full, once, to a Teams channel whose route takes tag:' + id + '; it needs no sentence'
         : 'Tag for ' + tagName(id) + ': the card goes to its Teams channel once, when it has a business sentence') + (off.indexOf(id) >= 0 ? ' (someone removed this tag earlier)' : '');
     return '<button type="button" class="btn sec small op-btn biz-tb ' + tagClass(id) + '" data-tag="' + esc(id) + '" aria-pressed="' + (t ? 'true' : 'false') + '" data-tip="' + esc(tip) + '" title="' + esc(tip) + '">' + (tagBuiltin(id) ? esc(tagName(id)) : '<span data-no-tx>' + esc(tagName(id)) + '</span>') + '</button>';
   }).join('');
@@ -229,7 +229,7 @@ function bizHtml(a, i) {
 }
 var BIZ_HINT = 'Tag a business team to write a note';
 var BIZ_EMPTY = 'No action written yet: nothing goes to Teams until one is written.';
-function bizTeams(a) { return tagIds(a).filter(function (id) { return !TECH_TAGS[id]; }); }
+function bizTeams(a) { return tagIds(a).filter(function (id) { return !mapGet(TECH_TAGS, id); }); }
 function bizNote(a) {
   var teams = bizTeams(a), text = a.business && a.business.text;
   if (!teams.length) return {button: '', hint: true, empty: BIZ_HINT};
@@ -476,7 +476,7 @@ function body(a, i) {
   analysis += runsHtml(a, i);
   var list = mergedOf(a);
   var kids = list.map(function (c) {
-    var ck = (SEV[c.sev] || SEV.info)[1];
+    var ck = (mapGet(SEV, c.sev) || SEV.info)[1];
     var said = c.business && c.business.text ? '<span class="kid-todo"><b>' + bizLead(c.business) + ':</b> ' + esc(c.business.text) + '</span>' : '';
     return '<li class="' + ck + '"><div class="k1">' + sev(c.sev) + '<b>' + esc(svcName(c)) + '</b><span>' + esc(c.label || '') + (c.sub ? ' \u00b7 ' + esc(c.sub) : '') + '</span>' + numLink(c) + pageLink(c) + (c.status === 'cleared' ? '<span class="tag plain">' + (eventCause(c) ? 'stopped after the event' : 'stopped firing') + '</span>' : '') + '</div>' +
       (c.what ? '<span class="kid-what">' + linkify(c.what) + '</span>' : '') + said +
@@ -601,12 +601,13 @@ function cardTags(a, panel) {
   if (warnGone(a)) t.push({row: 1, html: '<span class="tag k-warn page-gone" title="' + esc(goneText(a)) + '">Page gone · ' + esc(a.gone.status) + '</span>'});
   var was = backTag(a);
   if (was) t.push({row: 1, html: was});
-  if ((a.teamsPosts || []).length) t.push({row: 0, html: teamsTag(a.teamsPosts)});
+  var routed = (a.teamsPosts || []).filter(function (p) { return p && !p.into; });
+  if (routed.length) t.push({row: 0, html: teamsTag(routed)});
   if (a.muted) t.push({row: 3, html: '<span class="tag k-muted">Muted</span>'});
   if (a.live === false) t.push({row: 4, html: '<span class="tag k-cleared past-tag">' + (resolutionOf(a) ? resKindHtml(resolutionOf(a)) : '<span>Closed</span>') + '</span>'});
   else if (a.status === 'cleared' && !panel) t.push({row: 4, html: '<span class="tag k-cleared">' + esc(clearedWord(a) + ' ' + daytime(a.clearedAt)) + '</span>'});
   if (mergedOf(a).length) t.push({row: 0, html: '<span class="tag plain">+' + mergedOf(a).length + ' merged</span>'});
-  if (a.sevSet && a.sevSet.sev) t.push({row: 0, html: '<span class="tag plain sev-hand" title="' + esc('Severity set by hand by ' + draftBy(a.sevSet.by) + ' ' + dayhm(a.sevSet.at) + '; the signal says ' + (SEV[a.sevAuto || a.sevSet.auto] || SEV.info)[0] + '. Change severity › Back to the signal undoes it') + '">Severity by hand</span>'});
+  if (a.sevSet && a.sevSet.sev) t.push({row: 0, html: '<span class="tag plain sev-hand" title="' + esc('Severity set by hand by ' + draftBy(a.sevSet.by) + ' ' + dayhm(a.sevSet.at) + '; the signal says ' + (mapGet(SEV, a.sevAuto || a.sevSet.auto) || SEV.info)[0] + '. Change severity › Back to the signal undoes it') + '">Severity by hand</span>'});
   var lead = t.filter(function (x) { return x.row === 2; })[0];
   var rest = t.filter(function (x) { return x !== lead; }).map(function (x, n) { return [x.row === 1 ? 0 : 1, n, x.html]; }).sort(function (x, y) { return x[0] - y[0] || x[1] - y[1]; }).map(function (x) { return x[2]; });
   return {rest: rest.join(''), lead: lead ? lead.html : '', restList: rest};
@@ -732,7 +733,7 @@ function cardOpen(card, on) {
 
 function anomCard(a, i, panel) {
   var isDone = done(a), isOpen = a.status === 'open' && !a.muted && !isDone;
-  var k = (SEV[a.sev] || SEV.info)[1];
+  var k = (mapGet(SEV, a.sev) || SEV.info)[1];
   var card = el('article', 'inc ' + k + (isOpen ? '' : ' calm'));
   card.dataset.key = a.key;
   var tags = cardTags(a, panel);
@@ -893,7 +894,7 @@ function patternTitle(a, full) {
 }
 function businessTitle(a, full) {
   var text = a.business && a.business.text;
-  if (!text || a.business.kind !== 'info' || !tagIds(a).some(function (id) { return !TECH_TAGS[id]; })) return '';
+  if (!text || a.business.kind !== 'info' || !tagIds(a).some(function (id) { return !mapGet(TECH_TAGS, id); })) return '';
   var first = String(text);
   if (a.svc && first.startsWith(a.svc)) first = first.slice(a.svc.length).replace(/^\s*(?::|-)\s*/i, '');
   return full ? first : cut(first, TITLE_MAX);
@@ -918,7 +919,7 @@ function stoppedSr(a) {
   return t ? '<span class="tile-stopped-sr">' + esc(t) + '</span>, ' : '';
 }
 function tile(a) {
-  var b = el('div', 'tile ' + (SEV[a.sev] || SEV.info)[1]);
+  var b = el('div', 'tile ' + (mapGet(SEV, a.sev) || SEV.info)[1]);
   b.dataset.key = a.key;
   var lock = window.__boardLock ? window.__boardLock() : 'Log in to move cards';
   b.draggable = tileDraggable(a.key);
@@ -926,7 +927,7 @@ function tile(a) {
   var hint = svcName(a) + ' / ' + a.label + where + (a.num ? ' \u00b7 #' + a.num : '') + ' \u00b7 opens the card' + (lock ? '' : '; drag it to another column to change its status');
   var who = a.owner ? '<span class="tile-asg" role="img" aria-label="' + esc('Assignee: ' + ownerName(a.owner)) + '" title="' + esc('Assigned to ' + a.owner) + '">' + esc(ownerName(a.owner).split(/[._-]/).map(function (p) { return p.charAt(0); }).join('').slice(0, 2).toUpperCase()) + '</span>' : '';
   b.innerHTML = '<span class="tile-top">' + sev(a.sev) + (a.num ? '<span class="tile-num">#' + esc(a.num) + '</span>' : '') + warnMark(a) + stoppedMark(a) + '<span class="tile-age">' + esc(ageShort(a.firstSeen)) + '</span>' + who + '</span>' +
-    '<button type="button" class="tile-open" aria-haspopup="dialog" title="' + esc(hint) + '"><span class="sr"><span>' + esc((SEV[a.sev] || [a.sev])[0]) + '</span>, ' + (a.num ? '<span>#' + esc(a.num) + '</span>, ' : '') + '<span class="tile-age-sr">' + esc(ageShort(a.firstSeen)) + '</span>, ' + stoppedSr(a) + warnSr(a) + '</span>' + (cardTitle(a) ? '<span class="tile-svc tile-title">' + esc(cardTitle(a)) + '</span><span class="tile-sig">' + esc(svcLabel(a) + where) + '</span>'
+    '<button type="button" class="tile-open" aria-haspopup="dialog" title="' + esc(hint) + '"><span class="sr"><span>' + esc((mapGet(SEV, a.sev) || [a.sev])[0]) + '</span>, ' + (a.num ? '<span>#' + esc(a.num) + '</span>, ' : '') + '<span class="tile-age-sr">' + esc(ageShort(a.firstSeen)) + '</span>, ' + stoppedSr(a) + warnSr(a) + '</span>' + (cardTitle(a) ? '<span class="tile-svc tile-title">' + esc(cardTitle(a)) + '</span><span class="tile-sig">' + esc(svcLabel(a) + where) + '</span>'
       : '<span class="tile-svc">' + esc(svcName(a)) + '</span>' + (svcReal(a.label) && svcReal(a.label) !== svcName(a) ? '<span class="tile-sig">' + esc(a.label + where) + '</span>' : where ? '<span class="tile-sig">' + esc(where.slice(3)) + '</span>' : '')) + '</button>' +
     '<span class="tile-foot">' + tileRun(a) + bizTags(a) + (draftOf(a) && !draftSent(a) ? '<span class="tag k-act">Slack draft</span>' : '') + (recurs(a) ? '<span class="tag k-warn">Recurring</span>' : '') + '</span>';
   b.addEventListener('click', function () { openDrawer(a.key); cardUrl(a, true); });
@@ -1178,7 +1179,7 @@ function fbBuild(def, box) {
   pop.appendChild(m);
   wrap.append(b, x, pop);
   box.appendChild(wrap);
-  var f = {def: def, wrap: wrap, b: b, x: x, pop: pop, q: q, m: m, items: {}};
+  var f = {def: def, wrap: wrap, b: b, x: x, pop: pop, q: q, m: m, items: Object.create(null)};
   b.addEventListener('click', function () { if (pop.hidden) fbEnter(f); else fbShow(f, false); });
   b.addEventListener('keydown', function (e) {
     if ((e.key === 'Enter' || e.key === ' ') && !pop.hidden) { e.preventDefault(); fbShow(f, false, true); }
@@ -1273,7 +1274,7 @@ function fbSheetMark() {
   }
 })();
 function fbFill(f, parent, list, role, skip) {
-  var keep = {};
+  var keep = Object.create(null);
   list.forEach(function (e, i) {
     var it = f.items[e.id];
     if (!it) {
@@ -1342,7 +1343,7 @@ function renderFilterLists(base) {
   on = fbSay(st, fbStatusOn() ? [shownCur] : [], shownCur && !boardAll() ? tx(st.def.name) + ': ' + shownCur : '') || on;
   var sevOf = fParts(typeF).filter(isSevF)[0] || '';
   fbFill(FB.sev, FB.sev.m, [{id: 'sev:all', label: 'All', n: base.length, tip: tx('cards of every severity'), on: !sevOf}].concat(CARD_SEVS.map(function (s) {
-    return {id: 'sev:' + s, label: SEV[s][0], n: base.filter(function (a) { return a.sev === s; }).length, k: SEV[s][1], tip: tipT('cards of {0} severity', tx(SEV[s][0])), on: sevOf === 'sev:' + s};
+    return {id: 'sev:' + s, label: mapGet(SEV, s)[0], n: base.filter(function (a) { return a.sev === s; }).length, k: mapGet(SEV, s)[1], tip: tipT('cards of {0} severity', tx(mapGet(SEV, s)[0])), on: sevOf === 'sev:' + s};
   })), 'menuitemradio', 0);
   on = fbSay(FB.sev, sevOf ? [tx(typeName(sevOf))] : []) || on;
   var stOf = fParts(typeF).filter(isStateF)[0] || '';
@@ -1350,10 +1351,10 @@ function renderFilterLists(base) {
     {id: 'state:firing', label: STATE_NAMES['state:firing'], n: base.filter(function (a) { return typeIs(a, 'state:firing'); }).length, tip: tx('cards that are still firing'), on: stOf === 'state:firing'},
     {id: 'state:stopped', label: STATE_NAMES['state:stopped'], n: base.filter(function (a) { return typeIs(a, 'state:stopped'); }).length, k: 'k-stopped', tip: tx('cards that stopped firing'), on: stOf === 'state:stopped'}], 'menuitemradio', 0);
   on = fbSay(FB.state, stOf ? [tx(typeName(stOf))] : []) || on;
-  var n = {};
+  var n = Object.create(null);
   base.forEach(function (a) { tagIds(a).forEach(function (t) { n[t] = (n[t] || 0) + 1; }); });
   var tags = Object.keys(TAG_NAMES).map(function (id) {
-    return {id: 'tag:' + id, label: tagName(id), data: !tagBuiltin(id), n: n[id] || 0, dot: tagClass(id).split(' ').filter(function (c) { return c.indexOf('th-') === 0; }).join(' '), tip: TECH_TAGS[id] ? tipT('cards tagged {0}: {1} to fix them', tagName(id), tx(TECH_TAGS[id])) : tipT('cards tagged {0}: they go to its Teams channel once they have a business sentence', tagName(id))};
+    return {id: 'tag:' + id, label: tagName(id), data: !tagBuiltin(id), n: n[id] || 0, dot: tagClass(id).split(' ').filter(function (c) { return c.indexOf('th-') === 0; }).join(' '), tip: mapGet(TECH_TAGS, id) ? tipT('cards tagged {0}: {1} to fix them', tagName(id), tx(mapGet(TECH_TAGS, id))) : tipT('cards tagged {0}: they go to its Teams channel once they have a business sentence', tagName(id))};
   });
   if (tags.length) tags.push({id: UNTAGGED_F, label: 'Untagged', n: base.filter(function (a) { return !tagIds(a).length; }).length, tip: tx('cards with no tag')});
   fbFill(FB.tags, FB.tags.m, tags, 'menuitemcheckbox', 0);
@@ -1368,8 +1369,8 @@ function renderFilterLists(base) {
     who.push({id: 'who:u:' + s, label: p.name, n: p.n, ini: p.name.split(/[\s._-]+/).filter(Boolean).map(function (w) { return w.charAt(0); }).join('').slice(0, 2).toUpperCase(), tip: tipT('cards assigned to {0}', p.name)});
   });
   fbFill(FB.who, FB.who.m, who, 'menuitemcheckbox', 0);
-  on = fbSay(FB.who, fbParts('who').map(function (p) { return isPersonF(p) ? (people[p.slice(6)] || {name: p.slice(6)}).name : tx(WHO_CHIPS[p] || typeName(p)); })) || on;
-  var counts = {};
+  on = fbSay(FB.who, fbParts('who').map(function (p) { return isPersonF(p) ? (mapGet(people, p.slice(6)) || {name: p.slice(6)}).name : tx(mapGet(WHO_CHIPS, p) || typeName(p)); })) || on;
+  var counts = Object.create(null);
   base.forEach(function (a) { var t = typeOf(a); counts[t] = (counts[t] || 0) + 1; });
   fbParts('type').forEach(function (p) { if (!counts[p]) counts[p] = 0; });
   var types = Object.keys(counts).sort(function (x, y) { return counts[y] - counts[x] || (typeName(x) < typeName(y) ? -1 : 1); });
@@ -1958,7 +1959,7 @@ function paintAnoms() {
     }
     if (list.length || (!searchQ && id === 'open') || empty) groups.push({id: id, title: title, hint: hint, k: k, list: list, empty: empty});
   }
-  if (vf === 'open' || vf === 'all') g('open', 'Open', 'critical first; a card that stopped firing or was investigated stays here until someone takes, resolves or mutes it, and its tags say which', SEV[worst][1], openAll());
+  if (vf === 'open' || vf === 'all') g('open', 'Open', 'critical first; a card that stopped firing or was investigated stays here until someone takes, resolves or mutes it, and its tags say which', mapGet(SEV, worst)[1], openAll());
   if (vf === 'progress' || vf === 'all') g('progress', TRI.progress[0], 'a ticket or hand-off is underway; pushes again only if it doubles or gets worse. A card with a Jira ticket stays until the ticket closes, one with free text drops off 24 hours after it cleared', TRI.progress[1], inprog);
   if (vf === 'taken' || vf === 'all') g('taken', 'Done', 'no action needed; pushes again only if it doubles or gets worse, and comes back under Open when it stops and fires again. Drops off 24 hours after it cleared or was resolved, whichever is later', 'k-good', taken);
   if (vf === 'muted' || vf === 'all') g('muted', 'Muted', 'no pushes while the mute lasts, open or already cleared; unmute to get them again', 'k-muted', muted);
@@ -1992,7 +1993,7 @@ function paintAnoms() {
 var TYPE_SPLIT = 8, TYPE_FOLD_AT = 4, TFOLD_KEY = 'skopax-type-fold';
 var TFOLD = (function () { try { return JSON.parse(load(TFOLD_KEY) || '{}') || {}; } catch (e) { return {}; } })();
 function typeGroups(list) {
-  var by = {}, order = [];
+  var by = Object.create(null), order = [];
   list.forEach(function (a) {
     var t = typeOf(a);
     if (!by[t]) { by[t] = []; order.push(t); }

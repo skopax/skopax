@@ -857,9 +857,9 @@ async function initActions() {
       r.setAttribute('role', 'option');
       r.setAttribute('aria-selected', 'false');
       r.dataset.key = o.key;
-      var n = el('span', 'gp-num'), c = el('span', 'sev ' + (SEV[o.sev] || [o.sev, 'k-muted'])[1]), nm = el('span', 'gp-name'), lb = el('span', 'gp-label'), ag = el('span', 'gp-age');
+      var n = el('span', 'gp-num'), c = el('span', 'sev ' + (mapGet(SEV, o.sev) || [o.sev, 'k-muted'])[1]), nm = el('span', 'gp-name'), lb = el('span', 'gp-label'), ag = el('span', 'gp-age');
       n.textContent = o.num ? '#' + o.num : '';
-      c.textContent = tx((SEV[o.sev] || [o.sev])[0]);
+      c.textContent = tx((mapGet(SEV, o.sev) || [o.sev])[0]);
       nm.textContent = gpName(o); nm.setAttribute('data-no-tx', '');
       lb.textContent = gpHas(o.label) && o.label !== gpName(o) ? o.label : ''; lb.setAttribute('data-no-tx', '');
       ag.textContent = typeof ageShort === 'function' ? ageShort(o.firstSeen) : '';
@@ -958,8 +958,8 @@ async function initActions() {
   function sevControls(a, box, name) {
     var open = asIcon(btn('Change severity', 'sec sev-act acts-keep'), ICON_SEV, '');
     var auto = a.sevAuto || (a.sevSet && a.sevSet.auto);
-    open.dataset.sub = tipT(a.sevSet ? 'Now {0}, set by hand' : 'Now {0}, from the signal', tx((SEV[a.sev] || SEV.info)[0]));
-    open.dataset.tip = open.title = 'Severity now: ' + (SEV[a.sev] || SEV.info)[0] + (a.sevSet ? ', set by hand by ' + draftBy(a.sevSet.by) + '; the signal says ' + (SEV[auto] || SEV.info)[0] : ', from the signal') +
+    open.dataset.sub = tipT(a.sevSet ? 'Now {0}, set by hand' : 'Now {0}, from the signal', tx((mapGet(SEV, a.sev) || SEV.info)[0]));
+    open.dataset.tip = open.title = 'Severity now: ' + (mapGet(SEV, a.sev) || SEV.info)[0] + (a.sevSet ? ', set by hand by ' + draftBy(a.sevSet.by) + '; the signal says ' + (mapGet(SEV, auto) || SEV.info)[0] : ', from the signal') +
       '. A hand-set severity stays through every check until you set it back; Critical pushes, Move to Information takes it off the board onto the Information page';
     var form = el('div', 'reason sev-form acts-keep');
     form.hidden = true;
@@ -969,7 +969,7 @@ async function initActions() {
       var b = btn(o[1], 'sec small sev-pick');
       b.dataset.sev = o[0];
       if (o[0] === a.sev && a.sevSet) b.setAttribute('aria-pressed', 'true');
-      if (o[0] === 'auto') b.title = 'The signal says ' + (SEV[auto] || SEV.info)[0];
+      if (o[0] === 'auto') b.title = 'The signal says ' + (mapGet(SEV, auto) || SEV.info)[0];
       b.addEventListener('click', function () {
         if (o[0] === a.sev && o[0] !== 'auto' && !a.sevSet) { form.hidden = true; return; }
         queue({type: 'severity', target: a.key, key: a.key, sev: o[0], label: (o[0] === 'auto' ? 'Severity back to the signal: ' : o[0] === 'info' ? 'Moved to Information: ' : 'Severity ' + o[1] + ': ') + name}, b, o[0] === 'info' && cardInFlight(a) ? function () { stayToast(a); } : null);

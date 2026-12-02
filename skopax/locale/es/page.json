@@ -2664,6 +2664,8 @@
   "Window of the recurring count": "Ventana del recuento de recurrencias",
   "Alerts kept at Warning": "Alertas que se quedan en Advertencia",
   "Alert names whose warning label stays Warning instead of High, such as noisy forecast alerts, separated by commas; a name may use * and ?, such as *Forecast* or CephPoolGrowthForecast, matched with case. A critical alert is never lowered": "Nombres de alertas cuya etiqueta de advertencia se queda en Advertencia en lugar de Alta, como alertas de previsi\u00f3n ruidosas, separados por comas; un nombre puede usar * y ?, como *Forecast* o CephPoolGrowthForecast, distinguiendo may\u00fasculas y min\u00fasculas. Una alerta cr\u00edtica nunca se rebaja",
+  "WARN log patterns: highest severity": "Patrones de log WARN: gravedad m\u00e1xima",
+  "The highest severity a growing WARN log pattern card can get. High keeps the built-in rules; Warning keeps such cards on the board and investigated but never High; Info shows them only while they fire, with no investigation. ERROR patterns are not affected": "La gravedad m\u00e1xima que puede recibir una tarjeta de un patr\u00f3n de log WARN creciente. Alta mantiene las reglas integradas; Advertencia mantiene esas tarjetas en el tablero e investigadas, pero nunca Alta; Info solo las muestra mientras se disparan, sin investigaci\u00f3n. Los patrones ERROR no se ven afectados",
   "Moves cards to In progress when a Jira ticket names them": "Pasa las tarjetas a En curso cuando un ticket de Jira las nombra",
   "Projects": "Proyectos",
   "Projects the Create task dialog offers, separated by commas; the Infra project is added to the list by itself": "Proyectos que ofrece el di\u00e1logo Crear tarea, separados por comas; el proyecto Infra se a\u00f1ade solo a la lista",

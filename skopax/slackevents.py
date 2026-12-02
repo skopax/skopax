@@ -30,7 +30,7 @@ from skopax import messages
 from skopax.investigator.toolset import NoProposal, ProposalClosed, ProposalUnavailable
 from skopax.messages import msg
 from skopax.operators import OperatorUnknown
-from skopax.slack import CARD_ACTION, CARD_MENU, CREATE_TASK, FILE_HOST, NOTICE_FORGET, NOTICE_KEEP, IMAGE_BYTES_MAX, IMAGE_MIMES, KNOWN_VIEW, POST_ACTIONS, PROPOSAL_CONFIRM, RESOLVE_DUP, RESOLVE_KIND, RESOLVE_VIEW, SCOPE_ERRORS, SECTION_LIMIT, SlackError, answer_blocks, card_action_label, cut, esc, known_view, resolve_choice, resolve_fields, resolve_view, cut_clear, guard_addresses, link_addresses, reason_of, redact, take_offer_blocks, notice_blocks
+from skopax.slack import CARD_ACTION, CARD_MENU, CREATE_TASK, FILE_HOST, NOTICE_FORGET, NOTICE_KEEP, IMAGE_BYTES_MAX, IMAGE_MIMES, KNOWN_VIEW, POST_ACTIONS, PROPOSAL_CONFIRM, RESOLVE_DUP, RESOLVE_KIND, RESOLVE_VIEW, SCOPE_ERRORS, SECTION_LIMIT, SlackError, answer_blocks, card_action_label, card_button, cut, esc, local_time, known_view, resolve_choice, resolve_fields, resolve_view, cut_clear, guard_addresses, link_addresses, reason_of, redact, take_offer_blocks, notice_blocks
 from skopax.statenotes import card_name, who_of
 from skopax.store import NotFound, new_id
 from skopax.tickets import slack_reason
@@ -941,9 +941,9 @@ class Clicks:
             return self._tell(channel, user, msg('slackevents.click.gone'), thread_ts, 'gone')
         ask, call = found
         if card_click and asks_how(call):
-            return self._resolve_window(payload, channel, user, ask, call, str(message.get('ts') or ''), thread_ts, button=kind is None)
+            return self._resolve_window(payload, channel, user, login, ask, call, str(message.get('ts') or ''), thread_ts, button=kind is None)
         if card_click:
-            return self._card_action(channel, user, login, ask, call, message, thread_ts)
+            return self._card_action(channel, user, login, ask, call, message, thread_ts, swap=not (payload.get('container') or {}).get('is_ephemeral'))
         return self._create_task(channel, user, login, ask, message, thread_ts)
 
     def _notice_click(self, payload: dict, button: dict) -> str:
@@ -1048,7 +1048,7 @@ class Clicks:
         if kind == 'known':
             return self._window(payload, channel, user, known_view(ask['id'], channel, ts), thread_ts, 'known noise', msg('slackevents.click.window_failed'), 'confirm-open')
         if asks_how(call):
-            return self._resolve_window(payload, channel, user, ask, call, ts, thread_ts)
+            return self._resolve_window(payload, channel, user, login, ask, call, ts, thread_ts)
         return self._card_action(channel, user, login, ask, call, message, thread_ts, swap=False)
 
     def _window(self, payload: dict, channel: str, user: str, view: dict, thread_ts: str | None, what: str, failed: str, decision: str) -> str:
@@ -1059,9 +1059,9 @@ class Clicks:
             return self._tell(channel, user, failed, thread_ts, 'modal-failed')
         return decision
 
-    def _resolve_window(self, payload: dict, channel: str, user: str, ask: dict, call: dict, ts: str, thread_ts: str | None, button: bool = False) -> str:
+    def _resolve_window(self, payload: dict, channel: str, user: str, login: str, ask: dict, call: dict, ts: str, thread_ts: str | None, button: bool = False) -> str:
         if ask.get('cardActionApplied'):
-            return self._claimed(channel, user, ask['cardActionApplied'], card_action_label(call), thread_ts)
+            return self._claimed(channel, user, login, ask['cardActionApplied'], card_action_label(call), thread_ts, call['key'])
         view = resolve_view(ask['id'], channel, ts, thread_ts, button, resolve_pick(ask, call))
         return self._window(payload, channel, user, view, thread_ts, 'resolve', self._resolve_failed(call['key']), 'resolve-open')
 
@@ -1148,7 +1148,7 @@ class Clicks:
                 claim = self.store.get_action(ask['id']).get('cardActionApplied') or {}
             except NotFound:
                 return self._tell(channel, user, msg('slackevents.click.gone'), thread_ts, 'gone')
-            return self._claimed(channel, user, claim, label, thread_ts)
+            return self._claimed(channel, user, login, claim, label, thread_ts, call['key'])
         action = {'type': call['action'], 'key': call['key'], 'target': call['key'], 'label': f"{stored} from Slack: {call['key']}"[:LABEL_LIMIT],
                   'requestedBy': login, 'source': 'slack', 'askId': ask['id']} | ({'hours': call.get('hours')} if call['action'] == 'mute' else {}) | ({'reason': f'{stored} from Slack by {login}', PRESET: True} if call['action'] in ('mute', 'known') else {})
         if call['action'] == 'take' and call.get('owner'):
@@ -1181,10 +1181,38 @@ class Clicks:
         self._swap_button(channel, message, CARD_ACTION, line, ask['id'])
         return 'applied'
 
-    def _claimed(self, channel: str, user: str, claim: dict, label: str, thread_ts: str | None) -> str:
+    def _claimed(self, channel: str, user: str, login: str, claim: dict, label: str, thread_ts: str | None, key: str | None = None) -> str:
         applied = card_action_label(claim['call']) if isinstance(claim.get('call'), dict) else claim.get('label') or label
+        if claim.get('at') and key:
+            again = self._fired_again(user, login, claim, applied, key, thread_ts)
+            if again is not None:
+                text, blocks = again
+                return self._tell(channel, user, text, thread_ts, 'came-back', blocks)
         text = msg('slackevents.click.applied', label=applied, login=claim.get('claimedBy')) if claim.get('at') else msg('slackevents.click.applying')
         return self._tell(channel, user, text, thread_ts, 'claimed')
+
+    def _fired_again(self, user: str, login: str, claim: dict, applied: str, key: str, thread_ts: str | None) -> tuple[str, list[dict]] | None:
+        try:
+            card = self.store.anomaly(key)
+            since = card.get('firstSeen')
+            if card.get('status') not in ('open', 'cleared') or card.get('expired') or card.get('muted') or card.get('triage') == 'handled' or parse_iso(since) <= parse_iso(claim['at']):
+                return None
+            if not isinstance(claim.get('call'), dict) or claim['call'].get('key') != key:
+                return None
+            call = {k: v for k, v in claim['call'].items() if not (k == 'reason' and claim['call'].get('action') == 'resolve')}
+            label = card_action_label(call)
+            who = {'label': esc(applied), 'login': esc(claim.get('claimedBy')), 'at': local_time(claim['at']), 'since': local_time(since)}
+            stopped = local_time(card.get('clearedAt')) if card.get('status') == 'cleared' else ''
+            text = msg('slackevents.click.came_back_stopped', until=stopped, **who) if stopped else msg('slackevents.click.came_back', **who)
+            offer = next((o for o in self.store.came_back_offers(key, login, call) if parse_iso(o['requestedAt']) > parse_iso(since)), None)
+            if offer is None:
+                offer = self.store.add_action({'type': 'came-back-offer', 'source': 'slack', 'key': key, 'target': key, 'label': f'{label} offer in Slack after the card fired again'[:LABEL_LIMIT],
+                                               'requestedBy': login, 'cardAction': call, 'slack': {'where': 'card', 'user': user, 'threadTs': thread_ts}}, 'done', text)
+            return text, [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': cut(text, SECTION_LIMIT)}},
+                          {'type': 'actions', 'elements': [card_button(CARD_ACTION, offer['id'], cut(label, 75), call.get('action'), primary=call.get('action') != 'known')]}]
+        except Exception as e:
+            log.warning('the card of an applied ask could not be read for a click: %s', error_kind(e))
+            return None
 
     def _confirm_job(self, channel: str, user: str, login: str, run_id: str, message: dict, thread_ts: str | None) -> None:
         try:
@@ -1242,9 +1270,9 @@ class Clicks:
         except SlackError as e:
             log.warning('button swap in %s failed: %s', channel, error_kind(e))
 
-    def _tell(self, channel: str, user: str, text: str, thread_ts: str | None, decision: str) -> str:
+    def _tell(self, channel: str, user: str, text: str, thread_ts: str | None, decision: str, blocks: list[dict] | None = None) -> str:
         try:
-            self.slack.ephemeral(channel, user, text, thread_ts)
+            self.slack.ephemeral(channel, user, text, thread_ts, blocks)
         except SlackError as e:
             log.warning('ephemeral line in %s failed: %s', channel, error_kind(e))
         return decision

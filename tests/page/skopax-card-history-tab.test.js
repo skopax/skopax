@@ -266,8 +266,36 @@ async function anUnknownRoutePluginNamesItsIdAsARouteInTheReadersLanguage() {
   console.log('PASS a post by an unknown route plug-in names its id as a route, in the reader language')
 }
 
+async function aToldWithRecordIsNotShownAsAPostAndItsActivityTextStaysText() {
+  //given
+  const hostile = '<img src=x onerror=window.pwned=1> also affected';
+  const posts = [{at: T(100), route: 'seo', by: 'server', ok: true, into: 'log|a|ERROR|x'}];
+  const c = card(KEY, {num: 12, firstSeen: T(300), teamsPosts: posts});
+  const data = {actions: [], activity: [{id: 'r-1', kind: 'routes', who: 'server', t: T(100), keys: [KEY], text: 'Also affected: #12 ' + hostile + ' (told with the post of #7 to Microsoft Teams, seo)'}]};
+  const {w, doc, errors} = await boot([c], {history: data});
+  const a = () => article(doc, KEY);
+  expand(a());
+
+  //when
+  a().querySelector('.cd-tab[data-tab="history"]').click();
+  await until(() => a().querySelector('.cd-hist li'));
+  await wait(30);
+  const rows = JSON.parse(JSON.stringify(w.cardHistoryRows(c, data, [])));
+
+  //then
+  assert.strictEqual(rows.filter((r) => r.kind === 'teams').length, 0, 'a told-with record is not a post of its own');
+  assert.strictEqual(a().querySelectorAll('.teams-sent').length, 0);
+  assert.ok(rows.some((r) => r.kind === 'routes' && /^Also affected: #12 /.test(r.data)), 'the activity line stays');
+  assert.strictEqual(a().querySelector('.cd-hist img'), null, 'markup in the sentence is text');
+  assert.ok(a().querySelector('.cd-hist').textContent.indexOf('<img src=x') >= 0);
+  assert.strictEqual(w.pwned, undefined);
+  assert.deepStrictEqual(errors, []);
+  w.close();
+  console.log('PASS a told-with record is not shown as a post and its activity text stays text');
+}
+
 (async () => {
-  for (const t of [aLateRunIsLabelledOnlyOnTheCardsItWasLateFor, aRouteSendInTheActivityShowsOnceInTheHistoryTab, anUnknownRoutePluginNamesItsIdAsARouteInTheReadersLanguage, emailPostsReadAsEmailAndTeamsPostsStillReadTeams, failedAndCancelledActionsReadInTheReadersLanguage, anAssignmentRowReadsAssignedToNameWithNoColon, historyRowsComeNewestFirstWithWhoWhenAndOldToNew, historyRowsAreTranslatedButTheirDataStaysAsWritten, theHistoryListsFollowUpRowsAndKeepOpen, theDetailsAndHistoryTabsSwitchByClickAndKeyboardAndStayAcrossARepaint]) {
+  for (const t of [aToldWithRecordIsNotShownAsAPostAndItsActivityTextStaysText, aLateRunIsLabelledOnlyOnTheCardsItWasLateFor, aRouteSendInTheActivityShowsOnceInTheHistoryTab, anUnknownRoutePluginNamesItsIdAsARouteInTheReadersLanguage, emailPostsReadAsEmailAndTeamsPostsStillReadTeams, failedAndCancelledActionsReadInTheReadersLanguage, anAssignmentRowReadsAssignedToNameWithNoColon, historyRowsComeNewestFirstWithWhoWhenAndOldToNew, historyRowsAreTranslatedButTheirDataStaysAsWritten, theHistoryListsFollowUpRowsAndKeepOpen, theDetailsAndHistoryTabsSwitchByClickAndKeyboardAndStayAcrossARepaint]) {
     try { await t(); } catch (e) { console.error('FAIL ' + t.name + ': ' + e.message.replace(/\x1b\[[0-9;]*m/g, '').split('\n').slice(0, 30).join(' | ')); process.exitCode = 1; }
   }
   process.exit(process.exitCode || 0);

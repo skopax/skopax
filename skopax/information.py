@@ -116,7 +116,8 @@ def plug_in_marked(a, by_key: dict):
         return a
     plain = {k: v for k, v in a.items() if k != MARK}
     old = by_key.get(a.get('key'))
-    return {**plain, MARK: True} if isinstance(old, dict) and old.get(MARK) is True else plain
+    same = isinstance(old, dict) and old.get(MARK) is True and str(a.get('key')).startswith('page-typos|') and a.get('sig') == old.get('sig') and a.get('src') == old.get('src')
+    return {**plain, MARK: True} if same else plain
 
 
 def written_back(incoming: dict, stored: dict) -> dict:

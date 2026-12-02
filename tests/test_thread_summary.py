@@ -616,7 +616,7 @@ def test_hostile_bullets_stay_text_in_mail_and_teams(store: Store):
     # then
     assert '<script>' not in html and '&lt;script&gt;alert(1)&lt;/script&gt; &amp; co' in html
     assert '\u2022 \\<script\\>alert\\(1\\)\\</script\\> & co' in blocks
-    assert '\u2022 \\[click\\]\\(https://example.com/x\\) \\*loud\\*' in blocks
+    assert '\u2022 \\[click\\]\\(https:\u2060//example.\u2060com/x\\) \\*loud\\*' in blocks
 
 
 def test_a_thinking_model_gets_room_for_its_thinking_in_a_short_call():

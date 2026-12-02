@@ -6,6 +6,7 @@ CARD = 'application/vnd.microsoft.card.adaptive'
 SCHEMA = 'http://adaptivecards.io/schemas/adaptive-card.json'
 DOT = ' \u00b7 '
 SEVS = ('crit', 'high', 'warn', 'info')
+JOINER = '\u2060'
 MARKS = re.compile(r'([\\`*_\[\]()<>#~])')
 
 
@@ -19,7 +20,7 @@ def person(email: str) -> str:
 
 
 def escaped(text: object) -> str:
-    return MARKS.sub(r'\\\1', ''.join(ch for ch in str(text or '') if ch.isprintable()))
+    return MARKS.sub(r'\\\1', ''.join(ch for ch in str(text or '') if ch.isprintable() or ch == JOINER))
 
 
 def link(text: str, href: str) -> str:

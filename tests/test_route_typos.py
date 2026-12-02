@@ -1,9 +1,12 @@
+import json
+
 import pytest
 
 from skopax.engine import iso as iso_at
 
 from skopax import tags
 from skopax.plugins import email_route, teams
+from skopax.plugins.teams import cards as teams_cards
 from skopax.plugins.website import pagescan
 from skopax.store import Store
 from tests.conftest import AUTH, state
@@ -36,6 +39,118 @@ def mails(store: Store, *cards: dict, **values) -> list[str]:
     store.save(state(*cards), None)
     routes.deliver(store.load()['anomalies'], NOW)
     return sorted({m['Subject'] for _, m in sent()})
+
+
+HOSTILE = 'Visit https://evil.example.com or http://evil.example.net/x and www.evil.example.org now @everyone @channel @here <at>everyone</at> <!channel>'
+
+
+def hostile_typo(**extra) -> dict:
+    card = pagescan.typo_card(PAGE, [{'wrong': 'https://evil.example.com @everyone', 'fix': 'Gift Card', 'where': 'FAQ'}]) | {'tags': tag('seo'), 'num': 1, 'status': 'open', 'firstSeen': AT}
+    return card | {'business': {'text': pagescan.card_text(card) + ' ' + HOSTILE, 'why': HOSTILE, 'by': 'pod', 'at': AT}} | extra
+
+
+def assert_defused(text: str) -> None:
+    assert 'evil.example' not in text and 'www.evil' not in text
+    for word in ('@everyone', '@channel', '@here', '<at>everyone'):
+        assert word not in text
+
+
+def test_a_hostile_typo_card_posts_no_live_link_and_no_broadcast_mention_to_teams_and_keeps_its_own_links(store: Store):
+    # given
+    t = Transport()
+    routes = routes_of(store, t, route('biz', SEO, tags='seo', sev='crit', mentions='alice@example.com'), old=False)
+    store.save(state(hostile_typo()), None)
+
+    # when
+    routes.deliver(store.load()['anomalies'], NOW)
+
+    # then
+    [(_, posted)] = t.calls
+    body = json.dumps(posted)
+    assert_defused(body)
+    assert '/c/1' in body and 'chat/new' in body and '<at>Alice</at>' in body
+
+
+def test_a_hostile_typo_card_mails_no_live_link_and_no_broadcast_mention_and_keeps_the_card_link(store: Store):
+    # given
+    routes = routes_with(store, server(), mail_route(tags='seo', min_sev='crit'))
+    store.save(state(hostile_typo()), None)
+
+    # when
+    routes.deliver(store.load()['anomalies'], NOW)
+
+    # then
+    assert sent()
+    for _, mail in sent():
+        body = mail.get_body(preferencelist=('plain',)).get_content() + mail.get_body(preferencelist=('html',)).get_content()
+        assert_defused(body)
+        assert '/c/1' in body
+
+
+def test_a_hostile_card_sentence_and_finding_are_defused_in_every_route_message(store: Store):
+    # given
+    routes = routes_of(store, Transport(), route('biz', SEO, tags='seo'), old=False)
+    card = open_card('log|checkout-service|ERROR|boom', what=HOSTILE, business={'text': HOSTILE, 'why': HOSTILE, 'by': 'pod', 'at': AT})
+    routes.finding = lambda a: ''
+
+    # when
+    said = routes.business_message(card, 'x', (), [card])
+    listed = routes.cards_message([card], (), None)
+    fixed = routes.fixed_message(card, 'x')
+
+    # then
+    for text in (said['text'], said['why'], said['kids'][0]['text'], listed['text'], listed['cards'][0]['what'], fixed['text']):
+        assert_defused(text)
+    assert 'example' in said['text']
+
+
+def test_the_investigator_finding_is_defused(store: Store, monkeypatch):
+    # given
+    routes = routes_of(store, Transport(), route('biz', SEO, tags='seo'), old=False)
+    monkeypatch.setattr('skopax.routes.summary_body', lambda card, check: {'headline': 'See [here](https://evil.example.com)', 'text': HOSTILE})
+    routes.check = lambda: None
+    card = open_card('log|checkout-service|ERROR|boom', note={'text': 'x', 'at': AT}, noteBy='pod')
+
+    # when
+    found = routes.finding(card)
+
+    # then
+    assert found
+    assert_defused(found)
+
+
+def rendered(routes, monkeypatch) -> dict[str, str]:
+    monkeypatch.setattr('skopax.routes.summary_body', lambda card, check: {'headline': 'See [here](https://evil.example.com)', 'text': HOSTILE})
+    routes.check = lambda: None
+    card = open_card('log|checkout-service|ERROR|boom', what=HOSTILE, note={'text': 'x', 'at': AT}, noteBy='pod', threadSummary={'bullets': [HOSTILE]}, num=1, svc=HOSTILE, label=HOSTILE)
+    message = routes.cards_message([card], (), None)
+    kids = routes.business_message(card | {'business': {'text': HOSTILE, 'why': HOSTILE, 'by': 'pod', 'at': AT}}, 'x', (), [card])
+    mailed = [m for msg in (message, kids) for _, m in email_route.mails_of(msg)]
+    return {'teams': json.dumps([teams_cards.render(message), teams_cards.render(kids)]),
+            'mail': json.dumps([list(m) for m in mailed])}
+
+
+def test_the_teams_render_keeps_every_defused_card_text_defused(store: Store, monkeypatch):
+    # given
+    routes = routes_of(store, Transport(), route('biz', SEO, tags='seo'), old=False)
+
+    # when
+    out = rendered(routes, monkeypatch)
+
+    # then
+    assert_defused(out['teams'])
+    assert '\\u2060' in out['teams'] or '\u2060' in out['teams']
+
+
+def test_the_email_plain_and_html_bodies_keep_every_defused_card_text_defused(store: Store, monkeypatch):
+    # given
+    routes = routes_of(store, Transport(), route('biz', SEO, tags='seo'), old=False)
+
+    # when
+    out = rendered(routes, monkeypatch)
+
+    # then
+    assert_defused(out['mail'])
 
 
 def test_the_typo_card_marks_itself_for_business_routes():
@@ -126,6 +241,33 @@ def test_a_card_cannot_claim_the_mark_through_the_api_but_keeps_one_a_plug_in_se
     assert 'businessAnySev' not in after['log|checkout-service|ERROR|forged']
     assert after[KEY].get('businessAnySev') is True
     assert again[KEY].get('businessAnySev') is True
+
+
+def test_a_rewritten_typo_card_loses_the_mark(client, store: Store):
+    # given
+    scanned = typo(sig='page-typos', src='pagescan')
+    store.save(state(scanned), None)
+    rewritten = typo(sig='log', src='logs', what='rewritten by a token')
+
+    # when
+    client.put('/api/state', json=state(rewritten), headers=AUTH)
+    after = {a['key']: a for a in store.load()['anomalies']}
+    client.put('/api/state', json=state(scanned), headers=AUTH)
+
+    # then
+    assert 'businessAnySev' not in after[KEY]
+
+
+def test_a_typo_card_with_the_same_sig_and_src_keeps_the_mark(client, store: Store):
+    # given
+    scanned = typo(sig='page-typos', src='pagescan')
+    store.save(state(scanned), None)
+
+    # when
+    client.put('/api/state', json=state(scanned | {'businessAnySev': True, 'num': 5}), headers=AUTH)
+
+    # then
+    assert {a['key']: a for a in store.load()['anomalies']}[KEY].get('businessAnySev') is True
 
 
 def test_an_uninvestigated_typo_card_gets_a_plain_sentence_from_its_findings():

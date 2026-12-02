@@ -11,23 +11,23 @@ function card(key, src, sig, extra) {
   return Object.assign({key, src, sig, svc: key.split('|')[1].split('/').pop(), ns: 'web', label: sig, sev: 'warn', status: 'open', now: 1, firstSeen: iso(60), lastSeen: iso(1)}, extra || {});
 }
 
-function state() {
+function state(extra) {
   return {rev: 1, updatedAt: iso(0), sweptIso: iso(1), nextIso: new Date(Date.now() + 59 * 60000).toISOString(), sources: {prom: 'ok'},
     summary: {level: 'warn', headline: 'Typos', points: [], at: iso(1)},
-    anomalies: [
+    anomalies: (extra || []).concat([
       card('page-typos|pages//shipping-calculator', 'pagescan', 'page-typos', {url: 'https://shop.example.com/shipping-calculator?amount=1000', what: '1 typo on https://shop.example.com/shipping-calculator?amount=1000: "bettter" \u2192 "better". Found by the page scan.', knownCause: 'the <b>CMS</b> team fixes typos on Fridays'}),
       card('page-typos|pages//gift-cards', 'pagescan', 'page-typos', {status: 'cleared', clearedAt: iso(30), sev: 'info'}),
       card('page-layout|pages//garden-chairs', 'pagescan', 'page-layout', {gone: {status: 404, since: '2026-11-09T12:45:00Z'}}),
       card('log|members/sms-sender|ERROR', 'logs', 'log', {sev: 'crit'}),
-    ],
+    ]),
     services: [], history: [], logTop: [], routes: [], cloudflare: {checks: [], edge: [], certs: []}, pmm: [], deploys: []};
 }
 
-async function boot(hash) {
+async function boot(hash, extra) {
   const errors = [];
   const vc = new VirtualConsole();
   vc.on('jsdomError', (e) => errors.push(String(e.message || e)));
-  const html = pageHtml(TEMPLATE).replace('/*__SKOPAX_DATA__*/', JSON.stringify(state()));
+  const html = pageHtml(TEMPLATE).replace('/*__SKOPAX_DATA__*/', JSON.stringify(state(extra)));
   const dom = new JSDOM(html, {
     url: 'https://skopax.example.com/' + hash, runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
@@ -221,6 +221,57 @@ async function everyPluginSigHasAReadableTypeNameAndOldPageGlobalsAreGone() {
   console.log('PASS every plug-in signature has a readable type name, and the old section globals are gone');
 }
 
+async function aLinkPartNamedLikeAnObjectMemberLeavesTheFilterEmptyAndNamesStayPlain() {
+  //given
+  for (const part of ['constructor', 'toString', '__proto__', 'valueOf', 'hasOwnProperty', 'state:constructor']) {
+    const {w, errors, shown, note} = await boot('#t=anoms/all/' + part);
+
+    //then
+    assert.strictEqual(w.typeF, '', part + ' leaves the filter empty');
+    assert.strictEqual(shown().length, 4, part + ' shows every card');
+    assert.ok(!note().querySelector('.fn-cur') || !/function|Object/.test(note().textContent), part + ' shows no odd label');
+    assert.deepStrictEqual(errors, [], part + ' throws nothing');
+    w.close();
+  }
+
+  //given
+  const {w, errors} = await boot('');
+  const typed = w.ALL.concat(w.CARDS)[0];
+
+  //when
+  const names = ['constructor', 'toString', '__proto__', 'tag:constructor', 'who:constructor', 'state:constructor', 'sev:constructor', 'tag:__proto__'].map((t) => w.typeName(t));
+  const hits = ['constructor', 'toString', '__proto__', 'tag:constructor'].map((t) => w.typeIs(typed, t));
+
+  //then
+  names.forEach((n) => assert.strictEqual(typeof n, 'string', 'a name is always text, got ' + typeof n));
+  assert.deepStrictEqual(names.slice(0, 3), ['constructor', 'toString', '__proto__']);
+  assert.ok(hits.every((h) => h === false), 'no card matches a name the page does not own');
+  assert.strictEqual(w.typeName('page-typos'), 'Typos');
+  assert.strictEqual(w.typeName('access'), 'No access');
+  assert.strictEqual(w.typeName('state:firing'), 'Firing');
+  assert.strictEqual(w.typeName('who:none'), 'Unassigned');
+  assert.deepStrictEqual(errors, []);
+  w.close();
+  console.log('PASS a link part named like an Object member leaves the filter empty, and every name lookup reads own entries only');
+}
+
+async function aCardWhoseSeverityAndSourceAreObjectMembersRendersNormally() {
+  //given
+  const odd = card('log|odd/constructor|ERROR', 'constructor', 'constructor', {sev: 'warn', svc: 'odd', label: 'Odd'});
+  const {w, doc, errors, shown} = await boot('#t=anoms/all', [odd]);
+
+  //then
+  assert.ok(shown().indexOf('log|odd/constructor|ERROR') >= 0, 'the card is on the board');
+  const html = doc.getElementById('anoms').innerHTML;
+  assert.ok(!/undefined|function /.test(html), 'no undefined class or function text in the board');
+  assert.strictEqual(w.sourceLabel({source: 'constructor'}), 'constructor');
+  assert.strictEqual(w.sourceLabel({source: 'toString', requestedBy: 'a@example.com'}), 'toString');
+  assert.ok(!/undefined/.test(w.state('constructor', '')), 'sev and state helpers fall back');
+  assert.deepStrictEqual(errors, []);
+  w.close();
+  console.log('PASS a card whose severity and source are Object member names renders a normal label with no undefined class');
+}
+
 (async () => {
   await aPageCardOpensItsPageFromTheHeadAndFromItsText();
   await typeCountsFollowTheFilterAndTheViewCopiesItsLink();
@@ -229,4 +280,6 @@ async function everyPluginSigHasAReadableTypeNameAndOldPageGlobalsAreGone() {
   await anOpenTypeWithNothingOpenSaysSoAndEveryTypeClearsIt();
   await anEmptyTypeExplainsAndACardLinkIsNeverHiddenByTheType();
   await everyPluginSigHasAReadableTypeNameAndOldPageGlobalsAreGone();
+  await aLinkPartNamedLikeAnObjectMemberLeavesTheFilterEmptyAndNamesStayPlain();
+  await aCardWhoseSeverityAndSourceAreObjectMembersRendersNormally();
 })().catch((e) => { console.error('FAIL', e.message); console.error(e); process.exit(1); });

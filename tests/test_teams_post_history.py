@@ -181,10 +181,10 @@ def test_a_markdown_link_in_a_stored_sentence_reaches_the_business_channel_as_pl
 
     # then
     posted, fixed = texts(t.calls[0][1]), texts(t.calls[1][1])
-    assert posted[1:4] == ['**Info:** For the campaign click here (https://evil.example/login) and update the page.',
-                           'Why: The old campaign [2025] (https://evil.example/old) link opens an empty page.',
-                           '\u2022 Add a redirect for the products page (https://www.example.com/products), instead of [old [[x]] link] (https://evil.example/x).']
-    assert fixed[1] == '\U0001F7E1 **Stopped firing:** For the campaign click here (https://evil.example/login) and update the page.'
+    assert posted[1:4] == ['**Info:** For the campaign click here (https:\u2060//evil.\u2060example/login) and update the page.',
+                           'Why: The old campaign [2025] (https:\u2060//evil.\u2060example/old) link opens an empty page.',
+                           '\u2022 Add a redirect for the products page (https:\u2060//www.\u2060example.\u2060com/products), instead of [old [[x]] link] (https:\u2060//evil.\u2060example/x).']
+    assert fixed[1] == '\U0001F7E1 **Stopped firing:** For the campaign click here (https:\u2060//evil.\u2060example/login) and update the page.'
 
 
 class Refusing:

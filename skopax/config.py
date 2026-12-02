@@ -17,6 +17,7 @@ INVESTIGATE_MODES = ('off', 'shadow', 'live')
 SLACK_LISTEN_MODES = ('off', 'shadow', 'live')
 JIRA_BACKLINK_MODES = ('link', 'comment', 'off')
 JIRA_AUTO_SEVS = ('critical', 'high', 'warning')
+WARN_LOG_MAX_SEVS = ('high', 'warn', 'info')
 JIRA_AUTO_PRIORITY = ('critical=Highest', 'high=High', 'warning=Medium')
 SLACK_POST_SEVS = ('crit', 'high', 'warn', 'off')
 SLACK_POST_SEV = 'high'
@@ -349,6 +350,7 @@ class Settings:
     jira_developer_field: str = ''
     alert_twins: tuple[str, ...] = ()
     alerts_warn: tuple[str, ...] = ()
+    warn_log_max: str = WARN_LOG_MAX_SEVS[0]
     release_ignore: tuple[str, ...] = ()
     log_format: str = logs.TEXT
     log_color: str = logs.ALWAYS
@@ -1003,6 +1005,7 @@ def load_settings(fetch: Callable[[], dict[str, str]] | None = None, env: Mappin
         jira_developer_field=get('jira.developer-field', 'JIRA_DEVELOPER_FIELD', '').strip(),
         alert_twins=csv_of(get('core.alert-twins', 'SKOPAX_ALERT_TWINS', '')),
         alerts_warn=alert_globs(csv_of(get('alerts.warn', 'SKOPAX_ALERTS_WARN', ''))),
+        warn_log_max=choice('alerts.warn-log-max', get('alerts.warn-log-max', 'SKOPAX_WARN_LOG_MAX', WARN_LOG_MAX_SEVS[0]), WARN_LOG_MAX_SEVS),
         release_ignore=csv_of(get('core.release-ignore', 'SKOPAX_RELEASE_IGNORE', '')),
         log_format=log_setting(LOG_FORMAT_KEY, logs.FORMAT_ENV, logs.FORMATS, logs.TEXT),
         log_color=log_color,
