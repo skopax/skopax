@@ -5,6 +5,6 @@
     "test": "node run.js"
   },
   "dependencies": {
-    "jsdom": "31.0.0"
+    "jsdom": "31.0.1"
   }
 }
