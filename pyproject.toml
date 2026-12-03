@@ -1,6 +1,6 @@
 [project]
 name = "skopax"
-version = "0.8.9"
+version = "0.8.10"
 license = "AGPL-3.0-only"
 classifiers = ["License :: OSI Approved :: GNU Affero General Public License v3"]
 requires-python = ">=3.15,<3.16"
@@ -42,3 +42,41 @@ dev = [
 
 [tool.uv]
 package = false
+override-dependencies = [
+    "opentelemetry-instrumentation-agno; sys_platform == 'never'",
+    "opentelemetry-instrumentation-alephalpha; sys_platform == 'never'",
+    "opentelemetry-instrumentation-anthropic; sys_platform == 'never'",
+    "opentelemetry-instrumentation-bedrock; sys_platform == 'never'",
+    "opentelemetry-instrumentation-chromadb; sys_platform == 'never'",
+    "opentelemetry-instrumentation-cohere; sys_platform == 'never'",
+    "opentelemetry-instrumentation-crewai; sys_platform == 'never'",
+    "opentelemetry-instrumentation-google-generativeai; sys_platform == 'never'",
+    "opentelemetry-instrumentation-groq; sys_platform == 'never'",
+    "opentelemetry-instrumentation-haystack; sys_platform == 'never'",
+    "opentelemetry-instrumentation-lancedb; sys_platform == 'never'",
+    "opentelemetry-instrumentation-langchain; sys_platform == 'never'",
+    "opentelemetry-instrumentation-litellm; sys_platform == 'never'",
+    "opentelemetry-instrumentation-llamaindex; sys_platform == 'never'",
+    "opentelemetry-instrumentation-marqo; sys_platform == 'never'",
+    "opentelemetry-instrumentation-mcp; sys_platform == 'never'",
+    "opentelemetry-instrumentation-milvus; sys_platform == 'never'",
+    "opentelemetry-instrumentation-mistralai; sys_platform == 'never'",
+    "opentelemetry-instrumentation-ollama; sys_platform == 'never'",
+    "opentelemetry-instrumentation-openai; sys_platform == 'never'",
+    "opentelemetry-instrumentation-openai-agents; sys_platform == 'never'",
+    "opentelemetry-instrumentation-pinecone; sys_platform == 'never'",
+    "opentelemetry-instrumentation-qdrant; sys_platform == 'never'",
+    "opentelemetry-instrumentation-redis; sys_platform == 'never'",
+    "opentelemetry-instrumentation-replicate; sys_platform == 'never'",
+    "opentelemetry-instrumentation-requests; sys_platform == 'never'",
+    "opentelemetry-instrumentation-sagemaker; sys_platform == 'never'",
+    "opentelemetry-instrumentation-sqlalchemy; sys_platform == 'never'",
+    "opentelemetry-instrumentation-together; sys_platform == 'never'",
+    "opentelemetry-instrumentation-transformers; sys_platform == 'never'",
+    "opentelemetry-instrumentation-urllib3; sys_platform == 'never'",
+    "opentelemetry-instrumentation-vertexai; sys_platform == 'never'",
+    "opentelemetry-instrumentation-voyageai; sys_platform == 'never'",
+    "opentelemetry-instrumentation-watsonx; sys_platform == 'never'",
+    "opentelemetry-instrumentation-weaviate; sys_platform == 'never'",
+    "opentelemetry-instrumentation-writer; sys_platform == 'never'",
+]

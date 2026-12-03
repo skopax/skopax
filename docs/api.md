@@ -492,6 +492,8 @@ The index is checked against the running app: a route that is added or removed w
 | DELETE | `/api/admin/small-talk` | admin | Back to the default rules. |
 | GET | `/api/admin/guard-samples` | admin | The kept guard samples of questions and answers (`days`, `kind`, `limit`); each read is logged. |
 | DELETE | `/api/admin/guard-samples` | admin | Delete all kept guard samples. |
+| GET | `/api/admin/memory` | admin | What holds memory in the one process that answers: pod name, pid, process size, threads by name, object counts by type and, while tracking is on, the top allocation sites and growth since the baseline. Names only, never values. |
+| POST | `/api/admin/memory/tracking` | admin | Turn allocation tracking on (`on`, `frames` 1 to 10, `minutes` 5 to 480) or off, or take a new baseline (`baseline`). |
 | GET | `/api/admin/tags` | admin | The tags with their responsible people, colours and auto-assign. |
 | PUT | `/api/admin/tags/{tag}/responsibles` | admin | Set who is responsible for a tag (`emails`). |
 | PUT | `/api/admin/tags/{tag}/auto-assign` | admin | Switch auto-assign of a tag on or off (`on`). |

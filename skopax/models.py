@@ -316,6 +316,22 @@ class TokenIn(BaseModel):
     expiresDays: int | None = Field(default=None, ge=1, le=3650, strict=True)
 
 
+class MemoryTrackingIn(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    on: bool | None = Field(default=None, strict=True)
+    frames: int = Field(default=1, ge=1, le=10, strict=True)
+    minutes: int = Field(default=120, ge=5, le=480, strict=True)
+    baseline: bool = Field(default=False, strict=True)
+
+    @model_validator(mode='after')
+    def one_thing(self):
+        if self.on is None and not self.baseline:
+            raise ValueError('say on, or baseline')
+        if self.on is False and self.baseline:
+            raise ValueError('baseline needs tracking on')
+        return self
+
+
 class PluginSwitchIn(BaseModel):
     model_config = ConfigDict(extra='forbid')
     enabled: bool = Field(strict=True)

@@ -35,6 +35,7 @@ from skopax.cardposts import CardPosts, REDRAW_MARK, drawn_sig
 from skopax.codehosts import CodeHosts
 from skopax.auth import LOGIN_COOKIE, LOGIN_SECONDS, SESSION_COOKIE, bearer_token, safe_next
 from skopax import actions as page_actions
+from skopax import memory as memory_view
 from skopax.oncall import NOT_A_PERSON, NOT_PEOPLE, TOO_MANY, OnCalls
 from skopax import __version__, backfill, brand, causes, clock as clocks, costs, drafts, history, information, maintenance, messages, redact as redaction, tags, toolusage
 from skopax import guestview, jiraauto, jiraautoroutes, pagetext
@@ -83,7 +84,7 @@ from skopax.chatui.text import set_texts as set_chat_texts
 from skopax.assign import Assigner, Invalid as AssignInvalid, people_of, slug
 from skopax.jiralinks import ticket_projects
 from skopax.autoassign import AutoAssign
-from skopax.models import email_allowed, NoticesReadIn, NameIn, PasswordIn, AssigneeIn, ChatIn, ChatShareIn, ActionIn, ActionPatch, ActionStatus, Assessment, DeployIn, DeployReportIn, GateExamplesIn, InvestigateIn, PostdeployIgnoreIn, Note, ReportBriefIn, SelfReviewIn, ReportSlackDraftIn, SlackDraftIn, SlackHoldIn, SlackPostIn, SlackUpdateIn, SmallTalkIn, TagIn, TagOwnersIn, TagAutoIn, TagColorIn, BusinessIn, AdminSettingIn, InstanceIn, InstancePatch, PluginSwitchIn, PluginTestIn, FieldSuggestIn, TokenIn, UserIn, UserPatch, FeatureIn, AiKeyIn, AiKeyTestIn, AiConnectionIn, AiConnectionTestIn, VertexConnectionIn, VertexConnectionTestIn, BedrockConnectionIn, BedrockConnectionTestIn
+from skopax.models import email_allowed, NoticesReadIn, NameIn, PasswordIn, AssigneeIn, ChatIn, ChatShareIn, ActionIn, ActionPatch, ActionStatus, Assessment, DeployIn, DeployReportIn, GateExamplesIn, InvestigateIn, PostdeployIgnoreIn, Note, ReportBriefIn, SelfReviewIn, ReportSlackDraftIn, SlackDraftIn, SlackHoldIn, SlackPostIn, SlackUpdateIn, SmallTalkIn, TagIn, TagOwnersIn, TagAutoIn, TagColorIn, BusinessIn, AdminSettingIn, InstanceIn, InstancePatch, PluginSwitchIn, PluginTestIn, FieldSuggestIn, TokenIn, MemoryTrackingIn, UserIn, UserPatch, FeatureIn, AiKeyIn, AiKeyTestIn, AiConnectionIn, AiConnectionTestIn, VertexConnectionIn, VertexConnectionTestIn, BedrockConnectionIn, BedrockConnectionTestIn
 from skopax.selfreview import BY as SELF_REVIEW_BY, SelfReview, self_service, gather as review_facts, review_slot_offset
 from skopax.slackhealth import OFFSET as SLACK_POSTS_OFFSET, PASS as SLACK_POSTS, PERIOD as SLACK_POSTS_PERIOD, slack_posts_pass
 from skopax.jiraaccess import PASS as JIRA_ACCESS, access_pass as jira_access_pass
@@ -3630,6 +3631,40 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         count = store.delete_guard_samples()
         store.add_activity(ADMIN_KIND, by, msg('guard.samples_deleted', count=count))
         return {'deleted': count}
+
+    def memory_busy() -> HTTPException:
+        return HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, msg('memory.busy'), headers={'Retry-After': '5'})
+
+    @app.get('/api/admin/memory')
+    async def get_admin_memory(by: Annotated[str, Depends(require_admin)]) -> dict:
+        try:
+            return await run_in_threadpool(memory_view.TRACKER.report)
+        except memory_view.Busy as e:
+            raise memory_busy() from e
+
+    @app.post('/api/admin/memory/tracking')
+    def post_admin_memory_tracking(body: MemoryTrackingIn, by: Annotated[str, Depends(require_admin)]) -> dict:
+        host = memory_view.host()
+        try:
+            if body.on:
+                state, changed = memory_view.TRACKER.start(body.frames, body.minutes)
+                if changed:
+                    log.info('memory tracking turned on by %s on %s (frames %s, minutes %s)', by, host, body.frames, body.minutes)
+                    store.add_activity(ADMIN_KIND, by, msg('memory.tracking_on', host=host, frames=body.frames, minutes=body.minutes))
+                return state
+            if body.on is False:
+                state = memory_view.TRACKER.stop()
+                log.info('memory tracking turned off by %s on %s', by, host)
+                store.add_activity(ADMIN_KIND, by, msg('memory.tracking_off', host=host))
+                return state
+        except memory_view.Busy as e:
+            raise memory_busy() from e
+        try:
+            return memory_view.TRACKER.rebaseline()
+        except memory_view.Busy as e:
+            raise memory_busy() from e
+        except memory_view.NotTracking as e:
+            raise HTTPException(status.HTTP_409_CONFLICT, msg('memory.not_tracking')) from e
 
     @app.get('/api/admin/settings')
     def get_admin_settings(by: Annotated[str, Depends(require_admin)]) -> dict:
