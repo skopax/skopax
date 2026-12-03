@@ -258,6 +258,7 @@ class Investigator:
                  clock=time.time, base_url: str | None = None, talk=None, key: Callable[[], str] | None = None, keys: Mapping[str, Callable[[], str]] | None = None):
         self.store = store
         self.talk = talk
+        self.refolds: Callable[[dict, float, dict], bool] = lambda card, now, pool: False
         self.sources = sources
         self.effects = effects
         self.notices = None
@@ -583,8 +584,32 @@ class Investigator:
             return work, frozenset()
         cooldown, mode = self.refire_hours * 3600, self.mode
         runs = self.store.recent_investigations(mode, epoch_iso(now - select.run_window(cooldown)))
-        cards, late = select.plan(self.store.load(), mode, runs, now, self.max_cards, cooldown, since)
+        cards, late = select.plan(self.store.load(), mode, runs, now, self.max_cards, cooldown, since, self._fold(now))
         return ((cards, None) if cards else None), late
+
+    def _fold(self, now: float) -> Callable[[dict], bool]:
+        pool: dict = {}
+
+        def fold(card: dict) -> bool:
+            try:
+                return self.refolds(card, now, pool) is True
+            except Exception as e:
+                log.warning('a refired card was not checked for folding: %s', error_kind(e))
+                return False
+
+        return fold
+
+    def awaiting(self, card: dict, now: float) -> bool:
+        mode, cooldown = self.mode, self.refire_hours * 3600
+        runs = self.store.recent_investigations(mode, epoch_iso(now - select.run_window(cooldown)))
+        begun = str(card.get('firstSeen') or '')
+        mine = [r for r in runs if card['key'] in (r.get('keys') or []) and (r.get('startedAt') or '') >= begun and r.get('trigger') != 'slack']
+        if mine:
+            return any(r.get('outcome') == 'running' for r in mine)
+        if mode != 'live' or self.store.spent(clock.day(now)) >= self.cap:
+            return False
+        cards, _ = select.plan(self.store.load(), mode, runs, now, self.max_cards, cooldown, None, self._fold(now))
+        return any(c['key'] == card['key'] for c in cards)
 
     def pick_action(self) -> tuple[list[dict], dict] | None:
         if self.mode in ('live', 'shadow'):

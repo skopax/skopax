@@ -5,6 +5,7 @@ import pytest
 from skopax.engine import iso as iso_at
 
 from skopax import tags
+from skopax.slack import WORD_JOINER
 from skopax.plugins import email_route, teams
 from skopax.plugins.teams import cards as teams_cards
 from skopax.plugins.website import pagescan
@@ -81,10 +82,13 @@ def test_a_hostile_typo_card_mails_no_live_link_and_no_broadcast_mention_and_kee
 
     # then
     assert sent()
+    joined = 'https:' + WORD_JOINER + '//'
     for _, mail in sent():
-        body = mail.get_body(preferencelist=('plain',)).get_content() + mail.get_body(preferencelist=('html',)).get_content()
-        assert_defused(body)
-        assert '/c/1' in body
+        plain_body = mail.get_body(preferencelist=('plain',)).get_content()
+        html_body = mail.get_body(preferencelist=('html',)).get_content()
+        assert_defused(plain_body + html_body)
+        assert joined in plain_body and joined in html_body
+        assert '/c/1' in plain_body + html_body
 
 
 def test_a_hostile_card_sentence_and_finding_are_defused_in_every_route_message(store: Store):
@@ -384,3 +388,28 @@ def test_an_old_typo_card_waits_while_the_route_marks_cannot_be_read(store: Stor
 
     # then
     assert first == 0 and t.calls == []
+
+
+@pytest.mark.parametrize('sev', ['crit', 'high', 'warn', 'info'])
+def test_a_card_keeps_a_known_severity_in_a_route_message(store: Store, sev):
+    # given
+    routes = routes_of(store, Transport(), route('biz', SEO, tags='seo'), old=False)
+
+    # when
+    shown = routes._card(plain(sev=sev))
+
+    # then
+    assert shown['sev'] == sev
+
+
+@pytest.mark.parametrize('sev', ['@everyone https://evil.example.com', '<at>everyone</at>', ['crit'], None, ''])
+def test_a_hostile_or_unknown_severity_never_reaches_a_route_message(store: Store, sev):
+    # given
+    routes = routes_of(store, Transport(), route('biz', SEO, tags='seo'), old=False)
+
+    # when
+    shown = routes._card(plain(sev=sev))
+
+    # then
+    assert shown['sev'] == 'info'
+    assert_defused(json.dumps(shown))

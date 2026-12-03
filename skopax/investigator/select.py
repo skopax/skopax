@@ -2,7 +2,7 @@ import logging
 from collections.abc import Callable, Iterable
 
 from skopax import information, severity
-from skopax.engine import ALREADY_ACTIVE, SEV_RANK, draft_current, parse_iso
+from skopax.engine import ALREADY_ACTIVE, BY_SYSTEM, SEV_RANK, draft_current, parse_iso
 from skopax.store import BACK_AT
 
 log = logging.getLogger('skopax.investigator.select')
@@ -14,6 +14,7 @@ RETRY_WAIT_S = 6 * 3600
 OWN_FINDINGS = ('pagescan', 'nodes', 'slack-posts', 'browser')
 ACCESS_KEY = ':access:'
 REFIRE_COOLDOWN_S = 72 * 3600
+FOLD_WINDOW_S = 3600
 EVENTS = ('new', 'escalated', 'reopened')
 MAX_FAILURES = 2
 NOT_FAILURES = ('done', 'stopped', 'skipped', 'abandoned')
@@ -91,6 +92,10 @@ def cooling(a: dict, kind: str | None, runs: list[dict], now: float, cooldown_s:
     return bool(done) and now - parse_iso(max(done)) < cooldown_s
 
 
+def recent_run(a: dict, runs: list[dict], now: float) -> bool:
+    return any(a['key'] in (r.get('keys') or []) and r.get('trigger') != 'slack' and r.get('startedAt') and now - parse_iso(r['startedAt']) < FOLD_WINDOW_S for r in runs)
+
+
 def merged(a: dict, by_key: dict) -> bool:
     host = by_key.get(a.get('parent'))
     return bool(host and host is not a and information.is_card(host) and host.get('status') == 'open')
@@ -131,7 +136,32 @@ def waiting(runs: list[dict], now: float, free: int, stop: int) -> bool:
     return len(runs) >= stop or not last or now - parse_iso(last) < RETRY_WAIT_S
 
 
-def plan(state: dict, mode: str, runs: list[dict], now: float, limit: int, cooldown_s: float = REFIRE_COOLDOWN_S, since: float | None = None) -> tuple[list[dict], frozenset[str]]:
+def last_investigated(card: dict) -> float | None:
+    note = card.get('note') if isinstance(card.get('note'), dict) else {}
+    marks = [card.get('assessedAt')] + ([note.get('at')] if card.get('noteBy') == 'pod' else [])
+    seen = []
+    for at in marks:
+        try:
+            seen.append(parse_iso(str(at))) if at else None
+        except (TypeError, ValueError):
+            continue
+    return max(seen) if seen else None
+
+
+def refired(card: dict) -> bool:
+    last = last_investigated(card)
+    try:
+        return last is not None and last < parse_iso(str(card['firstSeen']))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def rerunnable(card: dict) -> bool:
+    return refired(card) and not card.get('muted') and (not card.get('triage') or card.get('triagedBy') in (None, '') + BY_SYSTEM)
+
+
+def plan(state: dict, mode: str, runs: list[dict], now: float, limit: int, cooldown_s: float = REFIRE_COOLDOWN_S, since: float | None = None,
+         fold: Callable[[dict], bool] | None = None) -> tuple[list[dict], frozenset[str]]:
     by_key = {a['key']: a for a in state.get('anomalies') or []}
     fresh, late = [], []
     events = event_times(state)
@@ -144,7 +174,7 @@ def plan(state: dict, mode: str, runs: list[dict], now: float, limit: int, coold
         catching = age > EVENT_WINDOW_S
         if a.get(ALREADY_ACTIVE) or age > CATCH_UP_S or (catching and (a.get('triage') or (since is not None and parse_iso(t) < since))):
             continue
-        if mode == 'live' and a.get('triage'):
+        if mode == 'live' and a.get('triage') and not (fold is not None and rerunnable(a) and fold(a)):
             continue
         tried = [r for r in runs if key in (r.get('keys') or []) and (r.get('startedAt') or '') >= t and r.get('trigger') != 'slack']
         if any(r.get('outcome') == 'done' for r in tried):
@@ -155,7 +185,7 @@ def plan(state: dict, mode: str, runs: list[dict], now: float, limit: int, coold
         idle = [r for r in tried if r.get('outcome') in IDLE]
         if catching and (waiting(failed, now, MAX_FAILURES, MAX_FAILURES + 1) or waiting(idle, now, MAX_FAILURES, 2 * MAX_FAILURES)):
             continue
-        if cooling(a, kind, runs, now, cooldown_s):
+        if cooling(a, kind, runs, now, cooldown_s) and not (mode == 'live' and not tried and not recent_run(a, runs, now) and fold is not None and rerunnable(a) and fold(a)):
             continue
         (late if catching else fresh).append((a, t))
     fresh.sort(key=lambda x: (-SEV_RANK[x[0]['sev']], x[0].get('firstSeen') or ''))

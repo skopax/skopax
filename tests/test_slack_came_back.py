@@ -1,3 +1,5 @@
+import datetime as dt
+
 import pytest
 
 from tests.conftest import anomaly, settings, state
@@ -240,4 +242,62 @@ def test_repeated_stale_presses_by_the_same_person_reuse_one_offer_until_the_car
     # then
     first, second, other, later = values()
     assert first == second and len({first, other, later}) == 3
-    assert len([a for a in store.list_actions('done', 50) if a['type'] == 'came-back-offer']) == 3
+    assert store.actions.count_documents({'type': 'came-back-offer'}) == 3
+
+
+def offered(store: Store) -> tuple[dict, str]:
+    card_with_post(store)
+    box, _, api = clicks(store)
+    act = applied_ask(store, box)
+    fire_again(store)
+    box.handle(action_payload(act['id']))
+    return act, blocks_of(api)[-1]['elements'][0]['value']
+
+
+def test_a_came_back_offer_is_hidden_from_the_card_activity_the_actions_lists_and_the_history_backfill(store: Store):
+    # given
+    _, offer = offered(store)
+    assert store.get_action(offer)['type'] == 'came-back-offer'
+
+    # when
+    on_card = [a['id'] for a in store.card_actions(KEY, 50)]
+    listed = [a['id'] for a in store.list_actions('done', 50)] + [a['id'] for a in store.list_actions(None, 50)]
+    backfill = [a['_id'] for a in store.actions_since('2000-01-01T00:00:00Z')]
+    tail = [row for row in store.card_history_tail(store.anomaly(KEY)) if offer in str(row)]
+
+    # then
+    assert on_card and offer not in on_card
+    assert offer not in listed and offer not in backfill and tail == []
+
+
+def test_a_came_back_offer_is_kept_until_its_expiry_and_then_cleaned_with_the_other_ttl_rows(store: Store):
+    # given
+    _, offer = offered(store)
+
+    # when
+    store.ensure_indexes()
+    row = store.actions.find_one({'_id': offer})
+    indexes = store.actions.index_information()
+
+    # then
+    assert isinstance(row['expireAt'], dt.datetime) and row['expireAt'].replace(tzinfo=dt.timezone.utc) > dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=1)
+    assert any(v['key'] == [('expireAt', 1)] and v.get('expireAfterSeconds') == 0 for v in indexes.values())
+
+
+def test_a_click_on_an_offer_that_has_expired_gets_the_gone_reply_and_applies_nothing(store: Store):
+    # given
+    card_with_post(store)
+    box, applier, api = clicks(store)
+    act = applied_ask(store, box)
+    fire_again(store)
+    box.handle(action_payload(act['id']))
+    value = blocks_of(api)[-1]['elements'][0]['value']
+    store.actions.delete_one({'_id': value})
+    applier.calls.clear()
+
+    # when
+    result = box.handle(action_payload(value))
+
+    # then
+    assert result == 'gone' and applier.calls == []
+    assert ephemerals(api)[-1] == msg('slackevents.click.gone')

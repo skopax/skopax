@@ -110,6 +110,10 @@ SELF_REVIEW_ID = 'self-review'
 SELF_REVIEW_KEEP = 30
 INVESTIGATION_KEEP_DAYS = 365
 SLACK_SEEN_KEEP_DAYS = 7
+NAMING_MAX_MS = 2000
+CAME_BACK_OFFER = 'came-back-offer'
+CAME_BACK_OFFER_KEEP_DAYS = 30
+UNLISTED_ACTIONS = {'$nin': [CAME_BACK_OFFER]}
 SPEND_KEEP_DAYS = 90
 SCREENSHOT_KEEP_DAYS = 30
 NOTICE_KEEP_DAYS = 30
@@ -547,6 +551,7 @@ class Store:
         self.activity.create_index([('key', ASCENDING), ('t', DESCENDING)], sparse=True)
         self.activity.create_index([('keys', ASCENDING), ('t', DESCENDING)], sparse=True)
         self.actions.create_index([('target', ASCENDING), ('requestedAt', DESCENDING)])
+        ttl_index(self.actions, 'expireAt', 0)
         self.actions.create_index([('requestedBy', ASCENDING), ('requestedAt', DESCENDING)])
         self.anomalies.create_index([('pos', ASCENDING)])
         self.card_ids.create_index('n', unique=True)
@@ -1627,7 +1632,7 @@ class Store:
         return list(self.investigations.find({'startedAt': {'$gte': since}} | NOT_CHAT, BACKFILL_RUN_FIELDS))
 
     def actions_since(self, since: str) -> list[dict]:
-        return list(self.actions.find({'requestedAt': {'$gte': since}, 'key': {'$exists': True}}, BACKFILL_ACTION_FIELDS))
+        return list(self.actions.find({'requestedAt': {'$gte': since}, 'key': {'$exists': True}, 'type': UNLISTED_ACTIONS}, BACKFILL_ACTION_FIELDS))
 
     def add_card_history_backfill(self, docs: list[dict]) -> int:
         if not docs:
@@ -1974,7 +1979,7 @@ class Store:
         return [{k: v for k, v in _with_id(d).items() if k != 'at'} for d in self.activity.find(query, sort=[('t', DESCENDING), ('_id', DESCENDING)], limit=min(limit, CARD_HISTORY_MAX))]
 
     def card_actions(self, key: str, limit: int) -> list[dict]:
-        query = {'target': {'$in': [key, f'slack:{key}', f'slack-update:{key}']}}
+        query = {'target': {'$in': [key, f'slack:{key}', f'slack-update:{key}']}, 'type': UNLISTED_ACTIONS}
         return [_with_id(a) for a in self.actions.find(query, sort=[('requestedAt', DESCENDING), ('_id', DESCENDING)], limit=min(limit, CARD_HISTORY_MAX))]
 
     def history_runs(self, key: str) -> list[dict]:
@@ -2179,7 +2184,7 @@ class Store:
     def open_naming(self, host: str, limit: int = 10) -> list[dict]:
         found = {'$regex': re.escape(host), '$options': 'i'}
         query = {'status': 'open', '$or': [{field: found} for field in ('_id', 'label', 'sub', 'msg')]}
-        return [_without_ids(d) for d in self.anomalies.find(query, limit=limit)]
+        return [_without_ids(d) for d in self.anomalies.find(query, {'key': 1, 'label': 1, 'sub': 1, 'msg': 1}, limit=limit, max_time_ms=NAMING_MAX_MS)]
 
     def posted_since(self, at: str) -> list[dict]:
         return [_without_ids(d) for d in self.anomalies.find({'status': 'open', 'teamsPosts': {'$elemMatch': {'at': {'$gte': at}}}})]
@@ -2637,7 +2642,7 @@ class Store:
         return {k: doc.get(k) for k in ('type', 'status', 'label', 'requestedBy', 'requestedAt', 'result', 'doneAt') if doc.get(k) is not None} if doc else None
 
     def list_actions(self, status: str | None, limit: int) -> list[dict]:
-        query = {'status': status} if status else {}
+        query = {'type': UNLISTED_ACTIONS} | ({'status': status} if status else {})
         return [_with_id(a) for a in self.actions.find(query, sort=[('requestedAt', DESCENDING), ('_id', DESCENDING)], limit=limit)]
 
     def count_actions(self, action_type: str, since: str, source: str | None = None, exclude_source: str | None = None, by: str | None = None) -> int:
@@ -2838,7 +2843,7 @@ class Store:
         return _with_id(doc) if doc else None
 
     def came_back_offers(self, key: str, by: str, call: dict) -> list[dict]:
-        found = self.actions.find({'type': 'came-back-offer', 'status': 'done', 'key': key, 'requestedBy': by, 'cardAction': call}, sort=[('requestedAt', DESCENDING), ('_id', DESCENDING)], limit=5)
+        found = self.actions.find({'type': CAME_BACK_OFFER, 'status': 'done', 'key': key, 'requestedBy': by, 'cardAction': call}, sort=[('requestedAt', DESCENDING), ('_id', DESCENDING)], limit=5)
         return [_with_id(d) for d in found]
 
     def release_card_action(self, action_id: str) -> None:
