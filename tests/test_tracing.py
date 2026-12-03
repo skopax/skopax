@@ -39,11 +39,11 @@ def ok_http(project: str | None = PROJECT) -> FakeHttp:
     return FakeHttp({('POST', URL + OTLP): {}, ('GET', URL + PROJECTS): {'data': [{'id': project, 'name': 'shop'}]} if project else {'data': []}})
 
 
-def make(http=None, on=True, picked=True, content=METADATA, sample=100, chance=0.5, queue_max=tracing.QUEUE_MAX) -> tuple[Tracer, FakeHttp]:
+def make(http=None, on=True, picked=True, content=METADATA, sample=100, chance=0.5, queue_max=tracing.QUEUE_MAX, queue_bytes_max=tracing.QUEUE_BYTES_MAX) -> tuple[Tracer, FakeHttp]:
     http = http if http is not None else ok_http()
     target = Target('main', URL, PUBLIC, SECRET, http)
     found = Tracer(lambda: on, lambda: target if picked else None, lambda: content, lambda: sample, lambda: 'shop-prod', clock=Clock(), chance=lambda: chance,
-                   queue_max=queue_max, threaded=False, version='9.9.9')
+                   queue_max=queue_max, queue_bytes_max=queue_bytes_max, threaded=False, version='9.9.9')
     return found, http
 
 
@@ -186,6 +186,73 @@ def test_a_full_queue_drops_the_oldest_trace_and_counts_it(installed):
     # then
     assert found.dropped == 1
     assert {s['traceId'] for s in spans(http)} == {traces[1].id, traces[2].id}
+
+
+def big_trace(found: Tracer, name: str, chars: int) -> tracing.Trace:
+    handle = tracing.begin(name)
+    handle.trace.given(chr(0x1F600) * chars)
+    handle.trace.generation('anthropic', 'investigate', 'm', 0.0, 1.0)
+    tracing.end(handle)
+    return handle.trace
+
+
+def test_the_queue_never_holds_more_bytes_than_the_cap_with_large_non_ascii_traces(installed):
+    # given
+    cap = 400_000
+    found, _ = make(content=tracing.FULL, queue_bytes_max=cap)
+    installed(found)
+
+    # when
+    traces = [big_trace(found, f'run {n}', 16000) for n in range(20)]
+
+    # then
+    assert found.queue_bytes <= cap and found.queue_bytes == sum(t.weight for t in found.queue)
+    assert list(found.queue) == traces[-len(found.queue):] and 0 < len(found.queue) < 20
+    assert found.dropped == 20 - len(found.queue)
+
+
+def test_the_oldest_traces_go_first_when_the_byte_cap_is_hit_and_each_is_counted(installed):
+    # given
+    found, http = make(content=tracing.FULL, queue_bytes_max=3 * 80_000 + 10_000)
+    installed(found)
+
+    # when
+    traces = [big_trace(found, f'run {n}', 16000) for n in range(5)]
+    found.drain()
+
+    # then
+    assert found.dropped == 2
+    assert {s['traceId'] for s in spans(http)} == {t.id for t in traces[2:]}
+    assert found.queue_bytes == 0
+
+
+def test_a_single_trace_over_the_byte_cap_is_dropped_and_counted_without_evicting_others(installed):
+    # given
+    found, http = make(content=tracing.FULL, queue_bytes_max=50_000)
+    installed(found)
+    small = one_call(found, 'small')
+
+    # when
+    big_trace(found, 'huge', 16000)
+    found.drain()
+
+    # then
+    assert found.dropped == 1
+    assert {s['traceId'] for s in spans(http)} == {small.id}
+
+
+def test_small_traces_are_unaffected_by_the_byte_cap(installed):
+    # given
+    found, http = make()
+    installed(found)
+
+    # when
+    traces = [one_call(found, f'run {n}') for n in range(5)]
+    found.drain()
+
+    # then
+    assert found.dropped == 0 and found.queue_bytes == 0
+    assert {s['traceId'] for s in spans(http)} == {t.id for t in traces}
 
 
 def test_a_timeout_or_refusal_drops_the_batch_without_raising_and_logs_only_the_error_kind(installed, caplog):

@@ -187,6 +187,22 @@ Skopax asks GitHub once a day whether a newer release exists, and tells admins w
 - **When it fails.** An offline server, a rate limit or an answer that is not JSON is ignored: the last good result stays, and there is no notice about the failure and no card.
 - **Turning it off.** Switch off Check for new versions in Settings, or set `SKOPAX_UPDATE_CHECK=false`. While it is off, no request is made and the notice and the dot are gone. A value saved in Settings overrides the variable and applies at once.
 
+## Finding memory use
+
+When a pod grows, ask the running process what holds the memory. Each pod is its own process, so ask one pod at a time and read its name in the answer (`host` is the pod name, `pid` the process).
+
+1. Reach one pod, not the Service, with a port-forward, and call the admin API with an admin API token (Settings > Access; an admin session cookie also works for the reads, but a script needs a token):
+
+       kubectl --namespace skopax port-forward pod/<pod> 8080:8080
+       curl -H 'Authorization: Bearer <admin token>' http://localhost:8080/api/admin/memory
+
+   With no port-forward, run the same call inside the pod, for example with `kubectl exec <pod> -- python3 -c` and `urllib.request` against `http://localhost:8080/api/admin/memory` with the same header.
+2. `GET /api/admin/memory` always answers and is cheap. It gives `host`, `pid`, `version`, `startedAt` and `uptimeSeconds`; `process` (resident size, peak and virtual size from `/proc` on Linux, or only the peak from the system call elsewhere, named in `source`); `threads` grouped by name with the numbers removed (top 30); and `gc` with the object count and the top 30 object types by count. Read it twice a while apart and compare: a type whose count keeps rising, or a thread group that keeps growing, is where memory is going. Only names, counts and sizes are returned, never object values.
+3. For where in the code new memory sits, turn tracking on: `POST /api/admin/memory/tracking` with `{"on": true, "frames": 1, "minutes": 120}` (`frames` 1 to 10, default 1; `minutes` 5 to 480, default 120). This takes a baseline at once. Later reads of `GET /api/admin/memory` then add `sites` (the 40 largest allocation sites, file and line with size and count) and `growth` (the 40 sites that grew most since the baseline). `{"baseline": true}` replaces the baseline with a fresh one, and `{"on": false}` stops tracking and frees the snapshots.
+4. Tracking costs CPU and memory while it is on, and a read takes a snapshot, which can take seconds on a big heap. It stops by itself after `minutes`, so a forgotten switch costs nothing for long, and a restart also ends it. A second read while one is running answers 429, and so does a start or stop that cannot get its turn within 10 seconds; try again shortly. The baseline snapshot itself costs memory, so on a pod near its limit use `frames` 1 and keep tracking short. Turning tracking on again while it is on only moves the stop time; to change `frames`, turn it off and on again. If the process was started with `PYTHONTRACEMALLOC`, the answer says `startedBy: "environment"`; the timer then frees the baseline but leaves tracing on, and only an explicit `{"on": false}` stops it.
+
+Turning tracking on or off is logged with who did it and in which pod, and shows in the activity list.
+
 ## Lost setup code
 
 Set `SKOPAX_ADMIN_EMAIL` and `SKOPAX_ADMIN_PASSWORD`, then run `docker compose up -d` (a plain `restart` keeps the old environment). The admin is created from the environment.

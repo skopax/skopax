@@ -2,6 +2,18 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.8.10 (2026-12-03)
+
+### Added
+
+- An admin-only memory view for the running process, `GET /api/admin/memory` (pod name, process size, threads, object counts, and with `POST /api/admin/memory/tracking` the top allocation sites and growth by file and line), so a pod that grows can be examined in place.
+
+### Fixed
+
+- Lower memory use during checks: the result of a finished check, including the page-scan screenshots, is no longer kept in memory until that check runs again.
+- Lower memory use with Langfuse tracing: the queue of traces waiting to be sent is now also limited to 32 MiB; past that limit the oldest traces are dropped and counted, and a single trace larger than the limit is dropped.
+- The container image no longer ships the OpenTelemetry instrumentors that a dependency pulled in (for AI libraries such as Anthropic, OpenAI, MCP and LangChain, and for requests, urllib3, SQLAlchemy and Redis), so an injected OpenTelemetry agent no longer records full prompts or uses memory for them.
+
 ## 0.8.9 (2026-12-03)
 
 ### Changed

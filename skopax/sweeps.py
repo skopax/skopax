@@ -287,11 +287,14 @@ def _row_ok(section: str, row: object) -> bool:
 
 
 class _Call:
-    def __init__(self, fn: Callable[[], Sweep], name: str):
+    def __init__(self, fn: Callable[[], Sweep], name: str, key: tuple[str, str, str], finished: Callable[['_Call'], None]):
         self.done = threading.Event()
         self.value: object = None
         self.error: BaseException | None = None
-        self._fn = fn
+        self.key = key
+        self.abandoned = False
+        self._fn: Callable[[], Sweep] | None = fn
+        self._finished = finished
         threading.Thread(target=self._go, name=name, daemon=True).start()
 
     def _go(self) -> None:
@@ -300,7 +303,9 @@ class _Call:
         except BaseException as e:
             self.error = e
         finally:
+            self._fn = None
             self.done.set()
+            self._finished(self)
 
 
 class Sweeper:
@@ -651,7 +656,7 @@ class Sweeper:
                 if busy is not None and not busy.done.is_set():
                     calls.append((inst, None))
                     continue
-                call = _Call(lambda inst=inst: check.run(self.runtime.context(plugin, inst, now, reads)), f'sweep-{plugin.id}-{key[2] or "plugin"}')
+                call = _Call(lambda inst=inst: check.run(self.runtime.context(plugin, inst, now, reads)), f'sweep-{plugin.id}-{key[2] or "plugin"}', key, self._finished)
                 self._busy[key] = call
             calls.append((inst, call))
         limit = self.timeout if check.timeout is None else check.timeout
@@ -660,14 +665,37 @@ class Sweeper:
         for inst, call in calls:
             if call is None:
                 sweep = self._refused(check, msg('sweeps.still_running'))
-            elif not call.done.wait(max(0.0, deadline - time.monotonic())):
-                sweep = self._refused(check, msg('sweeps.timed_out', seconds=limit))
-            elif call.error is not None:
-                sweep = self._refused(check, failed(call.error)) if isinstance(call.error, Exception) else self._refused(check, msg('sweeps.no_result'))
             else:
-                sweep = self._checked(check, call.value)
+                value, error, finished = self._read(call, max(0.0, deadline - time.monotonic()))
+                if not finished:
+                    sweep = self._refused(check, msg('sweeps.timed_out', seconds=limit))
+                elif error is not None:
+                    sweep = self._refused(check, failed(error)) if isinstance(error, Exception) else self._refused(check, msg('sweeps.no_result'))
+                else:
+                    sweep = self._checked(check, value)
             out.append((inst, sweep))
         return out
+
+    def _read(self, call: _Call, wait: float) -> tuple[object, BaseException | None, bool]:
+        call.done.wait(wait)
+        with self._guard:
+            if not call.done.is_set():
+                call.abandoned = True
+                return None, None, False
+            value, error = call.value, call.error
+            self._release(call)
+        return value, error, True
+
+    def _finished(self, call: _Call) -> None:
+        with self._guard:
+            if call.abandoned:
+                self._release(call)
+
+    def _release(self, call: _Call) -> None:
+        call.value = None
+        call.error = None
+        if self._busy.get(call.key) is call:
+            del self._busy[call.key]
 
     def _refused(self, check: Check, status: str) -> Sweep:
         return Sweep(PassResult(check.id, False, status))

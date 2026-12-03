@@ -3,10 +3,12 @@ import collections
 import dataclasses
 import datetime
 import decimal
+import gc
 import logging
 import math
 import threading
 import time
+import weakref
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -329,6 +331,85 @@ def test_a_long_check_uses_its_own_timeout_and_runs_in_the_background(store, tmp
     assert sources['slow'] == 'ok'
     assert sources['pulse'] == msg('sweeps.timed_out', seconds=0.5)
     assert jobs == {'demo.pulse': False, 'demo.slow': True}
+
+
+def big_pulse(ctx):
+    STARTED.set()
+    RELEASE.wait(5)
+    BOXES.append(Sweep(PassResult('pulse', True, 'ok', [], {}, ('demo',)), {}))
+    return BOXES[-1]
+
+
+BOXES: list = []
+
+
+def own(c, store, timeout):
+    base = c.app.state.sweeper
+    return Sweeper(base.runtime, store, base.apply, timeout=timeout)
+
+
+def test_a_finished_check_leaves_no_result_or_entry_in_the_sweeper(store, tmp_path):
+    # given
+    check = Check('pulse', 'Demo pulse', 900, 0, ('demo',), big_pulse)
+    plugin = dataclasses.replace(DEMO, checks=(check,))
+    RELEASE.set()
+    with running(store, tmp_path, names=('main',), plugins=(plugin,)) as c:
+        sweeper = own(c, store, 2)
+
+        # when
+        sweeper.run('demo', 'pulse', NOW)
+        ref = weakref.ref(BOXES[-1])
+        BOXES.clear()
+        gc.collect()
+
+        # then
+        assert store.load()['sources']['pulse'] == 'ok'
+        assert sweeper._busy == {}
+        assert ref() is None
+
+
+def test_a_check_that_is_still_running_refuses_a_second_run(store, tmp_path):
+    # given
+    check = Check('pulse', 'Demo pulse', 900, 0, ('demo',), big_pulse)
+    plugin = dataclasses.replace(DEMO, checks=(check,))
+    with running(store, tmp_path, names=('main',), plugins=(plugin,)) as c:
+        sweeper = own(c, store, 0.3)
+
+        # when
+        sweeper.run('demo', 'pulse', NOW)
+        first = store.load()['sources']['pulse']
+        sweeper.run('demo', 'pulse', NOW)
+        second = store.load()['sources']['pulse']
+
+        # then
+        assert first == msg('sweeps.timed_out', seconds=0.3)
+        assert second == msg('sweeps.still_running')
+        assert len(sweeper._busy) == 1
+
+
+def test_a_timed_out_check_that_finishes_later_leaves_nothing_retained(store, tmp_path):
+    # given
+    check = Check('pulse', 'Demo pulse', 900, 0, ('demo',), big_pulse)
+    plugin = dataclasses.replace(DEMO, checks=(check,))
+    with running(store, tmp_path, names=('main',), plugins=(plugin,)) as c:
+        sweeper = own(c, store, 0.2)
+        sweeper.run('demo', 'pulse', NOW)
+        call = next(iter(sweeper._busy.values()))
+
+        # when
+        RELEASE.set()
+        call.done.wait(5)
+        deadline = time.monotonic() + 5
+        while sweeper._busy and time.monotonic() < deadline:
+            time.sleep(0.01)
+        ref = weakref.ref(BOXES[-1])
+        BOXES.clear()
+        gc.collect()
+
+        # then
+        assert sweeper._busy == {}
+        assert call.value is None and call.error is None
+        assert ref() is None
 
 
 def gated_slow(ctx):

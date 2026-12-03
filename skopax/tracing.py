@@ -4,6 +4,7 @@ import contextvars
 import json
 import logging
 import random
+import sys
 import threading
 import time
 import uuid
@@ -29,6 +30,8 @@ FULL = 'full'
 CONTENTS = (METADATA, FULL)
 SERVICE = 'skopax'
 QUEUE_MAX = 200
+QUEUE_BYTES_MAX = 32 * 1024 * 1024
+SPAN_OVERHEAD = 2048
 SPANS_MAX = 300
 BATCH_MAX = 20
 SPANS_PER_POST = 500
@@ -147,6 +150,19 @@ class Trace:
         self.brief: dict = {}
         self.outcome: str | None = None
         self.offered: dict[str, frozenset[str]] = {}
+        self.weight = 0
+
+    def size(self) -> int:
+        total = SPAN_OVERHEAD
+        for text in (self.input, self.output, self.error):
+            if text:
+                total += sys.getsizeof(text)
+        for span in self.spans:
+            total += SPAN_OVERHEAD
+            for text in (span.input, span.output, span.error, span.name):
+                if text:
+                    total += sys.getsizeof(text)
+        return total
 
     @property
     def failed(self) -> bool:
@@ -358,7 +374,7 @@ def encoded(traces: list[Trace], version: str = __version__) -> dict:
 
 class Tracer:
     def __init__(self, on: Callable[[], bool], target: Callable[[], Target | None], content: Callable[[], str] = lambda: METADATA, sample: Callable[[], float] = lambda: 100,
-                 workspace: Callable[[], str] = lambda: '', clock: Callable[[], float] = time.time, chance: Callable[[], float] = random.random, queue_max: int = QUEUE_MAX,
+                 workspace: Callable[[], str] = lambda: '', clock: Callable[[], float] = time.time, chance: Callable[[], float] = random.random, queue_max: int = QUEUE_MAX, queue_bytes_max: int = QUEUE_BYTES_MAX,
                  threaded: bool = True, version: str = __version__):
         self.on = on
         self.target = target
@@ -368,6 +384,8 @@ class Tracer:
         self.clock = clock
         self.chance = chance
         self.queue_max = queue_max
+        self.queue_bytes_max = queue_bytes_max
+        self.queue_bytes = 0
         self.threaded = threaded
         self.version = version
         self.queue: deque[Trace] = deque()
@@ -430,11 +448,16 @@ class Tracer:
         return True
 
     def put(self, trace: Trace) -> None:
+        trace.weight = trace.size()
         with self._lock:
-            if len(self.queue) >= self.queue_max:
-                self.queue.popleft()
+            if trace.weight > self.queue_bytes_max:
+                self.dropped += 1
+                return
+            while self.queue and (len(self.queue) >= self.queue_max or self.queue_bytes + trace.weight > self.queue_bytes_max):
+                self.queue_bytes -= self.queue.popleft().weight
                 self.dropped += 1
             self.queue.append(trace)
+            self.queue_bytes += trace.weight
         self._started()
         self._wake.set()
 
@@ -476,7 +499,9 @@ class Tracer:
                 size = len(self.queue[0].spans) + 1
                 if taken and spans + size > SPANS_PER_POST:
                     break
-                taken.append(self.queue.popleft())
+                first = self.queue.popleft()
+                self.queue_bytes -= first.weight
+                taken.append(first)
                 spans += size
         return taken
 
