@@ -2,6 +2,7 @@ import dataclasses
 import json
 import re
 import shlex
+import time
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
@@ -18,6 +19,7 @@ from tests.test_sso_only import people as sso_people
 from skopax.apitokens import ApiTokens
 from skopax.auth import SESSION_COOKIE
 from skopax.mcptools.bridge import asker_role
+from skopax.engine import iso
 from skopax.messages import msg
 from skopax.oncall import NOT_A_PERSON, NOT_PEOPLE
 from skopax.plugins import prometheus
@@ -307,8 +309,8 @@ def test_every_curl_example_gets_the_status_the_doc_gives_from_a_token_of_its_ro
                 ids['RUN_ID'] = 'run-1'
             if label == 'run':
                 ids['NOTICE_ID'] = store.team_notices.add({'channel': 'C1', 'ts': '1.1', 'rootTs': '1.1', 'permalink': 'https://example.slack.com/archives/C1/p11', 'by': ADMIN_EMAIL, 'operator': True, 'text': 'x',
-                                                           'summary': 'Planned database work', 'scope': ['db-a'], 'language': 'en', 'state': 'kept', 'keptBy': ADMIN_EMAIL, 'createdAt': '2026-12-02T09:00:00Z',
-                                                           'updatedAt': '2026-12-02T09:00:00Z', 'startsAt': '2026-12-02T09:00:00Z', 'endsAt': '2026-12-02T23:00:00Z'})['id']
+                                                           'summary': 'Planned database work', 'scope': ['db-a'], 'language': 'en', 'state': 'kept', 'keptBy': ADMIN_EMAIL, 'createdAt': iso(time.time() - 3600),
+                                                           'updatedAt': iso(time.time() - 3600), 'startsAt': iso(time.time() - 3600), 'endsAt': iso(time.time() + 12 * 3600)})['id']
 
     # then
     assert got == [(label, status) for *_, status, label in EXAMPLES]

@@ -1,11 +1,13 @@
 import smtplib
 
 import pytest
+from pymongo.errors import ExecutionTimeout
 
 from skopax import incident, information
 from skopax.remote import HttpError
 from skopax.plugins import email_route, mail_server
 from skopax.routes import Routes
+from skopax.slack import WORD_JOINER
 from skopax.store import Store
 from tests.conftest import state
 from tests.mail_kit import CONFIG, faked
@@ -654,4 +656,116 @@ def test_a_card_is_posted_when_the_open_cards_naming_its_host_cannot_be_counted(
     routes.deliver([second], NOW + 9 * 60)
 
     # then
+    assert len(t.calls) == 2
+
+
+def test_the_also_affected_activity_text_keeps_a_hostile_sentence_inert(store: Store):
+    # given
+    t = Transport()
+    routes = teams_routes(store, t)
+    saved(store, one())
+    routes.deliver(store.load()['anomalies'], NOW)
+    hostile = {'text': 'From 19:33 see https://evil.example.com for the card provider outage @everyone', 'kind': 'info', 'by': 'pod', 'at': AT}
+    second = add(store, card('log|wallet-api|ERROR|provider', 'wallet-api', 484, hostile))
+
+    # when
+    routes.deliver([second], NOW + 9 * 60)
+
+    # then
+    [row] = [r for r in store.activity.find({}) if r.get('kind') == 'routes' and second['key'] in (r.get('keys') or [])]
+    assert 'evil.example' not in row['text'] and '@everyone' not in row['text']
+    assert WORD_JOINER in row['text'] and '#484' in row['text'] and '#755' in row['text']
+
+
+def test_a_timed_out_host_count_posts_both_cards(store: Store, monkeypatch):
+    # given
+    t = Transport()
+    routes = teams_routes(store, t)
+    saved(store, one())
+    routes.deliver(store.load()['anomalies'], NOW)
+    second = add(store, two())
+
+    real = store.anomalies.find
+
+    def slow(query=None, *args, **kwargs):
+        if '$or' in (query or {}):
+            raise ExecutionTimeout('operation exceeded time limit')
+        return real(query, *args, **kwargs)
+
+    monkeypatch.setattr(store.anomalies, 'find', slow)
+
+    # when
+    routes.deliver([second], NOW + 9 * 60)
+
+    # then
+    assert len(t.calls) == 2
+    assert 'into' not in told(store, second['key'])[0]
+
+
+def test_the_host_count_query_is_bounded_in_time_and_asks_only_for_the_naming_fields(store: Store, monkeypatch):
+    # given
+    saved(store, one())
+    seen = []
+    real = store.anomalies.find
+
+    def spy(query=None, *args, **kwargs):
+        seen.append(kwargs | {'projection': args[0]})
+        return real(query, *args, **kwargs)
+
+    monkeypatch.setattr(store.anomalies, 'find', spy)
+
+    # when
+    found = store.open_naming(PROVIDER)
+
+    # then
+    assert [c['key'] for c in found] == [one()['key']]
+    assert seen[0]['max_time_ms'] > 0
+    assert set(seen[0]['projection']) - {'_id'} == {'key', 'label', 'sub', 'msg'}
+
+
+def test_one_pass_asks_for_the_cards_naming_a_host_once_per_host(store: Store, monkeypatch):
+    # given
+    t = Transport()
+    routes = teams_routes(store, t)
+    saved(store, one(), two(), two('log|ledger-api|ERROR|provider'), card('log|other-api|ERROR|other', 'other-api', 9, host='other.example.com'),
+          card('log|more-api|ERROR|other', 'more-api', 10, host='other.example.com'))
+    asked = []
+    real = store.open_naming
+
+    def counting(host, limit=10):
+        asked.append(host)
+        return real(host, limit)
+
+    monkeypatch.setattr(store, 'open_naming', counting)
+
+    # when
+    routes.deliver(store.load()['anomalies'], NOW)
+
+    # then
+    assert asked and len(asked) == len(set(asked))
+
+
+def test_a_timed_out_host_count_is_not_asked_again_in_the_same_pass_and_both_cards_post(store: Store, monkeypatch):
+    # given
+    t = Transport()
+    routes = teams_routes(store, t)
+    saved(store, one(), two())
+    asked = []
+
+    def slow(host, limit=10):
+        asked.append(host)
+        raise ExecutionTimeout('operation exceeded time limit')
+
+    monkeypatch.setattr(store, 'open_naming', slow)
+    pool: dict = {}
+
+    # when
+    first = incident.shares(one(), two(), lambda h: routes.crowd(h, pool), frozenset())
+    second = incident.shares(two(), one(), lambda h: routes.crowd(h, pool), frozenset())
+    kept = len(asked)
+    routes.deliver(store.load()['anomalies'], NOW)
+
+    # then
+    assert (first, second) == (False, False)
+    assert kept == 1
     assert len(t.calls) == 2

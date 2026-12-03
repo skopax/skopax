@@ -32,7 +32,7 @@ from skopax.messages import msg
 from skopax.operators import OperatorUnknown
 from skopax.slack import CARD_ACTION, CARD_MENU, CREATE_TASK, FILE_HOST, NOTICE_FORGET, NOTICE_KEEP, IMAGE_BYTES_MAX, IMAGE_MIMES, KNOWN_VIEW, POST_ACTIONS, PROPOSAL_CONFIRM, RESOLVE_DUP, RESOLVE_KIND, RESOLVE_VIEW, SCOPE_ERRORS, SECTION_LIMIT, SlackError, answer_blocks, card_action_label, card_button, cut, esc, local_time, known_view, resolve_choice, resolve_fields, resolve_view, cut_clear, guard_addresses, link_addresses, reason_of, redact, take_offer_blocks, notice_blocks
 from skopax.statenotes import card_name, who_of
-from skopax.store import NotFound, new_id
+from skopax.store import CAME_BACK_OFFER, CAME_BACK_OFFER_KEEP_DAYS, NotFound, new_id, utc_now
 from skopax.tickets import slack_reason
 
 log = logging.getLogger('skopax.slackevents')
@@ -1206,8 +1206,9 @@ class Clicks:
             text = msg('slackevents.click.came_back_stopped', until=stopped, **who) if stopped else msg('slackevents.click.came_back', **who)
             offer = next((o for o in self.store.came_back_offers(key, login, call) if parse_iso(o['requestedAt']) > parse_iso(since)), None)
             if offer is None:
-                offer = self.store.add_action({'type': 'came-back-offer', 'source': 'slack', 'key': key, 'target': key, 'label': f'{label} offer in Slack after the card fired again'[:LABEL_LIMIT],
-                                               'requestedBy': login, 'cardAction': call, 'slack': {'where': 'card', 'user': user, 'threadTs': thread_ts}}, 'done', text)
+                offer = self.store.add_action({'type': CAME_BACK_OFFER, 'source': 'slack', 'key': key, 'target': key, 'label': f'{label} offer in Slack after the card fired again'[:LABEL_LIMIT],
+                                               'requestedBy': login, 'cardAction': call, 'slack': {'where': 'card', 'user': user, 'threadTs': thread_ts},
+                                               'expireAt': utc_now() + dt.timedelta(days=CAME_BACK_OFFER_KEEP_DAYS)}, 'done', text)
             return text, [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': cut(text, SECTION_LIMIT)}},
                           {'type': 'actions', 'elements': [card_button(CARD_ACTION, offer['id'], cut(label, 75), call.get('action'), primary=call.get('action') != 'known')]}]
         except Exception as e:

@@ -3,9 +3,10 @@ from urllib.parse import urlsplit
 
 from skopax import causes, information
 from skopax.engine import parse_iso
+from skopax.investigator.select import FOLD_WINDOW_S
 from skopax.investigator.tools import CAUSE_WORD, source_text, term_in
 
-WINDOW_S = 3600
+WINDOW_S = FOLD_WINDOW_S
 CROWD_MAX = 2
 HOST_LABELS_MIN = 3
 RESERVED_END = frozenset({'local', 'internal', 'svc', 'localhost', 'cluster', 'localdomain', 'lan', 'home', 'corp', 'intranet', 'invalid', 'test', 'example', 'arpa'})

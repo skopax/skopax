@@ -2,6 +2,18 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.8.8 (2026-12-03)
+
+### Changed
+
+- A card that fires again is now investigated again (at most once per card per 60 minutes) and held by its business route while that run is pending, only when the route posted another card in the last 60 minutes that it could fold into, so one outage is posted once.
+
+### Fixed
+
+- The "Also affected" activity line of a card told with another post now defuses the card sentence like the other route texts, and a route message only ever carries a known severity.
+- The open-card lookup behind the one-post-per-incident check is bounded in time, reads only the fields it needs and runs once per host in a pass; a timeout posts both cards.
+- The internal "came back" offer rows a Slack click leaves behind no longer show in a card's activity, history or the actions lists, and they expire after 30 days.
+
 ## 0.8.7 (2026-12-02)
 
 ### Added

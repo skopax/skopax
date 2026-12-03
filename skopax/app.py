@@ -361,6 +361,8 @@ def card_view(card: dict, live: bool, merged: list[dict] = (), parent: dict | No
 TICKET_HITS = 8
 EMAIL_MAX = 254
 ROUTES_STOP_S = 5
+ROUTE_HOLDS_PERIOD = 60
+ROUTE_HOLDS_OFFSET = 41
 AUTO_STOP_S = 3
 MARKS_STOP_S = 10
 TICKET_WORD = re.compile(r'[^\w]+', re.UNICODE)
@@ -1188,6 +1190,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
 
     if isinstance(investigator, Investigator):
         investigator.notices = notices
+        investigator.refolds = routes.refolds
+        routes.awaiting = investigator.awaiting
         investigator.on = lambda: features.on('investigator')
         investigator.pack = org_pack
         investigator.role_of = lambda action: asker_role(action, users)
@@ -1555,6 +1559,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         Job('version-check', VERSION_PERIOD, VERSION_OFFSET + jitter_of(base_settings.mongo_uri + base_settings.mongo_db), versions.scheduled, lambda: features.on('update-check')),
         Job(CUSTOM_CHECKS, CUSTOM_CHECKS_PERIOD, CUSTOM_CHECKS_OFFSET, custom_checks.run_once, custom_checks.enabled),
         Job(SLO_PASS, SLO_PERIOD, SLO_OFFSET, slos.run_once, slos.enabled),
+        Job('route-holds', ROUTE_HOLDS_PERIOD, ROUTE_HOLDS_OFFSET, routes.release, lambda: routes.enabled),
         Job(tagreport.RUN, tagreport.PERIOD, tagreport.OFFSET, tag_report.run_once, lambda: tag_report.scheduled),
         Job(warndigest.RUN, warndigest.PERIOD, warndigest.OFFSET, warn_digest.run_once, lambda: warn_digest.scheduled),
         Job(costalert.RUN, costalert.PERIOD, costalert.OFFSET, cost_alert.run_once, lambda: cost_alert.scheduled),

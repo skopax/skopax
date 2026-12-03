@@ -140,7 +140,7 @@ function route(full, method, body, role, variant) {
   if (p === '/api/me') return me(role, variant);
   if (p === '/api/rev') return {rev: 1};
   if (p === '/api/state') return state(variant);
-  if (p === '/api/server') return {investigate: {mode: variant === 'nokey' ? 'shadow' : 'live', enabled: true, stopped: variant === 'stopped' ? {by: 'alice@example.com', at: iso(9)} : null, spentToday: 2.8, cap: 25, lastRun: iso(26), problem: variant === 'nokey' ? 'key' : null}, plugins: [], tz: 'UTC', version: '0.8.7', product: 'Skopax', displayName: 'Skopax', reach: null, passes: {}};
+  if (p === '/api/server') return {investigate: {mode: variant === 'nokey' ? 'shadow' : 'live', enabled: true, stopped: variant === 'stopped' ? {by: 'alice@example.com', at: iso(9)} : null, spentToday: 2.8, cap: 25, lastRun: iso(26), problem: variant === 'nokey' ? 'key' : null}, plugins: [], tz: 'UTC', version: '0.8.8', product: 'Skopax', displayName: 'Skopax', reach: null, passes: {}};
   if (p === '/api/investigator/status') return board(variant);
   if (p === '/api/investigator/usage') return {since: iso(1000), runs: 3, usd: 0.85, turns: 12, usage: {input_tokens: 12000, output_tokens: 4000}, cacheShare: 0.6, models: {'claude-sonnet-5-5': 12}, outcomes: {done: 3}, tools: [], keys: [], slowest: []};
   if (p === '/api/investigations') return RUNS;
