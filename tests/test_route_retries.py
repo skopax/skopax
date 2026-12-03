@@ -437,3 +437,82 @@ def test_a_retry_is_dropped_once_its_card_is_marked_already_active(store: Store)
     # then
     assert sent == 0 and len(t.calls) == tried
     assert store.route_retries() == []
+
+
+def test_a_due_retry_of_a_tag_route_is_posted_by_release_with_no_card_change(store: Store):
+    # given
+    t = Gone(404)
+    routes = routes_of(store, t, route('seo', SEO, tags='seo'), old=False)
+    store.save(state(open_card('log|a|ERROR|one', tags=tag('seo'), business=SAID)), None)
+    routes.deliver(store.load()['anomalies'], NOW)
+    t.down = False
+    calls = len(t.calls)
+
+    # when
+    due = routes.release(NOW + 5)
+    again = routes.release(NOW + 120)
+
+    # then
+    assert (due, again) == (1, 0) and len(t.calls) == calls + 1 and store.route_retries() == []
+
+
+def test_a_due_retry_of_a_key_route_is_posted_by_release_with_no_card_change(store: Store):
+    # given
+    t = Gone(403)
+    routes = routes_of(store, t, route('tech', TECH, keys='log|*'), old=False, min_sev='warn')
+    store.save(state(open_card('log|a|ERROR|one')), None)
+    routes.deliver([], NOW, pushed=store.load()['anomalies'])
+    t.down = False
+    calls = len(t.calls)
+
+    # when
+    due = routes.release(NOW + 5)
+    again = routes.release(NOW + 120)
+
+    # then
+    assert (due, again) == (1, 0) and len(t.calls) == calls + 1 and store.route_retries() == []
+
+
+def failed_once(store: Store, kind: str = 'seo') -> tuple[Gone, object]:
+    t = Gone(404)
+    routes = routes_of(store, t, route(kind, SEO, tags=kind), old=False)
+    store.save(state(open_card('log|a|ERROR|one', tags=tag(kind), business=SAID)), None)
+    routes.deliver(store.load()['anomalies'], NOW)
+    return t, routes
+
+
+def test_a_due_retry_for_a_card_closed_meanwhile_is_cleared_by_release_and_posts_nothing(store: Store, monkeypatch):
+    # given
+    t, routes = failed_once(store)
+    given = store.load()
+    given['anomalies'][0] |= {'status': 'cleared', 'clearedAt': iso_at(NOW + 1), 'triage': 'handled'}
+    store.save(given, None)
+    t.down = False
+    calls = len(t.calls)
+
+    # when
+    first = routes.release(NOW + 5)
+    rows = store.route_retries()
+    reads = []
+    real = store.route_retries
+    monkeypatch.setattr(store, 'route_retries', lambda: reads.append(1) or real())
+    second = routes.release(NOW + 65)
+
+    # then
+    assert (first, second) == (0, 0) and len(t.calls) == calls and rows == [] and len(reads) == 1
+
+
+def test_release_returns_zero_and_posts_nothing_for_a_retry_not_yet_due_and_for_a_gave_up_row(store: Store):
+    # given
+    t, routes = failed_once(store)
+    routes.release(NOW + 5)
+    calls = len(t.calls)
+    backing_off = routes.release(NOW + 6)
+    row = store.route_retries()[0]
+    store.route_retry(row | {'tries': 6, 'due': NOW, 'gaveUp': True})
+
+    # when
+    gave_up_only = routes.release(NOW + 7)
+
+    # then
+    assert (backing_off, gave_up_only) == (0, 0) and len(t.calls) == calls

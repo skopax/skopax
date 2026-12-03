@@ -71,19 +71,61 @@ async function aStoppedTileShowsTheGreenMarkWithItsTimeAndAFiringTileShowsNothin
   const stopped = mark(STOPPED), event = mark(EVENT);
   const line = [...tileOf(doc, STOPPED).querySelectorAll('.tile-top > *')].map((e) => e.className.split(' ')[0]);
   const sr = (k) => tileOf(doc, k).querySelector('.tile-open .sr').textContent;
-  const want = w.eval('daytime')(cards()[0].clearedAt);
+  const full = w.eval('daytime')(cards()[0].clearedAt);
+  const hm = w.eval('hm')(cards()[0].clearedAt);
 
   //then
-  assert.strictEqual(stopped.textContent, 'Stopped firing ' + want);
-  assert.strictEqual(event.textContent, 'Stopped after the event ' + w.eval('daytime')(cards()[1].clearedAt));
+  assert.strictEqual(stopped.textContent, 'Stopped ' + hm);
+  assert.match(stopped.textContent, /^Stopped \d{2}:\d{2}$/);
+  assert.strictEqual(stopped.getAttribute('title'), 'Stopped firing ' + full);
+  assert.strictEqual(event.textContent, 'Stopped ' + w.eval('hm')(cards()[1].clearedAt));
+  assert.strictEqual(event.getAttribute('title'), 'Stopped after the event ' + w.eval('daytime')(cards()[1].clearedAt));
   assert.deepStrictEqual(line, ['sev', 'tile-num', 'tile-stopped', 'tile-age'], 'the mark sits between the number and the age');
-  assert.ok(sr(STOPPED).includes('Stopped firing ' + want), 'screen readers hear it: ' + sr(STOPPED));
+  assert.ok(sr(STOPPED).includes('Stopped firing ' + full), 'screen readers hear it: ' + sr(STOPPED));
   assert.ok(sr(EVENT).includes('Stopped after the event'), sr(EVENT));
   assert.strictEqual(stopped.getAttribute('aria-hidden'), 'true', 'the sr text carries it, the mark is not read twice');
   for (const k of [FIRING, CRIT]) {
     assert.strictEqual(mark(k), null, k + ' shows no mark');
     assert.ok(!/Stopped/.test(tileOf(doc, k).textContent), k + ' says nothing about stopping');
   }
+  assert.deepStrictEqual(errors, []);
+  w.close();
+}
+
+async function anEarlierDayShowsTheDayAndMonthAndAMissingTimeShowsTheWord() {
+  //given
+  const {w, doc, errors} = await boot('board');
+  const old = Object.assign({}, cards()[0], {clearedAt: new Date(Date.now() - 3 * 86400000).toISOString()});
+  const none = Object.assign({}, cards()[0], {clearedAt: undefined});
+  const eventNone = Object.assign({}, cards()[1], {clearedAt: undefined});
+
+  //when
+  const mark = (a) => w.eval('tile')(a).querySelector('.tile-stopped');
+  const got = mark(old), bare = mark(none), bareEvent = mark(eventNone);
+  const day = w.eval('dayMonth')(new Date(old.clearedAt));
+
+  //then
+  assert.strictEqual(got.textContent, 'Stopped ' + day);
+  assert.match(got.textContent, /^Stopped \d{1,2} [A-Z][a-z]{2}$/);
+  assert.strictEqual(got.getAttribute('title'), 'Stopped firing ' + w.eval('daytime')(old.clearedAt));
+  assert.strictEqual(bare.textContent, 'Stopped firing');
+  assert.strictEqual(bareEvent.textContent, 'Stopped after the event');
+  assert.deepStrictEqual(errors, []);
+  w.close();
+}
+
+async function theGermanMarkIsTranslatedWithTimeAndWithDate() {
+  //given
+  const {w, doc, errors} = await boot('board', '#t=anoms/all', 'de');
+
+  //when
+  const today = tileOf(doc, STOPPED).querySelector('.tile-stopped');
+  const dated = w.eval('tx')('Stopped 2 Dec');
+
+  //then
+  assert.match(today.textContent, /^Gestoppt \d{2}:\d{2}$/, today.textContent);
+  assert.ok(/^Nicht mehr aktiv \d/.test(today.getAttribute('title')), today.getAttribute('title'));
+  assert.strictEqual(dated, 'Gestoppt 2 Dez');
   assert.deepStrictEqual(errors, []);
   w.close();
 }
@@ -202,8 +244,8 @@ async function theTurkishPackTranslatesTheMarkAndTheMenu() {
   const tips = items(doc).map((b) => b.getAttribute('title'));
 
   //then
-  assert.ok(mark.startsWith(tr['Stopped firing']) && !/Stopped/.test(mark), mark);
-  assert.ok(!/Stopped|event/.test(eventMark) && eventMark.length > 10, eventMark);
+  assert.match(mark, /^Durdu \d{2}:\d{2}$/, mark);
+  assert.ok(!/Stopped|event/.test(eventMark) && /^Durdu /.test(eventMark), eventMark);
   assert.deepStrictEqual(labels, [tr['All'], tr['Firing'], tr['Stopped firing']]);
   assert.strictEqual(name, tr['State']);
   assert.deepStrictEqual(tips, [tr['cards whether firing or stopped'], tr['cards that are still firing'], tr['cards that stopped firing']]);
@@ -266,6 +308,8 @@ function theMarkIsGreenAndReadableInBothThemesAndWrapsOnANarrowTile() {
 (async () => {
   const jobs = [
     ['green mark on a stopped tile', aStoppedTileShowsTheGreenMarkWithItsTimeAndAFiringTileShowsNothing],
+    ['earlier day and no time', anEarlierDayShowsTheDayAndMonthAndAMissingTimeShowsTheWord],
+    ['german', theGermanMarkIsTranslatedWithTimeAndWithDate],
     ['no mark off the board', aClosedCardOffTheBoardGetsNoMark],
     ['closed and off-board cards match neither state', aClosedOrOffBoardCardIsNeitherFiringNorStopped],
     ['state menu', theStateMenuHasAllFiringAndStoppedWithCounts],

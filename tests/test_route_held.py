@@ -352,3 +352,145 @@ def test_a_held_key_route_card_still_goes_when_the_route_was_edited_and_the_deli
 
     # then
     assert late == 1 and len(t.calls) == 1
+
+
+def hold_tag_card(store: Store, t: Transport) -> Routes:
+    store.save(state(), None)
+    routes = tag_route(store, t)
+    routes.deliver([], NOW)
+    store.save(state(card(NOW + 60, tags=tag('developer'))), None)
+    routes.deliver(cards(store), NOW + 60)
+    return routes
+
+
+def test_a_held_tag_route_card_is_posted_by_release_after_the_wait_and_after_a_restart(store: Store):
+    # given
+    t = Transport()
+    hold_tag_card(store, t)
+    restarted = tag_route(store, t)
+
+    # when
+    early = restarted.release(NOW + 15 * 60)
+    late = restarted.release(NOW + 60 + 31 * 60)
+    again = restarted.release(NOW + 60 + 32 * 60)
+
+    # then
+    assert (early, late, again) == (0, 1, 0) and len(t.calls) == 1
+    assert store.route_retries() == []
+
+
+def test_a_held_tag_route_card_is_posted_by_release_after_an_edit_of_the_route(store: Store):
+    # given
+    t = Transport()
+    routes = hold_tag_card(store, t)
+
+    # when
+    add_instance(store, teams.PLUGIN, 'dev', sealer_key=KIT_KEY, primary=True, webhook=SEO, tags='developer, data')
+    routes.runtime.refresh()
+    early = routes.release(NOW + 15 * 60)
+    late = routes.release(NOW + 60 + 31 * 60)
+
+    # then
+    assert (early, late) == (0, 1) and len(t.calls) == 1
+
+
+def test_a_held_tag_route_card_closed_muted_or_handled_meanwhile_posts_nothing_and_clears(store: Store):
+    # given
+    t = Transport()
+    store.save(state(), None)
+    routes = tag_route(store, t)
+    routes.deliver([], NOW)
+    store.save(state(card(NOW + 60, tags=tag('developer')), card(NOW + 60, key='log|b|ERROR|muted', tags=tag('developer')),
+                     card(NOW + 60, key='log|c|ERROR|handled', tags=tag('developer'))), None)
+    routes.deliver(cards(store), NOW + 60)
+    given = store.load()
+    given['anomalies'][0] |= {'status': 'cleared', 'clearedAt': iso_at(NOW + 120), 'triage': 'handled'}
+    given['anomalies'][1] |= {'muted': True}
+    given['anomalies'][2] |= {'triage': 'handled'}
+    store.save(given, None)
+    restarted = tag_route(store, t)
+
+    # when
+    sent = restarted.release(NOW + 180) + restarted.release(NOW + 60 + 31 * 60)
+
+    # then
+    assert sent == 0 and t.calls == [] and store.route_retries() == []
+
+
+def test_a_hold_for_a_missing_card_is_cleared_by_release(store: Store):
+    # given
+    t = Transport()
+    routes = hold_tag_card(store, t)
+    store.save(state(), None)
+
+    # when
+    sent = routes.release(NOW + 180)
+
+    # then
+    assert sent == 0 and t.calls == [] and store.route_retries() == []
+
+
+def test_a_held_key_route_card_is_posted_by_release_after_the_wait(store: Store):
+    # given
+    t = Transport()
+    store.save(state(), None)
+    routes = keys_route(store, t)
+    routes.deliver([], NOW)
+    store.save(state(card(NOW + 60)), None)
+    routes.deliver([], NOW + 60, [store.anomaly(KEY)])
+
+    # when
+    early = routes.release(NOW + 15 * 60)
+    late = routes.release(NOW + 60 + 31 * 60)
+    again = routes.release(NOW + 60 + 32 * 60)
+
+    # then
+    assert (early, late, again) == (0, 1, 0) and len(t.calls) == 1
+
+
+def test_release_reads_the_records_once_and_returns_zero_when_nothing_is_held_or_due(store: Store, monkeypatch):
+    # given
+    t = Transport()
+    store.save(state(card(NOW + 60, tags=tag('developer'))), None)
+    routes = tag_route(store, t)
+    reads = []
+    real = store.route_retries
+    monkeypatch.setattr(store, 'route_retries', lambda: reads.append(1) or real())
+
+    # when
+    sent = routes.release(NOW + 900)
+
+    # then
+    assert sent == 0 and len(reads) == 1 and t.calls == []
+
+
+def test_a_held_key_route_card_is_posted_by_release_after_a_restart(store: Store):
+    # given
+    t = Transport()
+    store.save(state(), None)
+    routes = keys_route(store, t)
+    routes.deliver([], NOW)
+    store.save(state(card(NOW + 60)), None)
+    routes.deliver([], NOW + 60, [store.anomaly(KEY)])
+    restarted = keys_route(store, t)
+
+    # when
+    early = restarted.release(NOW + 15 * 60)
+    late = restarted.release(NOW + 60 + 31 * 60)
+
+    # then
+    assert (early, late) == (0, 1) and len(t.calls) == 1
+
+
+def test_a_held_technical_card_that_stops_firing_unresolved_is_sent_plainly_by_release(store: Store):
+    # given
+    t = Transport()
+    hold_tag_card(store, t)
+    changed(store, status='cleared', clearedAt=iso_at(NOW + 120))
+
+    # when
+    sent = tag_route(store, t).release(NOW + 180)
+    again = tag_route(store, t).release(NOW + 240)
+
+    # then
+    assert (sent, again) == (1, 0) and len(t.calls) == 1 and store.route_retries() == []

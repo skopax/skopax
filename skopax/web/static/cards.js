@@ -851,7 +851,7 @@ function filterBase(f) {
 var VIEW_KEY = 'skopax-card-view';
 var CARD_VIEW = load(VIEW_KEY) === 'list' ? 'list' : 'board';
 var DRAWER = null;
-var BOARD_SHOWN = 15, BOARD_FULL = {};
+var BOARD_SHOWN = 15, BOARD_STEP = 30, BOARD_FULL = {}, BOARD_FOCUS = null;
 var DONE_TICK = '<svg class="bcol-tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="20 6 9 17 4 12"/></svg>';
 var BOARD_COLS = [['open', 'Open', 'firing, or stopped with nobody acting on it yet; critical first, firing before stopped'],
   ['progress', 'In progress', 'a ticket or hand-off is underway'], ['done', 'Done', 'action taken, or cleared with nothing to do'], ['muted', 'Muted', 'no pushes while the mute lasts']];
@@ -910,9 +910,14 @@ function tileRun(a) {
   return '<span class="tag ' + TRI.investigating[1] + ' tri-inv" title="' + esc('The investigator is on it') + '">' + runIndHtml(runFor(a.key)) + esc(TRI.investigating[0]) + '</span>';
 }
 function stoppedText(a) { return a.live !== false && a.status === 'cleared' ? clearedWord(a, true) + (a.clearedAt ? ' ' + daytime(a.clearedAt) : '') : ''; }
+function stoppedShort(a) {
+  var d = a.clearedAt ? new Date(a.clearedAt) : null;
+  if (!d || isNaN(d)) return clearedWord(a, true);
+  return 'Stopped ' + (d.toDateString() === new Date().toDateString() ? hm(a.clearedAt) : dayMonth(d));
+}
 function stoppedMark(a) {
   var t = stoppedText(a);
-  return t ? '<span class="tile-stopped" aria-hidden="true">' + esc(t) + '</span>' : '';
+  return t ? '<span class="tile-stopped" aria-hidden="true" title="' + esc(t) + '">' + esc(stoppedShort(a)) + '</span>' : '';
 }
 function stoppedSr(a) {
   var t = stoppedText(a);
@@ -1408,6 +1413,16 @@ function renderQuick() {
   renderFilterLists(base);
   if (back) { var again = main.querySelector(back); if (again) again.focus(); }
 }
+function boardFocus(board) {
+  var f = BOARD_FOCUS, col = f && board.querySelector('.bcol[data-col="' + f.col + '"]');
+  BOARD_FOCUS = null;
+  if (!col) return;
+  var hd = col.querySelector('.bcol-h'), to = null;
+  if (f.kind === 'more') to = col.querySelector('.bcol-more-next');
+  else [].some.call(col.querySelectorAll('.tile'), function (t) { if (t.dataset.key === f.key) { to = t.querySelector('.tile-open'); return true; } return false; });
+  if (to) to.focus();
+  if (f.kind === 'more' && hd && hd.scrollIntoView) hd.scrollIntoView({block: 'nearest'});
+}
 function renderBoard(root, groups) {
   var cards = [], nextTiles = {};
   groups.forEach(function (gr) { gr.list.forEach(function (a) { if (cards.indexOf(a) < 0) cards.push(a); }); });
@@ -1424,18 +1439,34 @@ function renderBoard(root, groups) {
     col.appendChild(hd);
     var body = el('div', 'bcol-body');
     if (!list.length) body.appendChild(el('p', 'bcol-empty', esc(BOARD_EMPTY[c[0]])));
-    var full = BOARD_FULL[c[0]] || list.length <= BOARD_SHOWN + 1 || list.some(function (a) { return a.key === DRAWER; });
-    (full ? list : list.slice(0, BOARD_SHOWN)).forEach(function (a) { body.appendChild(tileFor(a, nextTiles)); });
-    if (!full) {
-      var more = el('button', 'bcol-more', 'Show ' + (list.length - BOARD_SHOWN) + ' more');
+    if (list.length <= BOARD_SHOWN + 1) delete BOARD_FULL[c[0]];
+    else if (BOARD_FULL[c[0]] > list.length) BOARD_FULL[c[0]] = list.length;
+    var all = list.length <= BOARD_SHOWN + 1, held = list.findIndex(function (a) { return a.key === DRAWER; });
+    var count = all ? list.length : Math.min(list.length, BOARD_FULL[c[0]] || BOARD_SHOWN);
+    var extra = !all && held >= count ? held : -1;
+    list.slice(0, count).forEach(function (a) { body.appendChild(tileFor(a, nextTiles)); });
+    if (extra >= 0) body.appendChild(tileFor(list[extra], nextTiles));
+    var left = list.length - count - (extra >= 0 ? 1 : 0), step = Math.min(BOARD_STEP, left);
+    var more = null, fewer = null;
+    if (left > 0) {
+      var upto = count, firstNew = -1, added = 0;
+      while (added < step && upto < list.length) { if (upto !== extra) { if (firstNew < 0) firstNew = upto; added++; } upto++; }
+      more = el('button', 'bcol-more bcol-more-next', 'Show ' + step + ' more' + (step < left ? ' (' + left + ' left)' : ''));
       more.type = 'button';
-      more.addEventListener('click', function () { BOARD_FULL[c[0]] = 1; setFilter(filter); });
+      more.addEventListener('click', function () { BOARD_FOCUS = {col: c[0], kind: 'tile', key: list[firstNew].key}; BOARD_FULL[c[0]] = upto; setFilter(filter); });
       body.appendChild(more);
+    }
+    if (BOARD_FULL[c[0]] && count > BOARD_SHOWN) {
+      fewer = el('button', 'bcol-more bcol-more-less', 'Show fewer');
+      fewer.type = 'button';
+      fewer.addEventListener('click', function () { BOARD_FOCUS = {col: c[0], kind: 'more'}; delete BOARD_FULL[c[0]]; setFilter(filter); });
+      body.appendChild(fewer);
     }
     col.appendChild(body);
     board.appendChild(col);
   });
   root.appendChild(board);
+  boardFocus(board);
   var note = el('p', 'board-note');
   note.id = 'board-note';
   note.setAttribute('aria-live', 'polite');

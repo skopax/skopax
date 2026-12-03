@@ -1135,6 +1135,8 @@ class Routes:
                     row = records.get((r.id, a['key'])) or {}
                     if row.get('reason') == INVESTIGATING and (not self.young(row, now) or a.get('muted') or a.get('triage') == 'handled' or a.get('status') not in ('open', 'cleared') or a.get('expired')):
                         self._done(records, [r.id], a['key'])
+                    elif row and row.get('reason') != INVESTIGATING and not row.get('gaveUp') and not r.due(a, by_key):
+                        self._done(records, [r.id], a['key'])
             def build(plain: set[str]):
                 return lambda a: (self.business_message(a, named(a, team_tags), mention, self.kids(a, cards), teams_of(a, team_tags)) if a['key'] in plain
                                   else self.cards_message([a], mention, named(a, tech_tags)))
@@ -1299,14 +1301,14 @@ class Routes:
         records = self._records(now)
         since = self.marks(live, now, list(changed) + list(pushed))
         sent = joined(self._again(live, by, now, records, since), self.push(list(pushed), by=by, now=now, live=live, records=records, since=since) if pushed else {},
-                      self.tagged(list(changed) + self.held_business(live, list(changed), records, now), by, now, live, records, since))
+                      self.tagged(list(changed) + self.held_rows(live, list(changed), records, now), by, now, live, records, since))
         self._pend(sent, live, now)
         return sent
 
     def release(self, now: float) -> int:
         try:
-            ids = {r.id for r in self.routes() if r.business}
-            if not any(rid in ids and row.get('reason') == INVESTIGATING for (rid, _), row in self._records(now).items()):
+            ids = {r.id for r in self.routes()}
+            if not any(rid in ids and self.row_open(row, now) for (rid, _), row in self._records(now).items()):
                 return 0
         except Exception as e:
             log.warning('held route cards were not looked for: %s', kind(e))
@@ -1316,10 +1318,20 @@ class Routes:
             return 0
         return self.deliver([], now)
 
-    def held_business(self, live: list[Route], changed: list[dict], records: dict, now: float) -> list[dict]:
-        ids, seen, out = {r.id for r in live if r.business}, {a.get('key') for a in changed}, []
+    def row_open(self, row: dict, now: float) -> bool:
+        if row.get('gaveUp'):
+            return False
+        if row.get('reason') == INVESTIGATING:
+            return True
+        try:
+            return float(row.get('due') or 0) <= now
+        except (TypeError, ValueError):
+            return False
+
+    def held_rows(self, live: list[Route], changed: list[dict], records: dict, now: float) -> list[dict]:
+        ids, seen, out = {r.id for r in live if r.tagged}, {a.get('key') for a in changed}, []
         for (route_id, key), row in list(records.items()):
-            if route_id not in ids or key in seen or row.get('reason') != INVESTIGATING:
+            if route_id not in ids or key in seen or not self.row_open(row, now):
                 continue
             try:
                 out.append(self.store.anomaly(key))
