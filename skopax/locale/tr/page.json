@@ -484,6 +484,7 @@
   "Assign card #{0}": "#{0} kartını ata",
   "now {0}": "şu an {0}",
   "Show {0} more": "{0} tane daha göster",
+  "Show {0} more ({1} left)": "{0} tane daha göster ({1} kaldı)",
   "The latest {0} changes; older ones stay stored.": "Son {0} değişiklik; eskileri saklanıyor.",
   "firing, or stopped with nobody acting on it yet; critical first, firing before stopped": "firing ya da durdu ama henüz kimse ilgilenmedi; önce kritikler, firing olanlar duranlardan önce",
   "Investigated; nobody acted on it yet": "İncelendi; henüz kimse ilgilenmedi",
@@ -3236,6 +3237,10 @@
   [
    "^Stopped firing (\\d[^,]*)$",
    "Sinyal durdu $1"
+  ],
+  [
+   "^Stopped (\\d[^,]*)$",
+   "Durdu $1"
   ],
   [
    "^Stopped after the event (\\d[^,]*)$",

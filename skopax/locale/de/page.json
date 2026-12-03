@@ -1245,6 +1245,7 @@
   "Show the menu": "Das Menü anzeigen",
   "Show the open cards": "Die offenen Karten anzeigen",
   "Show {0} more": "{0} weitere anzeigen",
+  "Show {0} more ({1} left)": "{0} weitere anzeigen ({1} übrig)",
   "Showing": "Angezeigt",
   "Showing {0} of {1}; type to narrow the list": "{0} von {1} angezeigt; tippen Sie, um die Liste einzugrenzen",
   "Shown on every card of this check.": "Wird auf jeder Karte dieser Prüfung angezeigt.",
@@ -3236,6 +3237,10 @@
   [
    "^Stopped firing (\\d[^,]*)$",
    "Nicht mehr aktiv $1"
+  ],
+  [
+   "^Stopped (\\d[^,]*)$",
+   "Gestoppt $1"
   ],
   [
    "^Stopped after the event (\\d[^,]*)$",

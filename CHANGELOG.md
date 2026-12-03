@@ -2,6 +2,18 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.8.9 (2026-12-03)
+
+### Changed
+
+- The green Stopped mark on a Board tile is shorter: "Stopped 04:02" for a stop today and "Stopped 2 Dec" for an earlier day, with the full wording in its tooltip and for screen readers.
+- A long Board column now grows 30 cards at a time with Show N more (and how many are left) instead of showing everything at once, and a Show fewer button returns it to 15.
+
+### Fixed
+
+- Resolving, taking or muting a card from its side panel no longer opens the whole Board column the card moves into: the open card is shown after the column's usual cards.
+- Held and retrying technical route cards (tag routes and key routes) are now re-checked by the every-minute check, so on a quiet install they no longer post up to one probe period late.
+
 ## 0.8.8 (2026-12-03)
 
 ### Changed
