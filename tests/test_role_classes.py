@@ -95,6 +95,7 @@ WRITES = {
     ('POST', '/api/slack-updates'): 'operator',
     ('POST', '/api/tags'): 'operator',
     ('POST', '/api/team-notices/{notice_id}/forget'): 'operator',
+    ('POST', '/api/teams/messages'): 'open',
     ('POST', '/login'): 'open',
     ('POST', '/logout'): 'open',
     ('POST', '/mcp'): 'idp-token',

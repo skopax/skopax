@@ -46,6 +46,7 @@ FOUND_OPEN = [
     ('GET', '/setup'),
     ('GET', '/static/x'),
     ('HEAD', '/mcp'),
+    ('POST', '/api/teams/messages'),
     ('POST', '/login'),
     ('POST', '/logout'),
     ('POST', '/mcp'),

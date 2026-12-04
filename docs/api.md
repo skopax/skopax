@@ -56,6 +56,8 @@ A token never has more access than the person who made it. Each call uses the lo
 - **SSO off.** Settings refuses to switch single sign-on off while no active local admin with a password exists, unless the request carries the bootstrap token or an API token made from a password session; a token made from an SSO session does not count, because it stops working as soon as SSO is off (see [Sign in with SSO](sign-in.md#sign-in-with-sso)).
 - **Questions at a higher level.** A question asked with a token counts as `viewer` for outside MCP connections, whatever the token's role (see [Outside MCP servers](plugins.md#outside-mcp-servers)).
 
+`POST /api/teams/messages` is the one route that is open to Microsoft and to nobody else. It takes no Skopax token and no login: every call must carry the bearer token Microsoft's Bot Framework signs for the Azure Bot of a Teams instance with Buttons on (RS256, issuer `https://api.botframework.com`, the instance's application ID as audience, the signing key endorsed for `msteams`, and a `serviceurl` claim equal to the `serviceUrl` of the activity, a public cloud host only). Anything else answers 401 with an empty body and does nothing; a body over 64 KiB answers 413. Buttons from a government cloud or from a guest of another tenant are refused. It is rate limited per address. Set it as the messaging endpoint of the Azure Bot (see [Microsoft Teams](plugins.md#microsoft-teams)).
+
 Some routes work the other way round. The routes marked "operator token" in the index need a token of the operator role or above and refuse a person on the page with 401. `PUT /api/slack-drafts` and `PUT /api/deploy-reports/<id>/slack-draft` work for tokens only and answer a person with 410, and the two `slack-hold` routes answer everyone 410.
 
 ## Call the API
@@ -396,6 +398,7 @@ The index is checked against the running app: a route that is added or removed w
 | PUT | `/api/slack-drafts` | operator | Set or clear the Slack draft of a card (`key`, `text`); tokens only, a person on the page gets 410. |
 | GET | `/api/slack-intake` | operator | The latest messages the Slack bot took in, and what it did with each. |
 | GET | `/api/team-notices` | operator | Team notices of the last days (`days`), with `active` for the ones in force now. |
+| POST | `/api/teams/messages` | bot token | The messaging endpoint of the Teams bot: Microsoft calls it when someone presses a button on a bot post; it takes only Microsoft's own bearer token (see below). |
 | POST | `/api/team-notices/{notice_id}/forget` | operator | Forget a team notice; it stays in the history. |
 | GET | `/api/admin/slack-redraw` | admin | The progress of the redraw of Slack posts. |
 | POST | `/api/admin/slack-redraw` | admin | Start redrawing the Slack posts of open cards; answers 202, or 409 while Slack is off. |

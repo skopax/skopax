@@ -8,6 +8,9 @@ DOT = ' \u00b7 '
 SEVS = ('crit', 'high', 'warn', 'info')
 JOINER = '\u2060'
 MARKS = re.compile(r'([\\`*_\[\]()<>#~])')
+VERBS = ('take', 'resolve', 'known', 'mute')
+PICK_KINDS = ('fixed', 'handled', 'duplicate')
+BUTTONS_VERSION = '1.5'
 
 
 def text_block(text: str, **extra) -> dict:
@@ -114,6 +117,49 @@ def attribution_row(message: dict) -> list[dict]:
     return [text_block(link(shown, href) if href.startswith('https://') and not any(ch in href for ch in ' ()') else shown, isSubtle=True, size='Small')]
 
 
+def execute(verb: str, title: str, data: dict, **extra) -> dict:
+    return {'type': 'Action.Execute', 'title': title, 'verb': verb, 'data': data, **extra}
+
+
+def button_actions(buttons: object) -> list[dict]:
+    if not isinstance(buttons, dict) or not isinstance(buttons.get('id'), str):
+        return []
+    return [execute(v, msg(f'routes.btn_{v}'), {'id': buttons['id']}) for v in buttons.get('verbs') or [] if v in VERBS]
+
+
+def choose_rows(choose: dict) -> list[dict]:
+    data = {'id': choose['id']}
+    return [text_block(msg('routes.btn_how'), separator=True, weight='Bolder'),
+            {'type': 'Input.ChoiceSet', 'id': 'kind', 'style': 'expanded', 'value': 'handled', 'choices': [{'title': msg(f'routes.btn_kind_{k}'), 'value': k} for k in PICK_KINDS]},
+            {'type': 'Input.Text', 'id': 'ref', 'placeholder': msg('routes.btn_dup_ref'), 'maxLength': 40},
+            {'type': 'ActionSet', 'actions': [execute('pick', msg('routes.btn_apply'), data), execute('back', msg('routes.btn_back'), data, associatedInputs='none')]}]
+
+
+def action_rows(message: dict) -> list[dict]:
+    choose = message.get('choose')
+    if isinstance(choose, dict) and isinstance(choose.get('id'), str):
+        return choose_rows(choose)
+    actions = button_actions(message.get('buttons'))
+    return [{'type': 'ActionSet', 'actions': actions}] if actions else []
+
+
+def reply_card(text: str, buttons: dict) -> dict:
+    content = {'$schema': SCHEMA, 'type': 'AdaptiveCard', 'version': BUTTONS_VERSION, 'body': [text_block(text)] + action_rows({'buttons': buttons})}
+    return {'type': 'message', 'attachments': [{'contentType': CARD, 'contentUrl': None, 'content': content}]}
+
+
+def note_card(message: dict) -> dict:
+    text = str(message.get('text') or '')
+    shown = text_block(escaped(text) if message.get('plain') else text, **({'weight': 'Bolder'} if message.get('plain') else {}))
+    return {'$schema': SCHEMA, 'type': 'AdaptiveCard', 'version': BUTTONS_VERSION, 'body': [shown] + action_rows(message)}
+
+
+def card_of(message: dict) -> dict:
+    if message.get('kind') == 'note':
+        return note_card(message)
+    return render(message)['attachments'][0]['content']
+
+
 def render(message: dict) -> dict:
     blocks = [text_block(str(message.get('title') or ''), weight='Bolder', size='Medium')]
     teams = {'width': 'Full'}
@@ -125,5 +171,6 @@ def render(message: dict) -> dict:
         teams['entities'] = [{'type': 'mention', 'text': f'<at>{person(e)}</at>', 'mentioned': {'id': e, 'name': person(e)}} for e in mention]
     if message.get('status'):
         blocks.insert(1, text_block(escaped(message['status']), weight='Bolder'))
-    content = {'$schema': SCHEMA, 'type': 'AdaptiveCard', 'version': '1.4', 'body': blocks + body_of(message) + attribution_row(message), 'msteams': teams}
+    rows = action_rows(message)
+    content = {'$schema': SCHEMA, 'type': 'AdaptiveCard', 'version': BUTTONS_VERSION if rows else '1.4', 'body': blocks + body_of(message) + rows + attribution_row(message), 'msteams': teams}
     return {'type': 'message', 'attachments': [{'contentType': CARD, 'contentUrl': None, 'content': content}]}

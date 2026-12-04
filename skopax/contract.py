@@ -413,6 +413,17 @@ class InstanceWriter(Protocol):
 
 
 @dataclass(frozen=True)
+class Inbound:
+    app_field: str
+    tenant_field: str
+    listening: Callable[[Mapping[str, str]], bool]
+    service: Callable[[object], str | None]
+    member: Callable[['Context', str, str, str], dict]
+    render: Callable[['Context', dict], dict]
+    warm: Callable[['Context'], dict] | None = None
+
+
+@dataclass(frozen=True)
 class Outbound:
     post: Callable[['Context', dict], dict]
     tags_field: str = 'tags'
@@ -424,7 +435,8 @@ class Outbound:
     ready: Callable[['Context'], str | None] | None = None
     link: Callable[[Mapping[str, str]], str] | None = None
     update: Callable[['Context', dict, dict], dict] | None = None
-    reply: Callable[['Context', dict, str], dict] | None = None
+    reply: Callable[..., dict] | None = None
+    inbound: Inbound | None = None
 
     def link_value(self, values: Mapping[str, str]) -> str:
         if self.link is not None:

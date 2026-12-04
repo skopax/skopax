@@ -30,6 +30,8 @@ PLUGIN_MEMO_PREFIX = 'plugin-memo:'
 PLUGIN_NO_INSTANCE = '-'
 PLUGIN_MEMO_KEEP_DAYS = 90
 TEAMS_KEEP = 10
+TEAMS_BUTTONS_KEEP_DAYS = 30
+TEAMS_BUTTONS_SEEN = 'teams-buttons-seen'
 FIX_KEEP = 20
 CARD_COUNTER = 'card'
 EMBED_SEQ = 'embed-seq'
@@ -251,7 +253,7 @@ def _without_ids(doc: dict) -> dict:
 
 
 TEAMS_STATE = ('status', 'triage', 'triagedAt', 'owner', 'ownerName', 'assigned', 'resolution', 'muted', 'autoResolvedAt', 'clearedAt')
-TEAMS_SCAN = {f: 1 for f in ('key', 'num', 'teamsPosts', *TEAMS_FLAGS, *TEAMS_STATE, 'triagedBy', 'business', 'tags', 'parent')}
+TEAMS_SCAN = {f: 1 for f in ('key', 'num', 'firstSeen', 'teamsPosts', *TEAMS_FLAGS, *TEAMS_STATE, 'triagedBy', 'business', 'tags', 'parent')}
 
 
 def has_ref(doc: dict) -> bool:
@@ -563,6 +565,7 @@ class Store:
         self.meta = db['state']
         self.anomalies = db['anomalies']
         self.actions = db['actions']
+        self.teams_buttons = db['teams_buttons']
         self.deploy_reports = db['deploy_reports']
         self.deploys = db['deploys']
         self.runs = db['runs']
@@ -600,6 +603,8 @@ class Store:
         self.activity.create_index([('keys', ASCENDING), ('t', DESCENDING)], sparse=True)
         self.actions.create_index([('target', ASCENDING), ('requestedAt', DESCENDING)])
         ttl_index(self.actions, 'expireAt', 0)
+        ttl_index(self.teams_buttons, 'expireAt', 0)
+        self.teams_buttons.create_index([('key', ASCENDING), ('instance', ASCENDING), ('sig', ASCENDING), ('kind', ASCENDING)], unique=True)
         self.actions.create_index([('requestedBy', ASCENDING), ('requestedAt', DESCENDING)])
         self.anomalies.create_index([('pos', ASCENDING)])
         self.anomalies.create_index([('teamsDue', ASCENDING)], partialFilterExpression={'teamsDue': True})
@@ -2331,6 +2336,45 @@ class Store:
             self.anomalies.update_one({'_id': key}, {'$pull': {'teamsPosts': post}})
             if rev:
                 self._claim(None)
+
+    def teams_button_row(self, key: str, instance: str, sig: str, kind: str) -> dict:
+        where = {'key': key, 'instance': instance, 'sig': sig, 'kind': kind}
+        for _ in range(2):
+            try:
+                doc = self.teams_buttons.find_one_and_update(where, {'$set': {'expireAt': utc_now() + dt.timedelta(days=TEAMS_BUTTONS_KEEP_DAYS)}, '$setOnInsert': {'_id': new_id(), 'at': iso(utc_now())}},
+                                                             upsert=True, return_document=ReturnDocument.AFTER)
+            except DuplicateKeyError:
+                continue
+            return _with_id(doc)
+        raise NotFound('the Teams button row could not be made')
+
+    def get_teams_button(self, row_id: str) -> dict:
+        doc = self.teams_buttons.find_one({'_id': str(row_id)})
+        if not doc:
+            raise NotFound(f'no Teams button with id {row_id}')
+        return _with_id(doc)
+
+    def claim_teams_button(self, row_id: str, by: str, label: str, call: dict) -> dict | None:
+        claim = {'by': by, 'label': label, 'call': call, 'claimedAt': iso(utc_now())}
+        doc = self.teams_buttons.find_one_and_update({'_id': str(row_id), 'claim': {'$exists': False}}, {'$set': {'claim': claim}}, return_document=ReturnDocument.AFTER)
+        return _with_id(doc) if doc else None
+
+    def release_teams_button(self, row_id: str) -> None:
+        self.teams_buttons.update_one({'_id': str(row_id), 'claim.doneAt': {'$exists': False}}, {'$unset': {'claim': ''}})
+
+    def teams_button_done(self, row_id: str) -> None:
+        self.teams_buttons.update_one({'_id': str(row_id)}, {'$set': {'claim.doneAt': iso(utc_now())}})
+
+    def teams_buttons_seen(self) -> dict[str, bool]:
+        doc = self.meta.find_one({'_id': TEAMS_BUTTONS_SEEN}) or {}
+        seen = doc.get('seen')
+        return {str(k): v is True for k, v in seen.items()} if isinstance(seen, dict) else {}
+
+    def teams_buttons_seen_set(self, changes: dict[str, bool]) -> None:
+        self.meta.update_one({'_id': TEAMS_BUTTONS_SEEN}, {'$set': {f'seen.{i}': v for i, v in changes.items()}}, upsert=True)
+
+    def teams_due_for(self, instances: list[str]) -> None:
+        self._teams_due({'teamsPosts': {'$elemMatch': {'route': {'$in': instances}, 'ref': {'$exists': True}}}})
 
     def teams_told(self) -> None:
         with self._locked():

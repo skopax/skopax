@@ -741,20 +741,20 @@ class Routes:
             return self._failed(route, Final(reason))
         return self._failed(route, Waiting(reason) if isinstance(answer, dict) and answer.get('progress') is True else reason)
 
-    def hook(self, route: Route, name: str, *args) -> dict:
+    def hook(self, route: Route, name: str, *args, within: float | None = None) -> dict:
         target = self._target(route)
         if target is None:
             return {'ok': False, 'status': 0, 'reason': GONE, 'retry': False}
         plugin, found = target
-        call = getattr(plugin.outbound, name, None)
+        call = getattr(plugin.outbound, name, None) or getattr(plugin.outbound.inbound, name, None)
         if call is None:
             return {'ok': False, 'status': 0, 'reason': GONE, 'retry': False}
         ctx = self.runtime.context(plugin, found, self.clock())
         started = time.monotonic()
         try:
-            answer = self._bound.call((route.plugin, route.instance), lambda: call(ctx, *args), self.timeout)
+            answer = self._bound.call((route.plugin, route.instance), lambda: call(ctx, *args), within or self.timeout)
         except TimedOut as e:
-            return {'ok': False, 'status': 0, 'reason': BUSY if time.monotonic() - started < self.timeout else kind(e)}
+            return {'ok': False, 'status': 0, 'reason': BUSY if time.monotonic() - started < (within or self.timeout) else kind(e)}
         except Exception as e:
             return {'ok': False, 'status': 0, 'reason': kind(e)}
         return answer if isinstance(answer, dict) else {'ok': False, 'status': 0, 'reason': 'no usable answer'}
@@ -763,11 +763,16 @@ class Routes:
         target = self._target(route)
         return target is not None and target[0].outbound.update is not None and target[0].outbound.reply is not None
 
+    def buttons_on(self, route: Route) -> bool:
+        target = self._target(route)
+        inbound = target[0].outbound.inbound if target is not None else None
+        return inbound is not None and bool(inbound.listening(target[1].info().config))
+
     def card_mark(self, card: dict) -> str:
         n = number(card)
         return f'[#{n}]({card_url(self._base(), card["key"], n)})' if n else f'[{msg("routes.bot_card_word")}]({card_url(self._base(), card["key"], None)})'
 
-    def redraw_message(self, route: Route, key: str, with_keys: list[str], line_of) -> dict | None:
+    def redraw_message(self, route: Route, key: str, with_keys: list[str], line_of, buttons=None) -> dict | None:
         try:
             card = self.store.anomaly(key)
         except NotFound:
@@ -782,7 +787,7 @@ class Routes:
                 line = line_of(mine, False) if mine is not None else ''
                 if line:
                     row['status'] = line
-            return out
+            return out | self._buttons(buttons, card)
         cards = []
         for k in dict.fromkeys(with_keys or [key]):
             try:
@@ -796,7 +801,12 @@ class Routes:
             line = line_of(mine, mine is card) if mine is not None else ''
             if line:
                 row['status'] = line
-        return out
+        return out | (self._buttons(buttons, card) if len(dict.fromkeys(with_keys or [key])) == 1 and len(cards) == 1 else {})
+
+    @staticmethod
+    def _buttons(buttons, card: dict) -> dict:
+        found = buttons(card) if buttons is not None else None
+        return {'buttons': found} if found else {}
 
     def fixed_reply(self, route: Route, card: dict, message: dict) -> str | None:
         if not self.can_follow(route):

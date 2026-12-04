@@ -579,7 +579,7 @@ def test_the_app_package_has_the_manifest_and_both_icons():
     assert manifest['id'] != APP and manifest['id'] == package.build_id(APP) and len(manifest['id']) == 36
     assert len(manifest['name']['short']) <= 30 and len(manifest['name']['full']) <= 100 and len(manifest['description']['short']) <= 80
     assert manifest['developer']['websiteUrl'].startswith('https://') and manifest['developer']['privacyUrl'].startswith('https://') and manifest['developer']['termsOfUseUrl'].startswith('https://')
-    assert manifest['accentColor'].startswith('#') and manifest['version'] == '1.0.0'
+    assert manifest['accentColor'].startswith('#') and manifest['version'] == '1.1.0'
 
 
 def test_the_app_package_id_is_stable_for_a_bot_and_differs_between_bots():
@@ -628,7 +628,7 @@ def test_a_download_that_is_too_slow_answers_a_timeout_instead_of_hanging(client
 
     release = threading.Event()
     monkeypatch.setattr('skopax.app.HOOK_TIMEOUT_S', 0.05)
-    monkeypatch.setattr(package, 'build', lambda app_id: release.wait(5) and b'PK')
+    monkeypatch.setattr(package, 'build', lambda app_id, buttons=False: release.wait(5) and b'PK')
     client.post('/api/admin/plugins/teams/instances', json={'name': 'bot1', 'values': BOT, 'enabled': True}, headers=AUTH)
 
     # when

@@ -624,7 +624,7 @@ class Users:
 
     def page_evidence(self, email: str, name: str | None) -> bool:
         who = self.actor_ids(email, name)
-        page = {'requestedBy': {'$in': who}, 'via': {'$ne': 'mcp'}, 'source': {'$nin': ['mcp', 'slack']}}
+        page = {'requestedBy': {'$in': who}, 'via': {'$nin': ['mcp', 'teams']}, 'source': {'$nin': ['mcp', 'slack', 'teams']}}
         if self.actions.find_one(page, {'_id': 1}) is not None:
             return True
         refused = msg('access.sso_not_added', email=email)

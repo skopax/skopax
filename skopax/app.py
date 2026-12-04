@@ -119,6 +119,8 @@ from skopax.reminders import Reminders
 from skopax import costalert, followup, partmail, tagreport, warndigest, weekdigest
 from skopax.followup import FollowUps
 from skopax import teamsposts
+from skopax.botauth import BotKeys, fetcher as bot_key_fetcher
+from skopax.teamsbuttons import BODY_MAX as TEAMS_BODY_MAX, Buttons as TeamsButtons, warm_loop as teams_warm_loop
 from skopax.routes import Echo, Refused as RouteRefused, Routes, finished as investigation_finished
 from skopax.models import NoticeMailIn, RouteSendIn, SsoIn, SsoTestIn, TestMailIn
 from skopax.mailtrial import MailTrials, PER_HOUR as TRIALS_PER_HOUR
@@ -160,7 +162,7 @@ from skopax.throttle import KEY_MAX, Throttle
 from skopax.store import CARD_HISTORY_MAX, HELD_OUTCOMES, SAMPLE_DAYS_MAX, SAMPLE_LIMIT_MAX, SEVERITY_HIGH_MARK, SEVERITY_RESCORE_MARK, TAG_HUE_NAMES, ActionMoved, ChatPrivate, Conflict, NotFound, Store, iso, new_id, utc_now
 
 OPEN_PATHS = ('/actuator/health', '/actuator/health/*', '/static/*', '/icons/*', '/favicon.ico', '/plugins/*', '/manifest.webmanifest', '/setup', '/login', '/login/sso', '/authorized', '/logout', '/mcp',
-              '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/*', '/login/sso-icon')
+              '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/*', '/login/sso-icon', '/api/teams/messages')
 READ_METHODS = ('GET', 'HEAD')
 SEARCH_PER_MINUTE = 30
 SEARCH_WINDOW_S = 60
@@ -169,6 +171,8 @@ SEARCH_Q_MAX = 200
 SEARCH_LIMIT_MAX = 20
 SEARCH_LIMIT_DEFAULT = 10
 FORM_BODY_MAX = 16384
+TEAMS_PER_MINUTE = 300
+TEAMS_WINDOW_S = 60
 LOGIN_PAGE = Path(__file__).parent / 'web' / 'login.html'
 LOGIN_SLOT = re.compile(r'\[\[(\w+)\]\]')
 LOGIN_FIELDS = ('title', 'email', 'password', 'submit')
@@ -1269,6 +1273,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
                       mapped=mapped, closed=closed)
 
     clicks = Clicks(store, slack, operators, apply_from_slack, jira_site, on=lambda: features.on('slack-listener') and slack.enabled, confirm=proposals.confirm, way_in=slack_way_in, hosts=site_hosts, base_url=base_url)
+    teams_buttons = TeamsButtons(store, routes, teams_posts, operators, apply_from_slack, BotKeys(bot_key_fetcher(transport)))
+    teams_throttle = Throttle(db, limit=TEAMS_PER_MINUTE, window_seconds=TEAMS_WINDOW_S)
     listen_mode = settings.slack_listen
     listener: Listener | None = None
 
@@ -1913,6 +1919,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         jobs = asyncio.create_task(scheduler.loop())
         ticking = asyncio.create_task(runtime.loop(instances.every))
         first_probe = asyncio.create_task(asyncio.to_thread(probe_at_start))
+        teams_warming = asyncio.create_task(teams_warm_loop(teams_buttons))
 
         async def redraw_later() -> None:
             await asyncio.sleep(REDRAW_START_DELAY_S)
@@ -1959,7 +1966,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             async with mcp_manager.run():
                 yield
         finally:
-            running = [t for t in (task, jobs, ticking, following, keying, openai_keying, compat_keying, vertex_keying, bedrock_keying, sso_keying, first_probe, first_version, deciding, redrawing) if t is not None]
+            running = [t for t in (task, jobs, ticking, following, keying, openai_keying, compat_keying, vertex_keying, bedrock_keying, sso_keying, first_probe, first_version, deciding, redrawing, teams_warming) if t is not None]
             for t in running:
                 t.cancel()
             await asyncio.gather(*running, return_exceptions=True)
@@ -2097,6 +2104,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     app.state.replier = replier
     app.state.intake = intake
     app.state.clicks = clicks
+    app.state.teams_buttons = teams_buttons
+    app.state.teams_posts = teams_posts
     app.state.listener = listener
     app.state.proxy_write = None
 
@@ -2624,6 +2633,26 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         resp = RedirectResponse(safe_next(fields['next']), status_code=status.HTTP_303_SEE_OTHER)
         set_session(resp, sessions.issue(found['email'], found['role'], 'local', found.get(PW_GEN)), sessions.idle_seconds)
         return resp
+
+    @app.post('/api/teams/messages', response_model=None)
+    async def teams_messages(request: Request) -> Response:
+        try:
+            held = await run_in_threadpool(teams_throttle.reserve, *(f'teams-{k}' for k in ip_keys(request) or ('ip:unknown',)))
+        except PyMongoError as e:
+            log.info('a Teams call was not handled, the database is not reachable: %s', kind(e))
+            return Response(status_code=status.HTTP_401_UNAUTHORIZED)
+        if held is None:
+            return Response(status_code=status.HTTP_429_TOO_MANY_REQUESTS)
+        declared = request.headers.get('content-length', '')
+        if declared.isdigit() and int(declared) > TEAMS_BODY_MAX:
+            return Response(status_code=status.HTTP_413_CONTENT_TOO_LARGE)
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > TEAMS_BODY_MAX:
+                return Response(status_code=status.HTTP_413_CONTENT_TOO_LARGE)
+            raw += chunk
+        code, body = await run_in_threadpool(teams_buttons.handle, request.headers.get('authorization'), bytes(raw))
+        return JSONResponse(body, status_code=code) if body is not None else Response(status_code=code)
 
     @app.post('/login', response_model=None)
     async def login_submit(request: Request) -> RedirectResponse | HTMLResponse | JSONResponse:
