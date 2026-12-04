@@ -41,6 +41,10 @@ def fresh_tokens():
     bot.TOKENS.clear()
 
 
+def is_login(url: str) -> bool:
+    return urllib.parse.urlsplit(url).hostname == 'login.microsoftonline.com'
+
+
 class Calls:
     def __init__(self, post=None, token=None, expires=3600, later=None, bare=False):
         self.bare = bare
@@ -51,9 +55,9 @@ class Calls:
         self.later = later
 
     def __call__(self, method, url, headers, data, timeout):
-        body = data.decode() if isinstance(data, bytes) and 'login.microsoftonline.com' in url else json.loads(data) if data else None
+        body = data.decode() if isinstance(data, bytes) and is_login(url) else json.loads(data) if data else None
         self.calls.append((method, url, dict(headers), body))
-        if 'login.microsoftonline.com' in url:
+        if is_login(url):
             if self.token is not None:
                 raise self.token
             return Reply({'token_type': 'Bearer', 'expires_in': self.expires, 'access_token': TOKEN}, {})
@@ -120,8 +124,7 @@ def test_the_bot_form_has_a_mode_and_keeps_a_webhook_instance_valid_as_it_was():
     assert made['app-id'] == APP and 'webhook' not in made
     assert {k for k, f in fields.items() if f.kind == 'secret'} == {'webhook', 'client-secret'}
     assert set(teams.PLUGIN.capabilities.secrets) == {'webhook', 'client-secret'}
-    assert 'login.microsoftonline.com' in teams.PLUGIN.capabilities.hosts and '@service-url' in teams.PLUGIN.capabilities.hosts
-    assert 'smba.trafficmanager.net' in teams.PLUGIN.capabilities.hosts
+    assert {'login.microsoftonline.com', '@service-url', 'smba.trafficmanager.net'} <= set(teams.PLUGIN.capabilities.hosts)
 
 
 @pytest.mark.parametrize('missing', ['app-id', 'tenant-id', 'client-secret', 'channel-link'])
@@ -719,7 +722,7 @@ class Stale(Calls):
         self.issued = 0
 
     def __call__(self, method, url, headers, data, timeout):
-        if 'login.microsoftonline.com' in url:
+        if is_login(url):
             self.issued += 1
             super().__call__(method, url, headers, data, timeout)
             return Reply({'token_type': 'Bearer', 'expires_in': 3600, 'access_token': f'tok-{self.issued}'}, {})
