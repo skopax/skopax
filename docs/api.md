@@ -86,7 +86,7 @@ read -rs TOKEN
 | 404 | no such card, run, chat, notice, token or check | a sentence naming it |
 | 409 | the call is right but the state is not: a feature is off, the investigator is not set up, a probe is off, a stale `X-Base-Rev` (this one also carries `rev`) | a sentence that says why |
 | 410 | a Slack draft or hold call that is gone, or draft calls from a person | a sentence that says so |
-| 413 | a question longer than the chat message length (`chat.max-chars`, 1000 by default) | a sentence with the limit |
+| 413 | a question longer than the chat message length (`chat.max-chars`, 1000 by default), or a request body over the app-wide limit: 2 MiB for every route, 4 MiB for `/mcp`, and the smaller limit of a route that has one (forms, icons, Teams). A declared Content-Length over the limit is refused at once and a streamed body is cut at the limit | a sentence with the limit, or `request body too large` |
 | 422 | the body or query is wrong, or a body holds a field the route does not know (`POST /api/actions` names it in `loc`) | a list of `{type, loc, msg}`, or one sentence for a check the server makes itself |
 | 429 | a limit is reached (below) | a sentence with the limit |
 | 502, 503 | Slack or Jira refused or is not set up, or the database is unreachable | a sentence that says so |

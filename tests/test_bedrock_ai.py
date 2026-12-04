@@ -1018,3 +1018,94 @@ def test_the_anthropic_version_is_the_sdks_unless_one_line_pins_it(monkeypatch):
 
     # then
     assert [r['body']['anthropic_version'] for r in maker.requests] == [ANTHROPIC_API_VERSION, 'pinned-version', 'pinned-version']
+
+
+def test_the_client_overrides_no_method_the_sdk_marks_final():
+    # given
+    final = [name for name, member in vars(anthropic.AnthropicBedrock).items() if getattr(member, '__final__', False)]
+    base_final = [name for klass in anthropic.AnthropicBedrock.__mro__[1:] for name, member in vars(klass).items() if getattr(member, '__final__', False)]
+
+    # when
+    overridden = [name for name in {*final, *base_final} if name in vars(bedrock_ai.Signed)]
+
+    # then
+    assert overridden == []
+
+
+@pytest.mark.parametrize('code', sorted(bedrock_ai.CREDENTIAL_CODES | bedrock_ai.EXPIRED_CODES))
+def test_a_credential_error_code_is_mapped_to_the_plain_code_with_the_status_class_kept(code):
+    # given
+    maker = Maker(failure(403, code, f'bad {KEY_ID} {SECRET}'))
+    held = adapter(maker)
+
+    # when
+    with pytest.raises(anthropic.PermissionDeniedError) as caught:
+        held.once(REF, 'S', [{'role': 'user', 'content': 'Q'}], 10, 'low')
+
+    # then
+    assert caught.value.message == code and str(caught.value) == code and caught.value.body == {'message': code}
+    assert caught.value.status_code == 403 and bedrock_ai.error_code(caught.value) == code
+
+
+def test_a_credential_code_with_a_trailing_namespace_is_still_mapped_to_the_plain_code():
+    # given
+    maker = Maker(failure(403, 'InvalidSignatureException:http://internal.example.com/', f'sig {SECRET}'))
+    held = adapter(maker)
+
+    # when
+    with pytest.raises(anthropic.PermissionDeniedError) as caught:
+        held.once(REF, 'S', [{'role': 'user', 'content': 'Q'}], 10, 'low')
+
+    # then
+    assert caught.value.message == 'InvalidSignatureException' and SECRET not in repr(caught.value.body)
+
+
+def test_other_errors_keep_their_class_and_status_and_have_each_held_secret_scrubbed_from_message_and_body():
+    # given
+    echoed = f'key {KEY_ID} secret {SECRET} session {SESSION}'
+    maker = Maker(failure(429, 'ThrottlingException', echoed), failure(500, '', echoed))
+    held = adapter(maker, token=SESSION)
+
+    # when
+    errors = []
+    for _ in range(2):
+        with pytest.raises(anthropic.APIStatusError) as caught:
+            held.once(REF, 'S', [{'role': 'user', 'content': 'Q'}], 10, 'low')
+        errors.append(caught.value)
+
+    # then
+    assert [type(e) for e in errors] == [anthropic.RateLimitError, anthropic.InternalServerError]
+    assert [e.status_code for e in errors] == [429, 500]
+    for e in errors:
+        assert not any(s in f'{e!s} {e.message} {e.body!r}' for s in ALL_SECRETS)
+        assert e.body == {'message': 'key [redacted] secret [redacted] session [redacted]'}
+        assert 'key [redacted]' in e.message
+
+
+def test_the_probe_ask_path_also_scrubs_and_maps_errors():
+    # given
+    maker = Maker(failure(403, 'SignatureDoesNotMatch', f'sig {SECRET}'), failure(400, '', f'bad {SECRET}'))
+    client = maker(connection_of(), 30, 0)
+    model = connection_of().models[0]
+
+    # when
+    mapped = bedrock_ai.ask(client, model, 'Q', {}, 5)[1]
+    scrubbed_one = bedrock_ai.ask(client, model, 'Q', {}, 5)[1]
+
+    # then
+    assert mapped.message == 'SignatureDoesNotMatch'
+    assert SECRET not in f'{scrubbed_one!s} {scrubbed_one.body!r}' and '[redacted]' in scrubbed_one.message
+
+
+def test_a_rebuilt_error_holds_no_original_in_its_cause_or_context():
+    # given
+    maker = Maker(failure(429, 'ThrottlingException', f'echo {SECRET}'))
+    held = adapter(maker)
+
+    # when
+    with pytest.raises(anthropic.RateLimitError) as caught:
+        held.once(REF, 'S', [{'role': 'user', 'content': 'Q'}], 10, 'low')
+
+    # then
+    assert caught.value.__cause__ is None and caught.value.__context__ is None
+    assert SECRET not in repr(caught.value.__dict__.get('body'))

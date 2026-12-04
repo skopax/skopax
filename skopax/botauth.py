@@ -23,6 +23,7 @@ KEYS_TTL_S = 23 * 3600
 STALE_MAX_S = 2 * 86400
 UNKNOWN_KID_RETRY_S = 300
 FAILED_RETRY_S = 60
+ABORT_COOLDOWN_S = 30
 REQUIRED = ['exp', 'nbf', 'iss', 'aud']
 PUBLIC_SERVICE_HOSTS = ('smba.trafficmanager.net',)
 
@@ -86,6 +87,8 @@ class BotKeys:
         self.keys: dict[str, tuple[object, list[str]]] = {}
         self.loaded_at: float | None = None
         self.tried_at: float | None = None
+        self.before: float | None = None
+        self.paused_until: float | None = None
         self.failing = False
         self.loading = False
         self.lock = threading.Lock()
@@ -95,12 +98,13 @@ class BotKeys:
         with self.lock:
             found = self._pick(kid, now)
             go = found is None and (within is None or within > MIN_FETCH_S) and self._claim(now, True)
+        stopped = False
         if go:
-            self._load(now, within)
+            stopped = not self._load(now, within)
             with self.lock:
                 found = self._pick(kid, self.clock())
         if found is None:
-            raise BotAuthError('key')
+            raise BotAuthError('deadline' if stopped else 'key')
         return found
 
     def refresh(self) -> bool:
@@ -115,27 +119,47 @@ class BotKeys:
         due = self.loaded_at is None or now - self.loaded_at >= KEYS_TTL_S
         if self.loading or not (due or unknown):
             return False
+        if self.paused_until is not None and now < self.paused_until:
+            return False
         wait = FAILED_RETRY_S if due else UNKNOWN_KID_RETRY_S
         if self.tried_at is not None and now - self.tried_at < wait:
             return False
-        self.loading, self.tried_at = True, now
+        self.before, self.loading, self.tried_at = self.tried_at, True, now
         return True
 
     def _pick(self, kid: str, now: float):
         usable = self.loaded_at is not None and now - self.loaded_at < STALE_MAX_S
         return self.keys.get(kid) if usable else None
 
-    def _load(self, now: float, within: float | None = None) -> None:
+    def _load(self, now: float, within: float | None = None) -> bool:
+        if within is None:
+            self._fetch(now, None)
+            return True
+        ends = time.monotonic() + within
+        done = threading.Event()
+
+        def work() -> None:
+            try:
+                self._fetch(now, ends)
+            except Exception as e:
+                log.warning('the Bot Framework signing keys were not fetched: %s', error_kind(e))
+            finally:
+                done.set()
+
+        threading.Thread(target=work, name='bot-keys', daemon=True).start()
+        if done.wait(max(0.0, within)):
+            return True
+        with self.lock:
+            if self.loading:
+                self.tried_at = self.before
+                self.paused_until = self.clock() + ABORT_COOLDOWN_S
+        return False
+
+    def _fetch(self, now: float, ends: float | None) -> None:
         found = None
-        ends = None if within is None else time.monotonic() + within
 
         def left() -> float:
-            if ends is None:
-                return FETCH_TIMEOUT_S
-            remaining = ends - time.monotonic()
-            if remaining <= 0:
-                raise BotAuthError('deadline')
-            return min(FETCH_TIMEOUT_S, remaining)
+            return FETCH_TIMEOUT_S if ends is None else min(FETCH_TIMEOUT_S, max(MIN_FETCH_S, ends - time.monotonic()))
 
         try:
             found = read_keys(self.fetch(keys_url(self.fetch(METADATA, left())), left()))
@@ -147,6 +171,7 @@ class BotKeys:
                 if not self.failing:
                     log.warning('the Bot Framework signing keys could not be fetched (%s), keeping the last good keys while they are under two days old', error_kind(e))
                 self.failing = True
+                self.tried_at = self.clock()
         finally:
             with self.lock:
                 if found is not None:

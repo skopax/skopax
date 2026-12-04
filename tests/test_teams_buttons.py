@@ -916,3 +916,56 @@ def test_the_warm_up_does_nothing_while_no_instance_has_buttons_on_and_runs_once
 
     # then
     assert on == 3 and len(runs) == 3
+
+
+def test_the_warm_up_backoff_starts_over_when_the_secret_of_the_instance_is_corrected(store: Store):
+    # given
+    arena = Arena(store)
+    clock = [0.0]
+    arena.buttons.mono = lambda: clock[0]
+    asked = []
+
+    def failing(route, name, *args, **kw):
+        asked.append(clock[0])
+        return {'ok': False, 'status': 401, 'reason': 'wrong secret'}
+
+    arena.routes.hook = failing
+    for minute in (0, 1, 2):
+        clock[0] = minute * 60.0
+        arena.buttons.warm()
+    assert asked == [0.0, 60.0]
+
+    # when
+    values = {k: v for k, v in SPEC.items() if k != 'client-secret'}
+    arena.routes.runtime.instances.put('teams', 'bot1', values, {'client-secret': 'corrected-secret-0000'}, 'tester')
+    arena.routes.runtime.refresh()
+    clock[0] = 150.0
+    arena.buttons.warm()
+    clock[0] = 160.0
+    arena.buttons.warm()
+
+    # then
+    assert asked == [0.0, 60.0, 150.0], 'the corrected secret is tried at the next loop, then backs off from the start again'
+
+
+@pytest.mark.parametrize('field, value', [('app-id', '99999999-2222-3333-4444-555555555555'), ('tenant-id', 'bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee')])
+def test_the_warm_up_backoff_starts_over_when_the_application_or_the_tenant_changes(store: Store, field, value):
+    # given
+    arena = Arena(store)
+    clock = [0.0]
+    arena.buttons.mono = lambda: clock[0]
+    asked = []
+    arena.routes.hook = lambda route, name, *args, **kw: asked.append(clock[0]) or {'ok': False, 'status': 401, 'reason': 'x'}
+    arena.buttons.warm()
+    arena.buttons.warm()
+
+    # when
+    changed = SPEC | {field: value} | ({'channel-link': SPEC['channel-link'].replace(TENANT, value)} if field == 'tenant-id' else {})
+    values = {k: v for k, v in changed.items() if k != 'client-secret'}
+    arena.routes.runtime.instances.put('teams', 'bot1', values, {}, 'tester')
+    arena.routes.runtime.refresh()
+    clock[0] = 10.0
+    arena.buttons.warm()
+
+    # then
+    assert asked == [0.0, 10.0]

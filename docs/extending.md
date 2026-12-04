@@ -82,7 +82,7 @@ The example plug-ins are Apache-2.0, so you can copy them freely. The example ca
 
 Skopax is not published to a package index; only its images are. A plug-in in a repository of its own runs its tests against a clone of Skopax at the release it targets, next to the plug-in's folder. From the plug-in's folder:
 
-    git clone --branch v0.9.1 https://github.com/skopax/skopax ../skopax
+    git clone --branch v0.9.2 https://github.com/skopax/skopax ../skopax
     (cd ../skopax && uv sync --frozen)
     PYTHONPATH=../skopax:. ../skopax/.venv/bin/python -m pytest -q tests
 
@@ -94,7 +94,7 @@ The Skopax image is distroless, so it has no `pip` and no shell. Install the plu
 
 ```dockerfile
 ARG BASE_IMAGE=ghcr.io/skopax/skopax
-ARG SKOPAX_VERSION=0.9.1
+ARG SKOPAX_VERSION=0.9.2
 
 FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS build
 
@@ -109,7 +109,7 @@ COPY --from=build /plugins /usr/local/lib/python3.15/site-packages/
 ```
 
 ```sh
-docker build --build-arg SKOPAX_VERSION=0.9.1 -t skopax-hello examples/hello-plugin
+docker build --build-arg SKOPAX_VERSION=0.9.2 -t skopax-hello examples/hello-plugin
 ```
 
 - `BASE_IMAGE` (default `ghcr.io/skopax/skopax`) names the Skopax image to build on, for example a mirror or your own registry. `SKOPAX_VERSION` (default: the current release) picks its tag.
@@ -324,7 +324,7 @@ A tool may return a picture for the model: a dict with `image` (`media_type` `im
 
 ### Outbound
 
-`Plugin.outbound = Outbound(post, tags_field='tags', mentions_field='mentions', link_field=None, keys_field=None, sev_field=None, target_field=None, ready=None)` makes each instance of the plug-in a route, as Teams and Email route do. The fields name the instance fields core reads: card tags, mentions (e-mail addresses) and card key patterns, each a text field, the address posts go to (any field), and the route's lowest severity (a choice within `info`, `warn`, `high` and `crit`). `Outbound.update(ctx, ref, message)` and `Outbound.reply(ctx, ref, text)` are optional and are called together only for a post whose `post` answered a `ref`: `update` redraws that post with the rebuilt message (it may carry `status`, a plain line shown at the top, and a `status` on a row of `cards`), `reply` posts `text` (markdown, with the card link) in its thread. Both answer like `post`; a `wait` of seconds on a failed answer pauses that route, and `'retry': False` gives up on that change. `Outbound.inbound = Inbound(app_field, tenant_field, listening, service, member, render)` is optional (0.9.1) and lets a bot-style route take button presses: `listening(config)` says whether an instance takes them, `app_field` and `tenant_field` name the instance fields that hold the bot's application ID and tenant ID, `service(url)` checks a service address and answers it cleaned, or None, `member(ctx, service, conversation, person)` looks the person up (answering `email`, `upn`, `role`, `tenant` and `aad`) and `render(ctx, message)` draws a message as the card a press is answered with. `reply` may take a fourth argument, the buttons for the reply (`{'id', 'verbs'}`). Only the Teams plug-in uses it, and the route that receives the calls, `POST /api/teams/messages`, is core's. A plug-in whose `outbound` breaks this, or whose `update` or `reply` is not callable, is not loaded.
+`Plugin.outbound = Outbound(post, tags_field='tags', mentions_field='mentions', link_field=None, keys_field=None, sev_field=None, target_field=None, ready=None)` makes each instance of the plug-in a route, as Teams and Email route do. The fields name the instance fields core reads: card tags, mentions (e-mail addresses) and card key patterns, each a text field, the address posts go to (any field), and the route's lowest severity (a choice within `info`, `warn`, `high` and `crit`). `Outbound.update(ctx, ref, message)` and `Outbound.reply(ctx, ref, text)` are optional and are called together only for a post whose `post` answered a `ref`: `update` redraws that post with the rebuilt message (it may carry `status`, a plain line shown at the top, and a `status` on a row of `cards`), `reply` posts `text` (markdown, with the card link) in its thread. Both answer like `post`; a `wait` of seconds on a failed answer pauses that route, and `'retry': False` gives up on that change. `Outbound.inbound = Inbound(app_field, tenant_field, listening, service, member, render)` is optional (0.9.2) and lets a bot-style route take button presses: `listening(config)` says whether an instance takes them, `app_field` and `tenant_field` name the instance fields that hold the bot's application ID and tenant ID, `service(url)` checks a service address and answers it cleaned, or None, `member(ctx, service, conversation, person)` looks the person up (answering `email`, `upn`, `role`, `tenant` and `aad`) and `render(ctx, message)` draws a message as the card a press is answered with. `reply` may take a fourth argument, the buttons for the reply (`{'id', 'verbs'}`). Only the Teams plug-in uses it, and the route that receives the calls, `POST /api/teams/messages`, is core's. A plug-in whose `outbound` breaks this, or whose `update` or `reply` is not callable, is not loaded.
 
 - `link_field` names an https web link, such as a webhook; a route whose link is not one is skipped. A route that posts somewhere else names that field as `target_field` instead, a text field such as the Email route's recipients: core then needs it filled, and compares its words in lower case and in any order. A plug-in sets one of the two, never both.
 - `link(values)` (optional, only with `link_field`) answers the https address that identifies the route when it is not simply the value of `link_field`, such as a plug-in with two ways to send; Teams answers its webhook, or in bot mode the channel link.

@@ -8,6 +8,7 @@ from skopax.engine import AUTO_RESOLVED_BY, FIXED, NO_ACTION, iso, mute_for, par
 from skopax.errkind import kind as error_kind
 from skopax.messages import msg
 from skopax import tags
+from skopax.routes import said
 from skopax.slack import actor
 from skopax.teamsbuttons import buttons_of, stopped_buttons
 
@@ -27,6 +28,8 @@ RATE_PAUSE_CAP_S = 3600
 FIXED_WAIT_S = 900
 FIXED_SAYS = ('resolved_fixed', 'resolved_handled', 'resolved_duplicate', 'auto', 'cleared')
 BASELINE = 'open'
+KIDS_KEEP = 50
+KIDS_SEED_S = 900
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,14 @@ class State:
     @property
     def sig(self) -> str:
         return '|'.join((self.kind, self.who, self.until)).rstrip('|')
+
+
+@dataclass(frozen=True)
+class Move:
+    card: dict
+    state: State
+    told: str | None
+    kid: str | None = None
 
 
 def sig_kind(sig: str) -> str:
@@ -146,7 +157,7 @@ class TeamsPosts:
         now = self.clock() if now is None else now
         self.sync_buttons()
         try:
-            found = self.store.bot_posts()
+            found = self.store.bot_posts(now)
         except Exception as e:
             log.warning('Teams bot posts were not looked at: %s', error_kind(e))
             return 0
@@ -158,15 +169,67 @@ class TeamsPosts:
         for row in found:
             card = row['card']
             settled = True
+            kids = self.kids_of(card, row['posts'], live, mutes, now)
             for post in row['posts']:
                 if sent >= self.per_run:
                     return sent
-                did, done = self.one(card, post, live, mutes, now)
+                did, done = self.one(card, post, live, mutes, now, kids)
                 sent += 1 if did else 0
                 settled = settled and done
             if settled:
-                self.store.bot_settled(card['key'], row.get('seq'))
+                self.store.bot_settled(card['key'], row.get('seq'), self.wake(card, kids, mutes, now))
         return sent
+
+    def kids_of(self, card: dict, posts: list, live: dict, mutes: list, now: float) -> list[tuple[dict, State]] | None:
+        if not any(live.get(p.get('route')) is not None and live[p['route']].business for p in posts):
+            return None
+        try:
+            found = self.store.children(card['key'])
+        except Exception as e:
+            log.warning('the merged cards of %s were not looked at: %s', card['key'], error_kind(e))
+            return None
+        return [(k, self.state_of(k, mutes, now)) for k in found if k.get('key') and said(k)][:KIDS_KEEP]
+
+    def wake(self, card: dict, kids: list[tuple[dict, State]] | None, mutes: list, now: float) -> float | None:
+        states = [self.state_of(card, mutes, now), *(state for _, state in kids or [])]
+        ends = [e for e in (stamp(s.until) for s in states if s.kind == 'muted' and s.until) if e is not None]
+        return min(ends) if ends else None
+
+    def sync_kids(self, card: dict, post: dict, kids: list[tuple[dict, State]], now: float) -> dict | None:
+        seeded = isinstance(post.get('kids'), list)
+        known = {e['key']: e['sig'] for e in post['kids'] if isinstance(e, dict) and 'key' in e and 'sig' in e} if seeded else {}
+        posted = stamp(post.get('at'))
+        fresh = not seeded and posted is not None and now - posted < KIDS_SEED_S
+        want = []
+        for kid, state in kids:
+            key = kid['key']
+            if key in known:
+                sig = known[key]
+            elif fresh and state.kind != BASELINE and state.at is not None and state.at > posted:
+                sig = BASELINE
+            else:
+                sig = state.sig
+            want.append({'key': key, 'sig': sig})
+        if seeded and want == post['kids']:
+            return post
+        pend = post.get('pend') if isinstance(post.get('pend'), dict) else None
+        if not self.store.bot_post_swap(card['key'], post, pend.get('n') if pend else None, (post.get('told') or {}).get('sig'), {'kids': want}):
+            return None
+        return {**post, 'kids': want}
+
+    def pick(self, card: dict, post: dict, state: State, told: str | None, kids: list[tuple[dict, State]] | None) -> list[Move]:
+        out = [Move(card, state, told)] if state.sig != (told or BASELINE) else []
+        known = {e['key']: e['sig'] for e in post.get('kids') or [] if isinstance(e, dict) and 'key' in e and 'sig' in e}
+        for kid, kid_state in kids or []:
+            before = known.get(kid['key'])
+            if before is not None and before != kid_state.sig:
+                out.append(Move(kid, kid_state, before, kid['key']))
+        return out
+
+    def told_put(self, move: Move, post: dict, now: float) -> dict:
+        if move.kid is None:
+            return {'told': {'sig': move.state.sig, 'at': iso(now)}}
+        return {'kids': [{**e, 'sig': move.state.sig} if e.get('key') == move.kid else e for e in post.get('kids') or [] if isinstance(e, dict)]}
 
     def gone(self, post: dict) -> bool:
         try:
@@ -176,41 +239,49 @@ class TeamsPosts:
             log.warning('Teams routes were not looked at: %s', error_kind(e))
             return False
 
-    def one(self, card: dict, post: dict, live: dict, mutes: list, now: float) -> tuple[bool, bool]:
+    def one(self, card: dict, post: dict, live: dict, mutes: list, now: float, kids: list[tuple[dict, State]] | None = None) -> tuple[bool, bool]:
         key = card['key']
         if post.get('ok') is not True or key not in (post.get('with') or [key]):
             return False, True
+        shown = live.get(post.get('route'))
+        track = kids if shown is not None and shown.business else None
+        if track is not None:
+            post = self.sync_kids(card, post, track, now)
+            if post is None:
+                return False, False
         state = self.state_of(card, mutes, now)
         told = (post.get('told') or {}).get('sig')
         pend = post.get('pend') if isinstance(post.get('pend'), dict) else None
-        watching = not (state.kind == 'muted' and state.until)
-        shown = live.get(post.get('route'))
         want = shown is not None and self.routes.buttons_on(shown)
-        if state.sig == (told or BASELINE):
+        moves = self.pick(card, post, state, told, track)
+        if not moves:
             if pend is not None:
                 self.store.bot_post_swap(key, post, pend.get('n'), told, {}, ('pend',))
             elif shown is not None and bool(post.get('btn')) != want:
                 return self.refresh(card, post, shown, told, want, now)
-            return False, watching
+            return False, True
+        move = moves[0]
+        last = len(moves) == 1
         if pend is not None and (float(pend.get('lease') or 0) > now or float(pend.get('next') or 0) > now):
             return False, False
         route = live.get(post.get('route'))
         if route is None:
             if not self.gone(post):
                 return False, False
-            self.store.bot_post_swap(key, post, pend.get('n') if pend else None, told, {'told': {'sig': state.sig, 'at': iso(now)}}, ('pend',))
-            return False, watching
+            self.store.bot_post_swap(key, post, pend.get('n') if pend else None, told, self.told_put(move, post, now), ('pend',))
+            return False, last
         if self._paused.get(route.instance, 0) > now:
             return False, False
-        same = pend is not None and pend.get('sig') == state.sig
+        sig = move.state.sig
+        same = pend is not None and pend.get('sig') == sig and pend.get('kid') == move.kid
         since = str(pend.get('since')) if same else iso(now)
         if same and now - parse_iso(since) > GIVE_UP_S:
-            return False, self.give_up(card, post, pend, state, told, now, 'it kept failing for a day') and watching
-        mine = {'n': (pend.get('n') if pend else 0) + 1, 'sig': state.sig, 'drew': bool(same and pend.get('drew')), 'tries': int(pend.get('tries') or 0) if same else 0,
-                'next': 0, 'lease': now + LEASE_S, 'by': self.holder, 'since': since}
+            return False, self.give_up(card, post, pend, move, now, 'it kept failing for a day') and last
+        mine = {'n': (pend.get('n') if pend else 0) + 1, 'sig': sig, 'drew': bool(same and pend.get('drew')), 'tries': int(pend.get('tries') or 0) if same else 0,
+                'next': 0, 'lease': now + LEASE_S, 'by': self.holder, 'since': since} | ({'kid': move.kid} if move.kid else {})
         if not self.store.bot_post_swap(key, post, pend.get('n') if pend else None, told, {'pend': mine}):
             return False, False
-        return True, self.tell(card, post, route, state, told, mine, now) and watching
+        return True, self.tell(card, post, route, move, told, mine, now) and last
 
     def refresh(self, card: dict, post: dict, route, told: str | None, want: bool, now: float) -> tuple[bool, bool]:
         key = card['key']
@@ -240,54 +311,55 @@ class TeamsPosts:
     def buttons_for(self, route, now: float, want: bool):
         return (lambda c: buttons_of(self.store, route, c, self._m, now)) if want else None
 
-    def give_up(self, card: dict, post: dict, pend: dict | None, state: State, told: str | None, now: float, why: str) -> bool:
-        mark = (card['key'], post.get('route'), state.sig)
+    def give_up(self, card: dict, post: dict, pend: dict | None, move: Move, now: float, why: str) -> bool:
+        mark = (card['key'], post.get('route'), move.kid, move.state.sig)
         if mark not in self._warned:
             self._warned.add(mark)
             log.warning('the Teams post of %s on %s is not brought up to date: %s', card['key'], post.get('route'), why)
-        self.store.bot_post_swap(card['key'], post, pend.get('n') if pend else None, told, {'told': {'sig': state.sig, 'at': iso(now)}}, ('pend',))
+        self.store.bot_post_swap(card['key'], post, pend.get('n') if pend else None, (post.get('told') or {}).get('sig'), self.told_put(move, post, now), ('pend',))
         return True
 
-    def failed(self, card: dict, post: dict, route, state: State, told: str | None, mine: dict, answer: dict, now: float) -> bool:
+    def failed(self, card: dict, post: dict, route, move: Move, mine: dict, answer: dict, now: float) -> bool:
         wait = answer.get('wait')
         if answer.get('retry') is False:
-            return self.give_up(card, post, mine, state, told, now, str(answer.get('reason') or 'refused'))
+            return self.give_up(card, post, mine, move, now, str(answer.get('reason') or 'refused'))
         if answer.get('status') == 429:
             span = min(max(int(wait), 1), RATE_PAUSE_CAP_S) if isinstance(wait, int) and not isinstance(wait, bool) else RATE_PAUSE_S
             self._paused[route.instance] = now + span
         tries = mine['tries'] + 1
         again = {**mine, 'n': mine['n'] + 1, 'tries': tries, 'lease': 0, 'next': now + min(RETRY_BASE_S * 2 ** (tries - 1), RETRY_CAP_S)}
-        self.store.bot_post_swap(card['key'], post, mine['n'], told, {'pend': again})
+        self.store.bot_post_swap(card['key'], post, mine['n'], (post.get('told') or {}).get('sig'), {'pend': again})
         return False
 
-    def tell(self, card: dict, post: dict, route, state: State, told: str | None, mine: dict, now: float) -> bool:
+    def tell(self, card: dict, post: dict, route, move: Move, told: str | None, mine: dict, now: float) -> bool:
         key = card['key']
-        moved = self.moved(state, told or BASELINE)
+        state = move.state
+        moved = self.moved(state, move.told or BASELINE)
         want = self.routes.buttons_on(route)
         if not mine['drew']:
-            message = self.routes.redraw_message(route, key, post.get('with') or [key], lambda c, primary: self.line(moved, state, now) if primary else self.line_of(c, now), self.buttons_for(route, now, want))
+            message = self.routes.redraw_message(route, key, post.get('with') or [key], lambda c, primary: self.line(moved, state, now) if primary and move.kid is None else self.line_of(c, now), self.buttons_for(route, now, want))
             if message is None:
-                return self.give_up(card, post, mine, state, told, now, 'the card is gone')
+                return self.give_up(card, post, mine, move, now, 'the card is gone')
             answer = self.routes.hook(route, 'update', post['ref'], message)
             if answer.get('ok') is not True:
-                return self.failed(card, post, route, state, told, mine, answer, now)
+                return self.failed(card, post, route, move, mine, answer, now)
             mine = {**mine, 'n': mine['n'] + 1, 'drew': True}
             if not self.store.bot_post_swap(key, post, mine['n'] - 1, told, {'pend': mine}):
                 return False
             self.pause(GAP_S)
-        verdict = self.fixed_says(route, card, post, state, now)
+        verdict = self.fixed_says(route, card, post, state, now) if move.kid is None else None
         if verdict is not None:
             if verdict > now:
                 self.store.bot_post_swap(key, post, mine['n'], told, {'pend': {**mine, 'n': mine['n'] + 1, 'lease': 0, 'next': verdict}})
                 return False
             if verdict == 0:
-                self.store.bot_post_swap(key, post, mine['n'], told, {'told': {'sig': state.sig, 'at': iso(now)}}, ('pend',))
+                self.store.bot_post_swap(key, post, mine['n'], told, self.told_put(move, post, now), ('pend',))
                 return True
-        stopped = stopped_buttons(self.store, route, card, self._m, now) if want and moved == 'cleared' else None
-        answer = self.routes.hook(route, 'reply', post['ref'], self.reply_text(moved, state, card), *([stopped] if stopped else []))
+        stopped = stopped_buttons(self.store, route, card, self._m, now) if want and moved == 'cleared' and move.kid is None else None
+        answer = self.routes.hook(route, 'reply', post['ref'], self.reply_text(moved, state, move.card), *([stopped] if stopped else []))
         if answer.get('ok') is not True:
-            return self.failed(card, post, route, state, told, mine, answer, now)
-        self.store.bot_post_swap(key, post, mine['n'], told, {'told': {'sig': state.sig, 'at': iso(now)}, 'btn': want}, ('pend', 'btnFail'))
+            return self.failed(card, post, route, move, mine, answer, now)
+        self.store.bot_post_swap(key, post, mine['n'], told, self.told_put(move, post, now) | {'btn': want}, ('pend', 'btnFail'))
         self.pause(GAP_S)
         return True
 

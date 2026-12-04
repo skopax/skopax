@@ -548,8 +548,9 @@ def test_an_idle_pass_is_one_indexed_query_that_returns_nothing(store: Store, mo
     done = pods.run(60)
 
     # then
-    assert done == 0 and asked == [{'teamsDue': True}] and t.calls == []
+    assert done == 0 and asked == [{'$or': [{'teamsDue': True}, {'teamsDueAt': {'$lte': NOW + 660}}]}] and t.calls == []
     assert any(v.get('partialFilterExpression') == {'teamsDue': True} for v in coll.index_information().values())
+    assert any(v.get('key') == [('teamsDueAt', 1)] for v in coll.index_information().values())
 
 
 def test_the_real_writers_mark_a_bot_card_and_a_stale_settle_does_not_clear_a_newer_change(store: Store):
@@ -739,19 +740,324 @@ def test_a_told_marker_written_between_the_read_and_the_write_of_a_state_save_su
     assert store.anomalies.find_one({'_id': KEY})['teamsDue'] is True
 
 
-def test_a_card_muted_with_no_end_is_settled_once_told_and_one_with_an_end_keeps_being_looked_at(store: Store):
+def test_a_card_on_a_timed_mute_is_settled_once_told_and_picked_up_again_only_when_the_mute_ends(store: Store):
     # given
     routes, t = posted(store, open_card(KEY, sev='high'), open_card(OTHER, sev='high'))
     store.mute(KEY, 'noise', None, 'mute')
-    store.mute(OTHER, 'noise', iso_at(NOW + 90000), 'mute')
+    ends = NOW + 90000
+    store.mute(OTHER, 'noise', iso_at(ends), 'mute')
     pods = Pods(store, routes)
 
     # when
     pods.run()
+    quiet = pods.run(60)
+    waiting = store.bot_posts(ends - 1)
+
+    # then
+    assert store.anomalies.find_one({'_id': KEY}).get('teamsDue') is None and store.anomalies.find_one({'_id': KEY}).get('teamsDueAt') is None
+    other = store.anomalies.find_one({'_id': OTHER})
+    assert other.get('teamsDue') is None and other['teamsDueAt'] == pytest.approx(ends, abs=1) and quiet == 0 and waiting == []
+    assert len(store.bot_posts(ends + 1)) == 1
+    store.unmute(KEY)
+    assert store.anomalies.find_one({'_id': KEY})['teamsDue'] is True
+
+
+def test_a_timed_mute_that_ends_is_told_once_by_one_of_two_pods_and_clears_the_due_time(store: Store):
+    # given
+    routes, t = posted(store, open_card(KEY, sev='high'))
+    ends = NOW + 3000
+    store.mute(KEY, 'noise', iso_at(ends), 'mute')
+    change(store, KEY, num=7)
+    first, second = Pods(store, routes, holder='pod-a'), Pods(store, routes, holder='pod-b')
+    first.run()
+    t.calls.clear()
+    first.at = second.at = ends + 30
+
+    # when
+    one = first.run()
+    two = second.run()
+    again = first.run(60)
+
+    # then
+    assert (one, two, again) == (1, 0, 0) and len(replies(t)) == 1 and 'was unmuted' in replies(t)[0][3]['text']
+    done = store.anomalies.find_one({'_id': KEY})
+    assert done.get('teamsDue') is None and done.get('teamsDueAt') is None
+
+
+def test_a_mute_that_is_taken_off_early_is_told_at_once_and_forgets_the_old_due_time(store: Store):
+    # given
+    routes, t = posted(store, open_card(KEY, sev='high'))
+    store.mute(KEY, 'noise', iso_at(NOW + 90000), 'mute')
+    change(store, KEY, num=7)
+    pods = Pods(store, routes)
+    pods.run()
+    assert store.anomalies.find_one({'_id': KEY})['teamsDueAt'] > 0
+
+    # when
+    store.unmute(KEY)
     pods.run(60)
 
     # then
+    assert 'was unmuted' in replies(t)[-1][3]['text'] and store.anomalies.find_one({'_id': KEY}).get('teamsDueAt') is None
+
+
+KID = 'log|checkout-service|ERROR|kid'
+KID_TWO = 'log|checkout-service|ERROR|kid2'
+KID_SAID = SAID | {'text': 'Cart is slow.'}
+
+
+def merged(store: Store, *kids: str, at: float = NOW):
+    t = Calls()
+    cards = [open_card(KEY, tags=tag('bizdev'), business=SAID, sev='high')] + [open_card(k, parent=KEY, business=KID_SAID, num=8 + i) for i, k in enumerate(kids)]
+    store.save({**state(*cards), 'initialized': True}, None)
+    routes = routes_of(store, t, ('bot1', BOT | {'tags': 'bizdev'}), old=False)
+    routes.tagged(store.load()['anomalies'], now=at)
+    t.calls.clear()
+    return routes, t
+
+
+def took(store: Store, key: str) -> None:
+    store.triage(key, 'progress', owner='ali.veli@example.com', by='ali.veli@example.com', at='2026-11-09T14:02:00Z')
+
+
+def test_a_merged_card_that_changes_on_its_own_redraws_the_parent_post_and_says_so_once_in_its_thread(store: Store):
+    # given
+    routes, t = merged(store, KID)
+    pods = Pods(store, routes)
+    pods.run()
+    t.calls.clear()
+    store.triage(KID, 'handled', by='ali.veli@example.com', at='2026-11-09T14:02:00Z', resolution={'kind': 'fixed', 'by': 'ali.veli@example.com', 'at': '2026-11-09T14:02:00Z'})
+
+    # when
+    first = pods.run(60)
+    again = pods.run(120)
+    later = pods.run(900)
+
+    # then
+    assert (first, again, later) == (1, 0, 0) and len(puts(t)) == 1 and len(replies(t)) == 1
+    rows = texts(puts(t)[0][3])
+    assert any('Cart is slow.' in x and 'Resolved as fixed by Ali Veli' in x for x in rows) and not any(x.startswith(HEADS) and 'Cart' not in x for x in rows)
+    text = replies(t)[0][3]
+    assert text['replyToId'] == ACTIVITY and text['text'].startswith('Ali Veli resolved [#8](') and text['text'].endswith('as fixed.')
     assert store.anomalies.find_one({'_id': KEY}).get('teamsDue') is None
-    assert store.anomalies.find_one({'_id': OTHER}).get('teamsDue') is True
-    store.unmute(KEY)
-    assert store.anomalies.find_one({'_id': KEY})['teamsDue'] is True
+
+
+def test_each_change_of_a_merged_card_is_told_once_and_a_card_that_stopped_firing_is_named_too(store: Store):
+    # given
+    routes, t = merged(store, KID, KID_TWO)
+    pods = Pods(store, routes)
+    pods.run()
+    t.calls.clear()
+
+    # when
+    took(store, KID)
+    pods.run(60)
+    store.mute(KID_TWO, 'noise', None, 'mute')
+    pods.run(120)
+    st = store.load()
+    for a in st['anomalies']:
+        if a['key'] == KID:
+            a.update(status='cleared', clearedAt='2026-11-09T15:00:00Z')
+    store.save(st, None)
+    pods.run(180)
+    pods.run(240)
+
+    # then
+    said_texts = [c[3]['text'] for c in replies(t)]
+    assert len(said_texts) == 3 and said_texts[0].startswith('Ali Veli took [#8](') and said_texts[1].startswith('[#9](') and 'muted' in said_texts[1] and said_texts[2].startswith('[#8](') and 'stopped firing' in said_texts[2]
+
+
+def test_two_pods_tell_a_merged_card_change_once(store: Store):
+    # given
+    routes, t = merged(store, KID)
+    first, second = Pods(store, routes, holder='pod-a'), Pods(store, routes, holder='pod-b')
+    first.run()
+    t.calls.clear()
+    took(store, KID)
+
+    # when
+    one = first.run(60)
+    two = second.run(60)
+    three = second.run(120)
+
+    # then
+    assert (one, two, three) == (1, 0, 0) and len(replies(t)) == 1 and len(puts(t)) == 1
+
+
+def test_a_card_merged_later_or_unmerged_and_merged_again_is_never_told(store: Store):
+    # given
+    routes, t = merged(store)
+    pods = Pods(store, routes)
+    pods.run()
+    t.calls.clear()
+    st = store.load()
+    st['anomalies'].append(open_card(KID, parent=KEY, business=KID_SAID, num=8, triage='progress', owner='ali.veli@example.com', triagedAt='2026-11-09T14:02:00Z'))
+    store.save(st, None)
+    store._teams_due({'_id': KEY})
+
+    # when
+    merged_later = pods.run(60)
+    store.anomalies.update_one({'_id': KID}, {'$unset': {'parent': ''}})
+    store._teams_due({'_id': KEY})
+    unmerged = pods.run(120)
+    store.anomalies.update_one({'_id': KID}, {'$set': {'parent': KEY, 'triage': 'handled', 'resolution': {'kind': 'fixed', 'by': 'ali.veli@example.com', 'at': '2026-11-09T15:00:00Z'}}})
+    store._teams_due({'_id': KEY})
+    again = pods.run(180)
+    quiet = pods.run(240)
+
+    # then
+    assert (merged_later, unmerged, again, quiet) == (0, 0, 0, 0) and t.calls == []
+    assert [e['key'] for e in entries(store)[0]['kids']] == [KID] and entries(store)[0]['kids'][0]['sig'].startswith('resolved_fixed')
+
+
+def test_a_merged_card_changed_before_the_first_look_is_told_and_an_old_post_is_only_taken_stock_of(store: Store):
+    # given
+    routes, t = merged(store, KID, at=NOW)
+    took(store, KID)
+    store.anomalies.update_one({'_id': KID}, {'$set': {'triagedAt': iso_at(NOW + 30)}})
+
+    # when
+    fresh = Pods(store, routes, at=NOW + 60).run()
+    old_routes, old_t = merged(store, KID_TWO, at=NOW - 7200)
+    store.anomalies.update_one({'_id': KID_TWO}, {'$set': {'triage': 'progress', 'owner': 'ali.veli@example.com', 'triagedAt': iso_at(NOW - 3600)}})
+    store._teams_due({'_id': KEY})
+    stale = Pods(store, old_routes, at=NOW + 60).run()
+
+    # then
+    assert fresh == 1 and len(replies(t)) == 1 and replies(t)[0][3]['text'].startswith('Ali Veli took [#8](')
+    assert stale == 0 and replies(old_t) == [] and puts(old_t) == []
+
+
+def test_a_merged_card_reply_that_fails_is_tried_again_and_said_once(store: Store):
+    # given
+    routes, t = merged(store, KID)
+    pods = Pods(store, routes)
+    pods.run()
+    t.calls.clear()
+    took(store, KID)
+    t.later = refused(500)
+
+    # when
+    failed = pods.run(60)
+    t.later = None
+    soon = pods.run(90)
+    done = pods.run(200)
+    after = pods.run(400)
+
+    # then
+    assert failed == 1 and soon == 0 and done == 1 and after == 0
+    assert len([c for c in replies(t) if c[3] and 'took [#8](' in c[3]['text']]) == 1
+
+
+def test_a_merged_card_never_asks_a_route_that_has_no_merged_rows(store: Store):
+    # given
+    unposted = 'log|other-service|ERROR|kid'
+    routes, t = posted(store, open_card(KEY, sev='high'), open_card(unposted, sev='high', parent=KEY, svc='other-service'))
+    pods = Pods(store, routes)
+    took(store, unposted)
+
+    # when
+    done = pods.run()
+
+    # then
+    assert done == 0 and t.calls == [] and 'kids' not in entries(store)[0]
+
+
+def test_a_card_recorded_into_history_keeps_no_post_reference_and_no_bot_marks(store: Store):
+    # given
+    routes, t = posted(store, open_card(KEY, sev='high'))
+    pods = Pods(store, routes)
+    taken(store)
+    pods.run()
+    live = store.anomalies.find_one({'_id': KEY})
+    assert live['teamsPosts'][0]['ref'] and live['teamsPosts'][0]['told'] and live['teamsPosts'][0]['with']
+
+    # when
+    store.record_card(live, 'cleared')
+
+    # then
+    kept = store.card_history.find_one({'key': KEY})['teamsPosts']
+    assert len(kept) == 1 and set(kept[0]) <= {'route', 'at', 'into', 'by', 'plugin', 'fixed', 'ok'}
+    assert kept[0]['route'] == live['teamsPosts'][0]['route'] and kept[0]['at'] == live['teamsPosts'][0]['at'] and kept[0]['ok'] is True
+    assert 'ref' not in str(store.card_history.find_one({'key': KEY})['teamsPosts']) and ACTIVITY not in str(store.card_history.find_one({'key': KEY}))
+    assert len(store.teams_refs(KEY)) == 1
+
+
+def test_a_card_that_leaves_the_state_is_recorded_without_its_post_reference(store: Store):
+    # given
+    routes, t = posted(store, open_card(KEY, sev='high'))
+    st = store.load()
+    st['anomalies'] = []
+
+    # when
+    store.save(st, None)
+
+    # then
+    recorded = store.card_history.find_one({'key': KEY})
+    assert recorded is not None and ACTIVITY not in str(recorded) and all('ref' not in p and 'told' not in p and 'pend' not in p for p in recorded['teamsPosts'])
+
+
+def test_a_history_row_written_before_still_gives_no_reference_to_its_readers(store: Store):
+    # given
+    store.card_history.insert_one({'_id': 'old', 'key': KEY, 'firstSeen': '2026-11-01T10:00:00Z', 'teamsPosts': [{'route': 'bot1', 'at': '2026-11-01T10:00:00Z', 'ok': True, 'ref': {'activity': ACTIVITY}, 'with': [KEY], 'told': {'sig': 'open'}}]})
+
+    # when
+    found = store.past_teams_posts(KEY, '2026-11-09T10:00:00Z')
+
+    # then
+    assert found == [{'route': 'bot1', 'at': '2026-11-01T10:00:00Z', 'ok': True}]
+
+
+def test_two_merged_cards_changing_in_one_minute_are_each_told_once_over_the_next_passes(store: Store):
+    # given
+    routes, t = merged(store, KID, KID_TWO)
+    pods = Pods(store, routes)
+    pods.run()
+    t.calls.clear()
+    took(store, KID)
+    took(store, KID_TWO)
+
+    # when
+    first = pods.run(60)
+    due = store.anomalies.find_one({'_id': KEY}).get('teamsDue')
+    second = pods.run(120)
+    third = pods.run(180)
+
+    # then
+    assert (first, second, third) == (1, 1, 0) and due is True
+    said_texts = sorted(c[3]['text'][:20] for c in replies(t))
+    assert len(replies(t)) == 2 and any('[#8](' in c[3]['text'] for c in replies(t)) and any('[#9](' in c[3]['text'] for c in replies(t))
+    assert store.anomalies.find_one({'_id': KEY}).get('teamsDue') is None and said_texts
+
+
+def test_the_parent_and_a_merged_card_changing_together_are_each_told_once(store: Store):
+    # given
+    routes, t = merged(store, KID)
+    pods = Pods(store, routes)
+    pods.run()
+    t.calls.clear()
+    taken(store)
+    took(store, KID)
+
+    # when
+    first = pods.run(60)
+    second = pods.run(120)
+    third = pods.run(180)
+
+    # then
+    assert (first, second, third) == (1, 1, 0) and len(replies(t)) == 2
+    assert any('[#7](' in c[3]['text'] for c in replies(t)) and any('[#8](' in c[3]['text'] for c in replies(t))
+
+
+def test_marking_a_card_that_is_not_merged_asks_for_no_parent(store: Store, monkeypatch):
+    # given
+    routes, t = posted(store, open_card(KEY, sev='high'))
+    asked = []
+    real = store.anomalies.distinct
+    monkeypatch.setattr(store.anomalies, 'distinct', lambda *a, **k: asked.append(a) or real(*a, **k), raising=False)
+
+    # when
+    store._teams_due({'_id': KEY})
+
+    # then
+    assert asked == [] and store.anomalies.find_one({'_id': KEY})['teamsDue'] is True
