@@ -119,6 +119,7 @@ from skopax.reminders import Reminders
 from skopax import costalert, followup, partmail, tagreport, warndigest, weekdigest
 from skopax.followup import FollowUps
 from skopax import teamsposts
+from skopax.bodylimit import BodyLimit
 from skopax.botauth import BotKeys, fetcher as bot_key_fetcher
 from skopax.teamsbuttons import BODY_MAX as TEAMS_BODY_MAX, Buttons as TeamsButtons, warm_loop as teams_warm_loop
 from skopax.routes import Echo, Refused as RouteRefused, Routes, finished as investigation_finished
@@ -5319,5 +5320,14 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
                                   kick=lambda: investigator.kick(time.time()) if investigator.enabled else None, chat_used=chat_used, base=base_url, feature_on=features.on, registry=registry, plugin_on=plugin_state.enabled)
     app.state.mcp_bridge = mcp_bridge
     mcp_manager = mcpserver.mount(app, mcp_bridge, mcp_auth, on=lambda: features.on('mcp'))
+
+    def body_too_large(scope) -> Response:
+        request = Request(scope)
+        if 'text/html' in request.headers.get('accept', ''):
+            pagetext.use(request.headers.get('cookie', ''), request.headers.get('accept-language', ''))
+            return message_page(msg('form.too_large'), status.HTTP_413_CONTENT_TOO_LARGE, login=False)
+        return JSONResponse({'detail': msg('form.too_large')}, status_code=status.HTTP_413_CONTENT_TOO_LARGE)
+
+    app.add_middleware(BodyLimit, refuse=body_too_large)
 
     return app

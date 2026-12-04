@@ -2,6 +2,22 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.9.2 (2026-12-04)
+
+### Changed
+
+- A card merged into a business post of a Teams bot now keeps that post current: when it is taken, resolved, muted, stops firing or fires again on its own, the post is redrawn (its row shows the status) and one reply in the post's thread names the merged card, once per change even with several pods. Joining or leaving the post is not announced.
+- Every request to the web app is now limited to 2 MiB. A declared Content-Length over the limit is refused with 413 at once, and a streamed or chunked body that grows past it is cut with 413; nothing is processed. API routes answer with a JSON detail, pages with the usual error page. The MCP endpoint (`/mcp`) takes up to 4 MiB; routes with a smaller limit of their own (forms, icons, Teams) keep it. WebSockets and streamed responses are not affected.
+- Updated the OpenAI (3.57.0), Anthropic (2.11.0) and Slack (3.48.0) client libraries.
+
+### Fixed
+
+- The signing-key fetch for a Teams button press now stops at the time the press has left, even when the Bot Framework host hangs; after such a stop no new fetch starts for 30 seconds, and a fetch that really fails is counted as failed.
+- The warm-up of a Teams bot instance starts its backoff over as soon as the instance's configuration changes, so a corrected secret, application ID or tenant ID is tried at the next loop.
+- A card's history record no longer keeps the references of its Teams posts or the marks the bot posts keep.
+- A card on a timed mute is settled once the mute is told and picked up again only when the mute ends, instead of being read every minute.
+- Amazon Bedrock errors are still mapped (credential error codes to a plain code) and scrubbed of the connection's secrets, now without overriding a method the Anthropic SDK marks as final, so SDK updates cannot break it.
+
 ## 0.9.1 (2026-12-04)
 
 ### Added

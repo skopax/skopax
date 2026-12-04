@@ -1,6 +1,6 @@
 [project]
 name = "skopax"
-version = "0.9.1"
+version = "0.9.2"
 license = "AGPL-3.0-only"
 classifiers = ["License :: OSI Approved :: GNU Affero General Public License v3"]
 requires-python = ">=3.15,<3.16"
@@ -11,9 +11,9 @@ dependencies = [
     "pydantic==2.14.3",
     "PyJWT[crypto]==2.15.1",
     "cryptography==50.0.2",
-    "anthropic[vertex]==2.10.0",
-    "openai==3.55.1",
-    "slack_sdk==3.47.0",
+    "anthropic[vertex]==2.11.0",
+    "openai==3.57.0",
+    "slack_sdk==3.48.0",
     "starlette==1.10.0",
     "websockets==17.4",
     "chainlit==2.12.0",

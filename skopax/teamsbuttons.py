@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -125,7 +126,7 @@ class Buttons:
         self.clock = clock
         self.mono = mono
         self.budget = budget
-        self._cold: dict[str, tuple[float, float]] = {}
+        self._cold: dict[str, tuple[float, float, str]] = {}
         self._members: dict[tuple[str, str], tuple[float, dict]] = {}
         self._guard = threading.Lock()
 
@@ -146,14 +147,21 @@ class Buttons:
         now = self.mono()
         self.keys.refresh()
         for plugin, instance, inbound, _, _ in found:
-            if inbound.warm is None or now < self._cold.get(instance.name, (0, 0.0))[1]:
+            if inbound.warm is None:
+                continue
+            seen = fingerprint(instance.info().config)
+            cold = self._cold.get(instance.name)
+            if cold is not None and cold[2] != seen:
+                del self._cold[instance.name]
+                cold = None
+            if cold is not None and now < cold[1]:
                 continue
             answer = self.routes.hook(Route(id='teams-buttons', name=instance.name, plugin=plugin.id, instance=instance.name, tags=frozenset(), mentions=(), link=None), 'warm')
             if answer.get('ok') is True:
                 self._cold.pop(instance.name, None)
                 continue
-            wait = min(WARM_BACKOFF_MAX_S, self._cold.get(instance.name, (0, 0.0))[0] * 2 or WARM_PERIOD_S)
-            self._cold[instance.name] = (wait, now + wait)
+            wait = min(WARM_BACKOFF_MAX_S, (cold[0] if cold is not None else 0) * 2 or WARM_PERIOD_S)
+            self._cold[instance.name] = (wait, now + wait, seen)
         return len(found)
 
     def listening(self) -> list[tuple]:
@@ -393,6 +401,10 @@ class Buttons:
 
     def note_of(self, card: dict, mutes: list, now: float) -> str:
         return self.posts.line_of(card, now) or msg('routes.btn_changed')
+
+
+def fingerprint(config: dict) -> str:
+    return hashlib.sha256(json.dumps(sorted((str(k), str(v)) for k, v in config.items())).encode()).hexdigest()
 
 
 def stamp(value: object) -> float | None:

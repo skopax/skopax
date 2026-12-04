@@ -223,6 +223,24 @@ def scrubbed(value: object, secrets: tuple[str, ...]) -> object:
     return value
 
 
+def cleaned(error: anthropic.APIStatusError, secrets: tuple[str, ...]) -> anthropic.APIStatusError:
+    code = error_code(error)
+    if code in CREDENTIAL_CODES or code in EXPIRED_CODES:
+        return type(error)(code, response=error.response, body={'message': code})
+    return type(error)(scrubbed(error.message, secrets), response=error.response, body=scrubbed(error.body, secrets))
+
+
+def guarded(client, call: Callable[[], object]):
+    try:
+        return call()
+    except anthropic.APIStatusError as e:
+        failed = e
+    held = getattr(client, 'credentials', None)
+    clean = cleaned(failed, held.secrets() if held is not None else ())
+    del failed
+    raise clean from None
+
+
 class Signed(anthropic.AnthropicBedrock):
     def __init__(self, conn: Connection, timeout: float, retries: int, http_client: httpx2.Client, clock: Callable[[], float]):
         super().__init__(aws_region=conn.region, api_key=PLACEHOLDER, base_url=f'https://{host_of(conn.region)}', http_client=http_client, timeout=timeout, max_retries=retries)
@@ -238,13 +256,6 @@ class Signed(anthropic.AnthropicBedrock):
 
     def copy(self, **_):
         raise CredentialError('the connection client is not copied')
-
-    def _make_status_error(self, err_msg: str, *, body: object, response: httpx2.Response):
-        code = response.headers.get(ERROR_HEADER, '').split(':', 1)[0].strip()
-        if code in CREDENTIAL_CODES or code in EXPIRED_CODES:
-            return super()._make_status_error(code, body={'message': code}, response=response)
-        held = self.credentials.secrets()
-        return super()._make_status_error(scrubbed(err_msg, held), body=scrubbed(body, held), response=response)
 
 
 def client_for(conn: Connection, timeout: float = TIMEOUT_S, retries: int = RETRIES, transport: httpx2.BaseTransport | None = None, clock: Callable[[], float] = time.time):
@@ -283,7 +294,7 @@ class BedrockAi(AnthropicAi):
         args = self.turn_args(wired, effort, system, offered, messages, max_tokens, cache_ttl, thinking) | pinned()
         if not offered:
             args.pop('tools')
-        return tracing.generation(self.provider, 'turn', model, system, messages, lambda: self.served(self.client.messages.create(**args), model), tools)
+        return tracing.generation(self.provider, 'turn', model, system, messages, lambda: self.served(guarded(self.client, lambda: self.client.messages.create(**args)), model), tools)
 
     def once_call(self, wired: str, system: str, messages: list[dict], max_tokens: int, effort: str, thinking: str, schema: dict | None) -> dict:
         args = self.once_args(family_of(wired), system, messages, max_tokens, effort, thinking, schema) | {'model': wired} | pinned()
@@ -297,13 +308,13 @@ class BedrockAi(AnthropicAi):
 
         def call() -> Turn:
             try:
-                return self.served(self.client.messages.create(**self.once_call(wired, system, messages, max_tokens, effort, thinking, schema)), model)
+                return self.served(guarded(self.client, lambda: self.client.messages.create(**self.once_call(wired, system, messages, max_tokens, effort, thinking, schema))), model)
             except anthropic.BadRequestError as e:
                 if schema is None or not self.about_format(e):
                     raise
             asked = f'{system}\n\nAnswer with one JSON object only, matching this JSON schema:\n{json.dumps(schema, separators=(",", ":"))}'
             plain = self.once_call(wired, asked, messages, max_tokens, effort, thinking, None)
-            return self.served(self.client.messages.create(**plain), model)
+            return self.served(guarded(self.client, lambda: self.client.messages.create(**plain)), model)
         return tracing.generation(self.provider, 'once', model, system, messages, call)
 
     def about_format(self, error: anthropic.BadRequestError) -> bool:
@@ -355,7 +366,7 @@ def stops_test(error: BaseException) -> bool:
 def ask(client, model: Model, text: str, extra: dict, tokens: int):
     wired = {'model': model.bedrock_id, 'max_tokens': tokens, 'messages': [{'role': 'user', 'content': text}]} | extra
     try:
-        return turn_of(client.messages.create(**wired), model.id), None
+        return turn_of(guarded(client, lambda: client.messages.create(**wired)), model.id), None
     except Exception as e:
         return None, e
 

@@ -1,3 +1,5 @@
+import logging
+import threading
 import time
 
 import jwt
@@ -397,3 +399,125 @@ def test_the_default_fetch_does_not_follow_redirects():
 
     # then
     assert refused.value.code == 302 and botauth.FETCH_TIMEOUT_S <= 3
+
+
+class Stuck(Feed):
+    def __init__(self, *keys: dict, fail: Exception | None = None):
+        super().__init__(*keys)
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.fail = fail
+
+    def __call__(self, url: str, timeout: float | None = None) -> dict:
+        self.entered.set()
+        assert self.release.wait(10)
+        if self.fail is not None:
+            raise self.fail
+        return super().__call__(url, timeout)
+
+
+def test_a_cold_fetch_that_hangs_is_cut_at_the_remaining_time_and_is_not_counted_as_a_failure(caplog):
+    # given
+    feed = Stuck()
+    keys = BotKeys(fetch=feed)
+    started = time.monotonic()
+
+    # when
+    with caplog.at_level(logging.WARNING, logger='skopax.botauth'):
+        reason = reason_of(lambda: verify(token(APP), [APP], SERVICE, keys, 0.5))
+    spent = time.monotonic() - started
+    feed.release.set()
+
+    # then
+    assert reason == 'deadline' and spent < 1.5
+    assert keys.failing is False and keys.tried_at is None and caplog.records == []
+
+
+def test_a_hung_fetch_that_later_ends_in_an_error_counts_as_a_failure_with_the_normal_retry_window(caplog):
+    # given
+    clock = [1000.0]
+    feed = Stuck(fail=Unreachable('slow'))
+    keys = BotKeys(fetch=feed, clock=lambda: clock[0])
+
+    # when
+    with caplog.at_level(logging.WARNING, logger='skopax.botauth'):
+        reason_of(lambda: verify(token(APP), [APP], SERVICE, keys, 0.5))
+        feed.release.set()
+        for _ in range(100):
+            if not keys.loading:
+                break
+            time.sleep(0.05)
+
+    # then
+    assert keys.failing is True and keys.tried_at == 1000.0 and len(caplog.records) == 1
+
+
+def test_after_an_abort_no_new_fetch_starts_for_a_short_while_whoever_asks():
+    # given
+    clock = [1000.0]
+    feed = Stuck()
+    keys = BotKeys(fetch=feed, clock=lambda: clock[0])
+    reason_of(lambda: verify(token(APP), [APP], SERVICE, keys, 0.5))
+    feed.release.set()
+    for _ in range(100):
+        if not keys.loading:
+            break
+        time.sleep(0.05)
+    keys.loaded_at = None
+    keys.keys = {}
+    keys.tried_at = None
+    fetched = len(feed.calls)
+
+    # when
+    clock[0] += botauth.ABORT_COOLDOWN_S - 1
+    held = reason_of(lambda: verify(token(APP), [APP], SERVICE, keys, 2.0))
+    during = len(feed.calls)
+    clock[0] += 2
+    claims = verify(token(APP), [APP], SERVICE, keys, 2.0)
+
+    # then
+    assert held == 'key' and during == fetched and claims['aud'] == APP and len(feed.calls) == fetched + 2
+
+
+def test_a_hung_fetch_that_later_succeeds_warms_the_keys_for_the_next_request():
+    # given
+    feed = Stuck()
+    keys = BotKeys(fetch=feed)
+    reason_of(lambda: verify(token(APP), [APP], SERVICE, keys, 0.5))
+
+    # when
+    feed.release.set()
+    for _ in range(100):
+        if keys.loaded_at is not None:
+            break
+        time.sleep(0.05)
+    claims = verify(token(APP), [APP], SERVICE, keys, 0.3)
+
+    # then
+    assert claims['aud'] == APP and keys.failing is False
+
+
+def test_the_first_cold_fetch_is_cut_at_the_remaining_time_and_none_is_started_without_any():
+    # given
+    feed = Feed()
+    keys = BotKeys(fetch=feed)
+
+    # when
+    nothing = reason_of(lambda: verify(token(APP), [APP], SERVICE, keys, 0.1))
+    claims = verify(token(APP), [APP], SERVICE, keys, 2.0)
+
+    # then
+    assert nothing == 'key' and feed.timeouts and all(t is not None and t <= 2.0 for t in feed.timeouts) and claims['aud'] == APP
+
+
+def test_a_real_failure_inside_the_budget_still_counts():
+    # given
+    feed = Stuck(fail=Unreachable('down'))
+    feed.release.set()
+    keys = BotKeys(fetch=feed)
+
+    # when
+    reason = reason_of(lambda: verify(token(APP), [APP], SERVICE, keys, 2.0))
+
+    # then
+    assert reason == 'key' and keys.failing is True and keys.tried_at is not None
