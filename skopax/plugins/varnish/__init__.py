@@ -73,7 +73,7 @@ PLUGIN = Plugin(
     ),
     id=ID, name='Varnish', version='0.1.0', category='web',
     description='Varnish cache hit ratio against the day and the week before, health of the Varnish exporter metrics, and a daily list of the paths that miss the cache most, read from Varnish logs in Elasticsearch, from a Prometheus that scrapes the Varnish exporter, or both.',
-    icon='icon.svg', author='Skopax', licence='AGPL-3.0-only', core='>=0.1,<0.9', edition='community',
+    icon='icon.svg', author='Skopax', licence='AGPL-3.0-only', core='>=0.1,<0.10', edition='community',
     uses=('elasticsearch', 'prometheus'),
     fields=(Field('elasticsearch', 'Elasticsearch', 'instance', choices=('elasticsearch',),
                   help='The Elasticsearch instance that holds the Varnish logs. Set this, Prometheus, or both; with both, the logs decide the hit ratio.'),

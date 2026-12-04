@@ -913,7 +913,8 @@ function stoppedText(a) { return a.live !== false && a.status === 'cleared' ? cl
 function stoppedShort(a) {
   var d = a.clearedAt ? new Date(a.clearedAt) : null;
   if (!d || isNaN(d)) return clearedWord(a, true);
-  return 'Stopped ' + (d.toDateString() === new Date().toDateString() ? hm(a.clearedAt) : dayMonth(d));
+  var when = d.toDateString() === new Date().toDateString() ? hm(a.clearedAt) : dayMonth(d), pack = txPack();
+  return tx('Stopped {0}').replace('{0}', function () { return pack ? txNames(when, pack) : when; });
 }
 function stoppedMark(a) {
   var t = stoppedText(a);
@@ -1440,12 +1441,11 @@ function renderBoard(root, groups) {
     var body = el('div', 'bcol-body');
     if (!list.length) body.appendChild(el('p', 'bcol-empty', esc(BOARD_EMPTY[c[0]])));
     if (list.length <= BOARD_SHOWN + 1) delete BOARD_FULL[c[0]];
-    else if (BOARD_FULL[c[0]] > list.length) BOARD_FULL[c[0]] = list.length;
-    var all = list.length <= BOARD_SHOWN + 1, held = list.findIndex(function (a) { return a.key === DRAWER; });
+    var all = list.length <= BOARD_SHOWN + 1, heldAt = list.findIndex(function (a) { return a.key === DRAWER; });
     var count = all ? list.length : Math.min(list.length, BOARD_FULL[c[0]] || BOARD_SHOWN);
-    var extra = !all && held >= count ? held : -1;
-    list.slice(0, count).forEach(function (a) { body.appendChild(tileFor(a, nextTiles)); });
-    if (extra >= 0) body.appendChild(tileFor(list[extra], nextTiles));
+    var extra = !all && heldAt >= count ? heldAt : -1;
+    list.slice(0, count).forEach(function (a) { var n = tileFor(a, nextTiles); delete n.dataset.held; body.appendChild(n); });
+    if (extra >= 0) { var tail = tileFor(list[extra], nextTiles); tail.dataset.held = '1'; body.appendChild(tail); }
     var left = list.length - count - (extra >= 0 ? 1 : 0), step = Math.min(BOARD_STEP, left);
     var more = null, fewer = null;
     if (left > 0) {
@@ -1808,6 +1808,12 @@ function closeDrawer() {
   cardUrlOff(key);
   var t = root && [].filter.call(root.querySelectorAll('.tile'), function (x) { return x.dataset.key === key; })[0];
   if (root) root.querySelectorAll('.tile.on').forEach(function (x) { x.classList.remove('on'); });
+  if (t && t.dataset.held) {
+    var colEl = t.closest('.bcol'), prev = t.previousElementSibling;
+    BOARD_FOCUS = {col: colEl && colEl.dataset.col, kind: prev && prev.classList.contains('tile') ? 'tile' : 'more', key: prev && prev.dataset.key};
+    setFilter(filter);
+    return;
+  }
   if (t) (t.querySelector('.tile-open') || t).focus();
 }
 var CARD_URL = null;

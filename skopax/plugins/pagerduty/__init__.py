@@ -135,7 +135,7 @@ PLUGIN = Plugin(
         docs='https://docs.pagerduty.com/account-admin/api-access-keys', docs_label='PagerDuty: API access keys',
     ),
     id=ID, name=NAME, version='0.1.0', category='alerts', description='Shows who is on call for the service of a card and lets an operator page them from the card, after a confirm.', icon='icon.svg',
-    author='Skopax', licence='AGPL-3.0-only', core='>=0.5,<0.9', edition='community',
+    author='Skopax', licence='AGPL-3.0-only', core='>=0.5,<0.10', edition='community',
     capabilities=Capabilities(hosts=('api.pagerduty.com', 'events.pagerduty.com', 'api.eu.pagerduty.com', 'events.eu.pagerduty.com'), secrets=('api-key', 'integration-keys')),
     client=build,
     fields=(Field('region', 'Region', 'choice', default='us', choices=('us', 'eu'), choice_labels={'us': 'US (pagerduty.com)', 'eu': 'EU (eu.pagerduty.com)'},

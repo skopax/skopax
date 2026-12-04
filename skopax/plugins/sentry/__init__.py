@@ -99,7 +99,7 @@ def links(card: dict, info: InstanceInfo) -> list[dict] | None:
 
 PLUGIN = Plugin(
     id=ID, name=NAME, version='0.1.0', category='alerts', description='New, regressed and surging Sentry issues as cards, and Sentry issues and releases for the investigator, read only.',
-    icon='icon.svg', author='Skopax', licence='AGPL-3.0-only', core='>=0.1,<0.9', edition='community',
+    icon='icon.svg', author='Skopax', licence='AGPL-3.0-only', core='>=0.1,<0.10', edition='community',
     capabilities=Capabilities(hosts=('@url',), secrets=('token',)),
     fields=(Field('url', 'URL', 'url', required=True, default=DEFAULT_URL, ui=True, help='Address of Sentry: https://sentry.io, or your self-hosted Sentry. Its API is read under /api/0.'),
             Field('organization', 'Organization slug', 'text', required=True, check=check_slug, help='The organization slug in your Sentry address, such as my-org.'),

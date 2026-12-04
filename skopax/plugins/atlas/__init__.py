@@ -93,7 +93,7 @@ PLUGIN = Plugin(
     ),
     id=PASS, name=NAME, version='0.1.0', category='alerts',
     description='A card for each open MongoDB Atlas alert, and read tools for clusters, alerts and Performance Advisor slow queries and suggested indexes.',
-    icon='icon.svg', author='Skopax', licence='AGPL-3.0-only', core='>=0.5,<0.9', edition='community', capabilities=Capabilities(hosts=API_HOSTS, secrets=('client-secret',)),
+    icon='icon.svg', author='Skopax', licence='AGPL-3.0-only', core='>=0.5,<0.10', edition='community', capabilities=Capabilities(hosts=API_HOSTS, secrets=('client-secret',)),
     fields=(Field('region', 'Region', 'choice', required=True, default=DEFAULT_REGION, choices=tuple(REGIONS), choice_labels=REGION_LABELS,
                   help='Atlas, or Atlas for Government if your organization is on cloud.mongodbgov.com. Skopax reads only the API of that host.'),
             Field('client-id', 'Client ID', 'text', required=True, help='The client id of an Atlas service account.'),

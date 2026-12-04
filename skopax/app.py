@@ -66,7 +66,7 @@ from skopax.postdeploy import JOB_OFFSET as POSTDEPLOY_OFFSET, JOB_PERIOD as POS
 from skopax.attach import Attacher
 from skopax.autosend import AutoSend, Fallback, PostNow, fresh as fresh_cards, kept as kept_text, waiting as auto_send_waiting
 from skopax.config import EMBED_MODEL, MCP_CLIENT_ID, ConfigurationError, Settings
-from skopax.contract import CodeHost, OrgPack, SourceDown
+from skopax.contract import CodeHost, OrgPack, ReadError, SourceDown
 from skopax import engine
 from skopax.engine import Applied, PassResult, apply, draft_current, iso as epoch_iso, new_pushes
 from skopax.enrich import Enricher
@@ -118,6 +118,7 @@ from skopax.versioncheck import OFFSET_S as VERSION_OFFSET, PERIOD_S as VERSION_
 from skopax.reminders import Reminders
 from skopax import costalert, followup, partmail, tagreport, warndigest, weekdigest
 from skopax.followup import FollowUps
+from skopax import teamsposts
 from skopax.routes import Echo, Refused as RouteRefused, Routes, finished as investigation_finished
 from skopax.models import NoticeMailIn, RouteSendIn, SsoIn, SsoTestIn, TestMailIn
 from skopax.mailtrial import MailTrials, PER_HOUR as TRIALS_PER_HOUR
@@ -147,6 +148,7 @@ from skopax.ai import Clients, bedrock_ai, compat_ai, vertex_ai, route as ai_rou
 from skopax.aikey import AiConnections, AiKey, InvalidKey, TestBusy, UnknownConnection
 from skopax.vertexkey import VertexConnections
 from skopax.bedrockkey import BedrockConnections
+from skopax.bounded import HOOK_TIMEOUT_S, Bound, TimedOut
 from skopax.remote import Transport
 from skopax.sessions import LOGIN_KIND, SESSION_KIND, Sessions, User, role_at_least, session_secret
 from skopax.roles import Resolvers, role_map
@@ -788,6 +790,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
 
     def slack_name(email: str) -> str:
         return user_name(email) or slack_ids.name_now(email)
+
+    teams_posts = teamsposts.TeamsPosts(store, routes, name_of=user_name)
 
     def post_check() -> Callable[[str], str | None]:
         hosts = allowed_link_hosts(settings, runtime.org()['link_hosts'] + runtime.ui_hosts())
@@ -1561,6 +1565,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         Job(CUSTOM_CHECKS, CUSTOM_CHECKS_PERIOD, CUSTOM_CHECKS_OFFSET, custom_checks.run_once, custom_checks.enabled),
         Job(SLO_PASS, SLO_PERIOD, SLO_OFFSET, slos.run_once, slos.enabled),
         Job('route-holds', ROUTE_HOLDS_PERIOD, ROUTE_HOLDS_OFFSET, routes.release, lambda: routes.enabled),
+        Job(teamsposts.RUN, teamsposts.PERIOD, teamsposts.OFFSET, teams_posts.run_once, lambda: routes.enabled),
         Job(tagreport.RUN, tagreport.PERIOD, tagreport.OFFSET, tag_report.run_once, lambda: tag_report.scheduled),
         Job(warndigest.RUN, warndigest.PERIOD, warndigest.OFFSET, warn_digest.run_once, lambda: warn_digest.scheduled),
         Job(costalert.RUN, costalert.PERIOD, costalert.OFFSET, cost_alert.run_once, lambda: cost_alert.scheduled),
@@ -3114,9 +3119,9 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     def chat_used(by: str) -> int:
         return store.count_actions('ask', iso(dt.datetime.fromtimestamp(clocks.midnight(time.time()), dt.timezone.utc)), source='chat', by=by)
 
-    def chat_card_of(card: dict) -> dict:
+    def chat_card_of(card: dict, rules: list | None = None) -> dict:
         note = card.get('note') or {}
-        mute = card_posts.mute_of(card['key'])
+        mute = card_posts.mute_of(card['key'], rules)
         out = {'key': card['key'], 'num': card.get('num'), 'svc': card.get('svc'), 'label': card.get('label'), 'title': f"{card.get('svc') or '-'} / {card.get('label') or '?'}",
                'status': card.get('status'), 'sev': card.get('sev'), 'what': card.get('what'), 'next': card.get('recommend'), 'note': note.get('text') if isinstance(note, dict) else None,
                'owner': card.get('owner'), 'ticket': card.get('ticket'), 'closed': True if card_closed(card, mute) else None, 'muted': mute}
@@ -3124,12 +3129,13 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
 
     def chat_view(chat: dict) -> dict:
         cards = []
+        rules = card_posts.mute_rules() if chat.get('cards') else []
         for k in chat.get('cards') or []:
             try:
                 card = store.anomaly(k)
             except NotFound:
                 continue
-            cards.append(chat_card_of(card))
+            cards.append(chat_card_of(card, rules))
         messages = [m | {'answer': redact(m['answer'])} if m.get('answer') else m for m in chat.get('messages') or []]
         return chat | {'cards': cards, 'messages': messages, 'halted': investigator.why_halted(time.time()) if chat.get('pending') else None}
 
@@ -4622,6 +4628,30 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             return {'ok': True, 'text': msg('mailserver.test_sent_plain', address=noticemail.masked(address))}
         return {'ok': True, 'text': msg('mailserver.test_sent', address=noticemail.masked(address), reply=noticemail.scrub(reply, address))}
 
+    download_bound = Bound('download')
+
+    @app.get('/api/admin/plugins/{plugin_id}/instances/{name}/downloads/{download_id}')
+    def get_admin_plugin_download(plugin_id: str, name: str, download_id: Annotated[str, PathParam(max_length=40)], by: Annotated[str, Depends(require_admin)]) -> Response:
+        plugin = plugin_usable(plugin_id)
+        item = next((d for d in plugin.downloads if d.id == download_id), None)
+        if item is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, msg('integrations.download_none', download=download_id[:40]))
+        held = instances.fresh(plugin.id, name)
+        if held is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, msg('instances.unknown', name=name))
+        built = runtime.context(plugin, held, time.time())
+        try:
+            data = download_bound.call((plugin.id, name, item.id), lambda: item.build(built), HOOK_TIMEOUT_S)
+        except ReadError as e:
+            raise HTTPException(status.HTTP_409_CONFLICT, e.message) from None
+        except TimedOut:
+            log.warning('%s', msg('integrations.download_slow_log', plugin=plugin.id, download=item.id))
+            raise HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, msg('integrations.download_slow')) from None
+        except Exception as e:
+            log.warning('%s', msg('integrations.download_failed_log', plugin=plugin.id, download=item.id, error=kind(e)))
+            raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, msg('integrations.download_failed')) from None
+        return Response(data, media_type=item.media_type, headers={'Content-Disposition': f'attachment; filename="{item.filename}"', 'Cache-Control': 'no-store'})
+
     @app.delete('/api/admin/plugins/{plugin_id}/instances/{name}', status_code=status.HTTP_204_NO_CONTENT)
     def delete_admin_instance(plugin_id: str, name: str, by: Annotated[str, Depends(require_admin)]) -> Response:
         plugin = plugin_loaded(plugin_id)
@@ -4686,7 +4716,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
                                              off_checks=body.offChecks,
                                              tester=mcptools_routes.tester(mcptools_deps) if plugin_id == MCPTOOLS_ID else None)
             if plugin.outbound is not None and body.name and tested.get('ok') is True:
-                routes.reset(plugin.id, body.name, body.values.get(plugin.outbound.link_field) if plugin.outbound.link_field else None)
+                routes.reset(plugin.id, body.name, (plugin.outbound.link_value(body.values) or None) if plugin.outbound.link_field else None)
             return tested
         except InvalidInstance as e:
             raise FieldRefused(e.field, e.args[0]) from None

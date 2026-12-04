@@ -10,6 +10,7 @@ import threading
 import time
 import tracemalloc
 from pathlib import Path
+from time import monotonic
 
 from skopax import __version__
 
@@ -24,6 +25,8 @@ NAME_PART = re.compile(r'[-_ :.]*\d+')
 NAME_LIMIT = 80
 TYPE_LIMIT = 120
 WAIT_SECONDS = 10.0
+WAITERS = 2
+REPORT_KEPT_S = 5.0
 STARTED = time.time()
 
 
@@ -135,14 +138,26 @@ class Tracker:
         self.started_at: float | None = None
         self.stop_at: float | None = None
         self.generation = 0
+        self.waiting = 0
+        self.gate = threading.Lock()
+        self.kept: dict | None = None
+        self.kept_at = 0.0
 
     def acquire(self) -> None:
         if not self.work.acquire(blocking=False):
             raise Busy()
 
     def wait(self) -> None:
-        if not self.work.acquire(timeout=WAIT_SECONDS):
-            raise Busy()
+        with self.gate:
+            if self.waiting >= WAITERS:
+                raise Busy()
+            self.waiting += 1
+        try:
+            if not self.work.acquire(timeout=WAIT_SECONDS):
+                raise Busy()
+        finally:
+            with self.gate:
+                self.waiting -= 1
 
     def tracking(self) -> dict:
         on = tracemalloc.is_tracing()
@@ -154,8 +169,12 @@ class Tracker:
                        'autoStopAt': self.stop_at and stamp(self.stop_at), 'frames': tracemalloc.get_traceback_limit(), 'tracedBytes': current, 'tracedPeakBytes': peak}
 
     def report(self) -> dict:
+        kept = self.kept
+        if kept is not None and tracemalloc.is_tracing() and monotonic() - self.kept_at < REPORT_KEPT_S:
+            return dict(kept)
         self.acquire()
         try:
+            self.kept = None
             facts = {'host': host(), 'pid': os.getpid(), 'version': __version__, 'startedAt': stamp(STARTED), 'uptimeSeconds': int(time.time() - STARTED),
                      'process': process_memory(), 'threads': thread_groups(), 'gc': census(), 'tracking': self.tracking(), 'sites': [], 'growth': []}
             if tracemalloc.is_tracing():
@@ -167,6 +186,7 @@ class Tracker:
                 if self.baseline is not None:
                     facts['growth'] = growth(snapshot, self.baseline)
                 del snapshot
+                self.kept, self.kept_at = dict(facts), monotonic()
             return facts
         finally:
             self.work.release()
@@ -176,6 +196,7 @@ class Tracker:
             self.timer.cancel()
         self.generation += 1
         mark = self.generation
+        self.kept = None
         self.stop_at = time.time() + minutes * MINUTE
         self.timer = threading.Timer(minutes * MINUTE, self.expire, args=(mark,))
         self.timer.daemon = True
@@ -196,6 +217,7 @@ class Tracker:
     def free(self) -> None:
         self.baseline = None
         self.baseline_at = None
+        self.kept = None
 
     def start(self, frames: int, minutes: int) -> tuple[dict, bool]:
         self.wait()
@@ -240,6 +262,7 @@ class Tracker:
                 raise NotTracking()
             self.baseline = tracemalloc.take_snapshot()
             self.baseline_at = time.time()
+            self.kept = None
             return self.tracking()
         finally:
             self.work.release()

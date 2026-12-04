@@ -534,7 +534,7 @@ def test_admins_add_test_send_and_remove_routes_in_integrations_and_never_see_a_
 
     # then
     assert (no_hook.status_code, bad_name.status_code) == (422, 422)
-    assert added['values'] == {'tags': 'seo'} and added['secrets'] == {'webhook': {'set': True, 'from': None}}
+    assert added['values'] == {'tags': 'seo', 'method': 'webhook'} and added['secrets'] == {'webhook': {'set': True, 'from': None}, 'client-secret': {'set': False, 'from': None}}
     assert moved.json()['instance']['values']['min-sev'] == 'warn'
     assert tested.json()['ok'] is True and t.calls[0][0] == SEO
     assert sent.json() == {'ok': True, 'sent': ['teams/tech']} and t.calls[1][0] == TECH

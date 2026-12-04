@@ -202,6 +202,14 @@ def target_of(raw: object) -> str:
     return ' '.join(sorted(set(str(raw or '').lower().replace(',', ' ').split())))
 
 
+def covers_of(message: dict) -> list[str]:
+    if message.get('kind') == 'card':
+        keys = [r.get('key') for r in message.get('cards') or [] if isinstance(r, dict)]
+    else:
+        keys = [(message.get('card') or {}).get('key')]
+    return [k for k in keys if isinstance(k, str) and k]
+
+
 def reason_of(answer: dict) -> str | None:
     given = answer.get('reason')
     if not isinstance(given, str):
@@ -314,7 +322,7 @@ def route_of(plugin, item) -> Parsed:
     values = item.info().config
     link = None
     if hook.link_field:
-        raw = str(values.get(hook.link_field) or '').strip()
+        raw = hook.link_value(values)
         if not sendable(raw):
             return Parsed(None, msg('integrations.route_link'), (), 0)
         link = link_of(raw)
@@ -359,6 +367,7 @@ class Routes:
         self._sent_lock = threading.Lock()
         self._sent_text: dict[tuple[str, str], str] = {}
         self._collect = threading.local()
+        self._sent = threading.local()
         self.autostart = autostart
         self.echo: Echo | None = None
         self.echo_budget = ECHO_PASS_S
@@ -428,6 +437,7 @@ class Routes:
             ids = {r.id for r in live}
             for route_id, row in rows.items():
                 if route_id not in ids and not row.get('gone'):
+                    self.store.route_retry_done([route_id, route_id + FIXED])
                     self.store.route_since_gone(route_id)
             rows = self.store.route_since()
         except Exception as e:
@@ -677,7 +687,7 @@ class Routes:
         info = given.get('kind') == tags.INFO
         why_line = [{'role': 'why', 'label': msg('routes.why'), 'text': why}] if why else []
         said_line = [{'role': 'info' if info else 'recommended', 'label': msg('routes.info' if info else 'routes.recommended'), 'text': unlinked(said(card))}]
-        rows = [{'text': unlinked(said(k)), 'page': page_of(k), 'number': number(k), 'link': card_url(base, k['key'], number(k)) if number(k) else ''} for k in list(kids)[:MAX_CARDS]]
+        rows = [{'key': k.get('key'), 'text': unlinked(said(k)), 'page': page_of(k), 'number': number(k), 'link': card_url(base, k['key'], number(k)) if number(k) else ''} for k in list(kids)[:MAX_CARDS]]
         return self._message('info' if info else 'action', msg('routes.title', label=label), card, mention, text=unlinked(said(card)), why=why,
                              urgent=card.get('sev') == 'crit', teams=list(teams), kids=rows, lines=said_line + why_line if info else why_line + said_line)
 
@@ -700,12 +710,14 @@ class Routes:
     def post(self, route: Route, message: dict) -> bool:
         return self.attempt(route, message) is None
 
-    def attempt(self, route: Route, message: dict) -> str | None:
+    def attempt(self, route: Route, message: dict, covers: list[str] | None = None) -> str | None:
         target = self._target(route)
         if target is None:
             log.warning('route %s post skipped: %s', route.id, GONE)
             return GONE
         plugin, found = target
+        self._sent.ref = None
+        self._sent.covers = None
         ctx = self.runtime.context(plugin, found, self.clock())
         started = time.monotonic()
         try:
@@ -718,6 +730,8 @@ class Routes:
         except Exception as e:
             return self._failed(route, kind(e))
         if isinstance(answer, dict) and answer.get('ok') is True:
+            self._sent.ref = answer.get('ref')
+            self._sent.covers = covers if covers is not None else covers_of(message)
             self._outcome(route, reason_of(answer))
             self._remember(route.id, message)
             return None
@@ -726,6 +740,82 @@ class Routes:
         if isinstance(answer, dict) and answer.get('retry') is False:
             return self._failed(route, Final(reason))
         return self._failed(route, Waiting(reason) if isinstance(answer, dict) and answer.get('progress') is True else reason)
+
+    def hook(self, route: Route, name: str, *args) -> dict:
+        target = self._target(route)
+        if target is None:
+            return {'ok': False, 'status': 0, 'reason': GONE, 'retry': False}
+        plugin, found = target
+        call = getattr(plugin.outbound, name, None)
+        if call is None:
+            return {'ok': False, 'status': 0, 'reason': GONE, 'retry': False}
+        ctx = self.runtime.context(plugin, found, self.clock())
+        started = time.monotonic()
+        try:
+            answer = self._bound.call((route.plugin, route.instance), lambda: call(ctx, *args), self.timeout)
+        except TimedOut as e:
+            return {'ok': False, 'status': 0, 'reason': BUSY if time.monotonic() - started < self.timeout else kind(e)}
+        except Exception as e:
+            return {'ok': False, 'status': 0, 'reason': kind(e)}
+        return answer if isinstance(answer, dict) else {'ok': False, 'status': 0, 'reason': 'no usable answer'}
+
+    def can_follow(self, route: Route) -> bool:
+        target = self._target(route)
+        return target is not None and target[0].outbound.update is not None and target[0].outbound.reply is not None
+
+    def card_mark(self, card: dict) -> str:
+        n = number(card)
+        return f'[#{n}]({card_url(self._base(), card["key"], n)})' if n else f'[{msg("routes.bot_card_word")}]({card_url(self._base(), card["key"], None)})'
+
+    def redraw_message(self, route: Route, key: str, with_keys: list[str], line_of) -> dict | None:
+        try:
+            card = self.store.anomaly(key)
+        except NotFound:
+            return None
+        if route.business:
+            found = teams_of(card, route.tags)
+            kids = self.kids(card, [])
+            out = self.business_message(card, ', '.join(found) or route.label, route.mentions, kids, found) | {'quiet': True}
+            out['status'] = line_of(card, True)
+            for row in out['kids']:
+                mine = next((k for k in kids if k.get('key') == row.get('key')), None)
+                line = line_of(mine, False) if mine is not None else ''
+                if line:
+                    row['status'] = line
+            return out
+        cards = []
+        for k in dict.fromkeys(with_keys or [key]):
+            try:
+                cards.append(card if k == key else self.store.anomaly(k))
+            except NotFound:
+                continue
+        label = (', '.join(teams_of(card, route.tags)) or route.label) if route.tagged else route.title
+        out = self.cards_message(cards, route.mentions, label) | {'quiet': True}
+        for row in out['cards']:
+            mine = next((c for c in cards if c.get('key') == row.get('key')), None)
+            line = line_of(mine, mine is card) if mine is not None else ''
+            if line:
+                row['status'] = line
+        return out
+
+    def fixed_reply(self, route: Route, card: dict, message: dict) -> str | None:
+        if not self.can_follow(route):
+            return self.attempt(route, message)
+        held = [p for p in self.store.teams_refs(card['key']) if p.get('route') == route.instance and not p.get('fixed') and card['key'] in (p.get('with') or [card['key']])]
+        if not held:
+            return self.attempt(route, message)
+        text = msg('routes.bot_fixed_reply', text=message.get('text') or '', card=self.card_mark(card))
+        answer = self.hook(route, 'reply', held[-1]['ref'], text)
+        if answer.get('ok') is True:
+            self._outcome(route, reason_of(answer))
+            self._sent.ref = None
+            self._sent.covers = None
+            return None
+        status = answer.get('status')
+        reason = reason_of(answer) or (f'HTTP {status}' if isinstance(status, int) and not isinstance(status, bool) and status > 0 else 'no usable answer')
+        if answer.get('retry') is False:
+            return self._failed(route, Final(reason))
+        return self._failed(route, reason)
 
     @contextlib.contextmanager
     def _collecting(self):
@@ -888,9 +978,17 @@ class Routes:
             log.warning('route post of %s to %s not claimed: %s', card['key'], route.id, kind(e))
         return False
 
-    def delivered(self, card: dict, post: dict) -> None:
+    def last_ref(self) -> object:
+        return getattr(self._sent, 'ref', None)
+
+    def last_cover(self) -> list[str] | None:
+        return getattr(self._sent, 'covers', None)
+
+    def delivered(self, card: dict, post: dict, ref: object = None, covers: list[str] | None = None) -> None:
+        if ref is not None and card.get('key') not in (covers or ()):
+            ref, covers = None, None
         try:
-            self.store.teams_delivered(card['key'], post)
+            self.store.teams_delivered(card['key'], post) if ref is None else self.store.teams_delivered(card['key'], post, ref, covers)
         except Exception as e:
             log.warning('route post of %s not marked as delivered: %s', card['key'], kind(e))
 
@@ -1048,13 +1146,14 @@ class Routes:
         posted = set()
         for a in cards:
             mine = [(card, post, r) for card, post, r in claims if card['key'] == a['key']]
-            failed = self.attempt(group[0], build(a))
+            failed = self.fixed_reply(group[0], a, build(a)) if suffix == FIXED else self.attempt(group[0], build(a))
+            ref, covers = self.last_ref(), self.last_cover()
             if failed is None:
                 posted.add(a['key'])
                 self._copy_sent(group[0].id, a['key'], [r.id + suffix for _, _, r in mine])
                 self._done(records, [r.id + suffix for _, _, r in mine], a['key'])
                 for card, post, _ in mine:
-                    self.delivered(card, post)
+                    self.delivered(card, post, ref, covers)
                 continue
             for card, post, r in mine:
                 self.unclaim(card, post)
@@ -1125,7 +1224,7 @@ class Routes:
                     return True
                 if self.ready(a, now):
                     return True
-                if not kept:
+                if not kept and not retrying:
                     self._waits(records, r.id, r.link, a['key'], now, INVESTIGATING)
                 return False
 
@@ -1162,6 +1261,7 @@ class Routes:
         since = (self.marks(self.routes() if live is None else live, now, items) if since is None else since) if routes is None else None
         since = None if isinstance(since, Unread) else since
         for route in chosen:
+            refs = None
             cards = [a for a in items if not a.get('muted') and route.takes(a) and not held(records, route.id, route.link, a['key'], now)] if routes is None else list(items)
             if routes is None:
                 cards = [a for a in cards if self.fresh(since, route, a)]
@@ -1172,17 +1272,22 @@ class Routes:
                 cards = [a for a in cards if a['key'] not in later]
             if route.business:
                 among = ordered(route.tags)
-                answers = [(a, self.attempt(route, self.business_message(a, ', '.join(teams_of(a, among)) or route.label, route.mentions, self.kids(a, items), teams_of(a, among))))
-                           for a in cards]
+                answers, refs = [], {}
+                for a in cards:
+                    kids = self.kids(a, items)
+                    answers.append((a, self.attempt(route, self.business_message(a, ', '.join(teams_of(a, among)) or route.label, route.mentions, kids, teams_of(a, among)),
+                                                    [a['key']] + [k['key'] for k in kids if k.get('key')])))
+                    refs[a['key']] = (self.last_ref(), self.last_cover())
                 cards = [a for a, why in answers if why is None]
                 missed = next((why for _, why in answers if why is not None), None)
             elif cards and routes is None:
                 post = self._stamp(route, by, now)
                 cards = [a for a in cards if self.claim_push(a, route, post)]
                 missed = self.attempt(route, self.cards_message(cards, route.mentions, route.title)) if cards else None
+                ref, covers = self.last_ref(), self.last_cover()
                 for a in cards:
                     if missed is None:
-                        self.delivered(a, post)
+                        self.delivered(a, post, ref, covers)
                     else:
                         self.unclaim(a, post)
                 if missed is not None:
@@ -1204,7 +1309,7 @@ class Routes:
             if missed is not None and failed is not None:
                 failed[route.id] = missed
             if cards:
-                sent[route.id] = self._posted(route, cards, by, now)
+                sent[route.id] = self._posted(route, cards, by, now, refs)
                 for a in cards:
                     self._done(records if routes is None else None, [route.id], a['key'])
         return sent
@@ -1218,10 +1323,14 @@ class Routes:
             else:
                 self._missed(records, route.id, route.link, a['key'], failed, now)
 
-    def _posted(self, route: Route, cards: list[dict], by: str, now: float) -> list[str]:
+    def _posted(self, route: Route, cards: list[dict], by: str, now: float, refs: dict | None = None) -> list[str]:
         for a in cards:
+            ref, covers = (self.last_ref(), self.last_cover()) if refs is None else refs.get(a['key'], (None, None))
+            if ref is not None and a['key'] not in (covers or ()):
+                ref, covers = None, None
             try:
-                self.store.teams_posted(a['key'], self._stamp(route, by, now) | {'ok': True})
+                stamp = self._stamp(route, by, now) | {'ok': True}
+                self.store.teams_posted(a['key'], stamp) if ref is None else self.store.teams_posted(a['key'], stamp, ref, covers)
             except Exception as e:
                 log.warning('route post of %s not recorded on the card: %s', a['key'], kind(e))
         return self.noted(route, cards, by)
@@ -1267,9 +1376,10 @@ class Routes:
             route = known[route_id]
             cards = [card for card, _ in claimed]
             failed = self.attempt(route, self.cards_message(cards, route.mentions, route.title))
+            ref, covers = self.last_ref(), self.last_cover()
             if failed is None:
                 for card, post in claimed:
-                    self.delivered(card, post)
+                    self.delivered(card, post, ref, covers)
                     self._done(records, [route_id], card['key'])
                 self._changed()
                 sent[route_id] = self.noted(route, cards, by)

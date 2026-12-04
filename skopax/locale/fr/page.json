@@ -2251,6 +2251,7 @@
   "Tracing & search": "Tra\u00e7age et recherche",
   "Jira tasks": "T\u00e2ches Jira",
   "Card tags": "\u00c9tiquettes de cartes",
+  "Card keys": "Cl\u00e9s de cartes",
   "Monitor rules": "R\u00e8gles de surveillance",
   "MCP server": "Serveur MCP",
   "Read without login": "Lecture sans connexion",
@@ -2289,6 +2290,7 @@
   "Which model runs": "Quel mod\u00e8le tourne",
   "Switched off": "D\u00e9sactiv\u00e9",
   "Stopped": "Arr\u00eat\u00e9",
+  "Stopped {0}": "Arr\u00eat\u00e9 {0}",
   "Stop and Resume are in the Investigator menu at the top.": "Arr\u00eater et Reprendre sont dans le menu Enqu\u00eateur en haut.",
   "Open the Investigator menu": "Ouvrir le menu Enqu\u00eateur",
   "Guard model": "Mod\u00e8le de garde",
@@ -3114,7 +3116,27 @@
   "It stays in the history and stops being used.": "Il reste dans l\u2019historique et n\u2019est plus utilis\u00e9.",
   "Forget": "Oublier",
   "Window": "P\u00e9riode",
-  "Notice": "Avis"
+  "Notice": "Avis",
+  "Send with": "Envoyer avec",
+  "Application (client) ID": "Id d’application (client)",
+  "Directory (tenant) ID": "Id de répertoire (locataire)",
+  "Channel link": "Lien du canal",
+  "Service URL": "URL du service",
+  "Workflows webhook": "Webhook Workflows",
+  "Azure Bot": "Azure Bot",
+  "A Workflows webhook posts a card and cannot change it later. An Azure Bot posts as a bot in one channel and keeps the card current: it can redraw the card and reply in its thread.": "Un webhook Workflows publie une carte et ne peut pas la modifier ensuite. Un Azure Bot publie en tant que bot dans un canal et garde la carte à jour : il peut la redessiner et répondre dans son fil.",
+  "The application (client) ID of the Azure Bot, a GUID shown on the bot's Configuration page.": "L’id d’application (client) de l’Azure Bot, un GUID affiché sur la page de configuration du bot.",
+  "The directory (tenant) ID of your Microsoft 365 organisation, a GUID; the Azure Bot is single tenant in it.": "L’id de répertoire (locataire) de votre organisation Microsoft 365, un GUID ; l’Azure Bot y est mono-locataire.",
+  "A client secret of the Azure Bot app registration; it is kept secret and expires on the date Azure shows.": "Un secret client de l’inscription d’application de l’Azure Bot ; il est gardé secret et expire à la date indiquée par Azure.",
+  "In Teams choose More options on the channel, then Get link to channel, and paste the address. The bot must be added to that team.": "Dans Teams, choisissez Plus d’options sur le canal, puis Obtenir le lien vers le canal, et collez l’adresse. Le bot doit être ajouté à cette équipe.",
+  "The Microsoft bot service address; empty uses https://smba.trafficmanager.net/teams/. Change it only for a regional or government cloud, such as https://smba.trafficmanager.net/emea/. Only https addresses of Microsoft bot service hosts are accepted.": "L’adresse du service de bots Microsoft ; vide, elle utilise https://smba.trafficmanager.net/teams/. Ne la changez que pour un cloud régional ou gouvernemental, comme https://smba.trafficmanager.net/emea/. Seules les adresses https d’hôtes du service de bots Microsoft sont acceptées.",
+  "Choose how Skopax sends. A Workflows webhook is the simplest; an Azure Bot also keeps each card current and replies in its thread, and needs an Azure admin once.": "Choisissez comment Skopax envoie. Un webhook Workflows est le plus simple ; un Azure Bot garde aussi chaque carte à jour, répond dans son fil et nécessite une fois un administrateur Azure.",
+  "Workflows webhook: in Teams open Workflows and create a flow that receives a webhook request and posts to a channel. Pick the team and channel, then Save. Pick a flow type that lets the Skopax server post.": "Webhook Workflows : dans Teams, ouvrez Workflows et créez un flux qui reçoit une requête webhook et publie dans un canal. Choisissez l’équipe et le canal, puis Enregistrer. Choisissez un type de flux qui laisse le serveur Skopax publier.",
+  "Workflows webhook: copy the flow's HTTP POST URL into Webhook. It is a secret: anyone who has it can post to the channel. The workflow owner must be allowed to post in that channel.": "Webhook Workflows : copiez l’URL HTTP POST du flux dans Webhook. C’est un secret : quiconque l’a peut publier dans le canal. Le propriétaire du flux doit pouvoir publier dans ce canal.",
+  "Azure Bot: in the Azure portal create an Azure Bot, single tenant, add its Microsoft Teams channel, and create a client secret. Copy the application ID, the directory (tenant) ID and the secret into the fields.": "Azure Bot : dans le portail Azure, créez un Azure Bot mono-locataire, ajoutez son canal Microsoft Teams et créez un secret client. Copiez l’id d’application, l’id de répertoire (locataire) et le secret dans les champs.",
+  "Azure Bot: in Teams choose More options on the channel, then Get link to channel, and paste it into Channel link. Save the instance, then download its app package from /api/admin/plugins/teams/instances/NAME/downloads/app-package (admins only).": "Azure Bot : dans Teams, choisissez Plus d’options sur le canal, puis Obtenir le lien vers le canal, et collez-le dans Lien du canal. Enregistrez l’instance, puis téléchargez son paquet d’application depuis /api/admin/plugins/teams/instances/NAME/downloads/app-package (administrateurs seulement).",
+  "Azure Bot: in Teams choose Apps, Manage your apps, Upload an app, and upload the package. Add it to the team that owns the channel; without that the bot is refused with HTTP 403.": "Azure Bot : dans Teams, choisissez Applications, Gérer vos applications, Charger une application, et chargez le paquet. Ajoutez-le à l’équipe propriétaire du canal ; sinon Teams refuse le bot avec HTTP 403.",
+  "Fill in Card tags or Card keys, since a route needs one of them, then choose Test connection. A bot instance posts a test card, updates it and replies in its thread, and says which step failed.": "Renseignez Étiquettes de cartes ou Card keys, car une route en a besoin d’une, puis choisissez Tester la connexion. Une instance de bot publie une carte de test, la met à jour et répond dans son fil, et indique quelle étape a échoué."
  },
  "rules": [
   ["^This pages (.+), who is on call for (.+), about (.+)\\. They are alerted at once\\.$", "Cela alerte $1, d\u2019astreinte pour $2, au sujet de $3. La personne est pr\u00e9venue tout de suite."],
@@ -3237,10 +3259,6 @@
   [
    "^Stopped firing (\\d[^,]*)$",
    "N’émet plus $1"
-  ],
-  [
-   "^Stopped (\\d[^,]*)$",
-   "Arrêté $1"
   ],
   [
    "^Stopped after the event (\\d[^,]*)$",

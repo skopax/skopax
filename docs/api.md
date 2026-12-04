@@ -538,6 +538,7 @@ The index is checked against the running app: a route that is added or removed w
 | DELETE | `/api/admin/plugins/{plugin_id}/instances/{name}` | admin | Delete an instance; answers 204. |
 | POST | `/api/admin/plugins/{plugin_id}/test` | admin | Test a connection with the given values; saves nothing. |
 | POST | `/api/admin/plugins/{plugin_id}/fields/{key}/suggestions` | admin | The values a picker field offers for the given connection values. |
+| GET | `/api/admin/plugins/{plugin_id}/instances/{name}/downloads/{download_id}` | admin | A file a plug-in offers for an instance, such as the Teams app package (`download_id` `app-package`), as an attachment that is never cached. |
 | POST | `/api/admin/plugins/mail-server/instances/{name}/test-mail` | admin | Send one test mail through a saved mail server instance. |
 | POST | `/api/admin/plugins/website/instances/{name}/move-browser` | admin | Move the browser of a website instance to another place. |
 | GET | `/api/admin/mcp-tools/presets` | admin | The ready-made outside MCP server presets. |

@@ -211,8 +211,51 @@ def new_id() -> str:
     return uuid.uuid7().hex
 
 
+REF_KEYS = ('service', 'conversation', 'activity')
+REF_VALUE_MAX = 512
+
+
+WITH_MAX = 50
+
+
+def clean_with(keys: object) -> list[str] | None:
+    if not isinstance(keys, (list, tuple)) or not 0 < len(keys) <= WITH_MAX:
+        return None
+    if any(not isinstance(k, str) or not k or len(k) > REF_VALUE_MAX or not k.isprintable() for k in keys):
+        return None
+    return list(dict.fromkeys(keys))
+
+
+def clean_ref(ref: object) -> dict | None:
+    if not isinstance(ref, dict) or set(ref) != set(REF_KEYS):
+        return None
+    for value in ref.values():
+        if not isinstance(value, str) or not value or len(value) > REF_VALUE_MAX or not value.isascii() or not value.isprintable() or any(ch.isspace() for ch in value):
+            return None
+    return {k: ref[k] for k in REF_KEYS}
+
+
+TEAMS_FLAGS = ('teamsDue', 'teamsSeq')
+TEAMS_OWN = ('teamsPosts', *TEAMS_FLAGS)
+
+
+def quiet_refs(doc: dict) -> dict:
+    posts = doc.get('teamsPosts')
+    if isinstance(posts, list) and any(isinstance(p, dict) and 'ref' in p for p in posts):
+        return {**doc, 'teamsPosts': [{k: v for k, v in p.items() if k != 'ref'} if isinstance(p, dict) else p for p in posts]}
+    return doc
+
+
 def _without_ids(doc: dict) -> dict:
-    return {k: v for k, v in doc.items() if k not in ('_id', 'pos')}
+    return quiet_refs({k: v for k, v in doc.items() if k not in ('_id', 'pos', *TEAMS_FLAGS)})
+
+
+TEAMS_STATE = ('status', 'triage', 'triagedAt', 'owner', 'ownerName', 'assigned', 'resolution', 'muted', 'autoResolvedAt', 'clearedAt')
+TEAMS_SCAN = {f: 1 for f in ('key', 'num', 'teamsPosts', *TEAMS_FLAGS, *TEAMS_STATE, 'triagedBy', 'business', 'tags', 'parent')}
+
+
+def has_ref(doc: dict) -> bool:
+    return any(isinstance(p, dict) and p.get('ref') is not None for p in doc.get('teamsPosts') or [])
 
 
 def chat_guard(guard: dict) -> dict:
@@ -275,6 +318,11 @@ def keep_slack_state(incoming: dict, stored: dict) -> dict:
         out.pop('teamsPosts', None)
     if 'routeEcho' in stored:
         out['routeEcho'] = stored['routeEcho']
+    for f in TEAMS_FLAGS:
+        if f in stored:
+            out[f] = stored[f]
+        else:
+            out.pop(f, None)
     if len(stored.get('fixPosts') or []) > len(incoming.get('fixPosts') or []):
         out['fixPosts'] = stored['fixPosts']
     if (stored.get('tagsAt') or '') > (incoming.get('tagsAt') or ''):
@@ -554,6 +602,7 @@ class Store:
         ttl_index(self.actions, 'expireAt', 0)
         self.actions.create_index([('requestedBy', ASCENDING), ('requestedAt', DESCENDING)])
         self.anomalies.create_index([('pos', ASCENDING)])
+        self.anomalies.create_index([('teamsDue', ASCENDING)], partialFilterExpression={'teamsDue': True})
         self.card_ids.create_index('n', unique=True)
         self.actions.create_index([('status', ASCENDING), ('requestedAt', ASCENDING)])
         self.deploy_reports.create_index([('createdAt', DESCENDING), ('_id', DESCENDING)])
@@ -879,6 +928,8 @@ class Store:
         with self._locked():
             rev, _ = self._claim(None)
             done = self.anomalies.update_one(wanted, {'$set': {'owner': owner, 'assigned': assigned, 'autoAssigned': mark}, '$unset': {'ownerName': ''}}).modified_count == 1
+            if done:
+                self._teams_due({'_id': key})
         return rev if done else None
 
     def jira_auto_state(self) -> dict:
@@ -1119,7 +1170,7 @@ class Store:
     def _write_state(self, state: dict, rev: int, mark: str, loaded: dict | None) -> tuple[list[dict], dict[str, dict], list[dict]]:
         items = state.get('anomalies') or []
         keys = [a['key'] for a in items]
-        stored = {d['_id']: d for d in self.anomalies.find({'_id': {'$in': keys}}, history.STORED_FIELDS)}
+        stored = {d['_id']: d for d in self.anomalies.find({'_id': {'$in': keys}}, {**history.STORED_FIELDS, **TEAMS_SCAN})}
         before = {a['key']: a for a in (loaded or {}).get('anomalies') or []}
         if loaded is None:
             gone = list(self.anomalies.find({'_id': {'$nin': keys}}, history.STORED_FIELDS))
@@ -1128,12 +1179,22 @@ class Store:
             gone = list(self.anomalies.find({'_id': {'$in': dropped}}, history.STORED_FIELDS)) if dropped else []
         for i, a in enumerate(items):
             fresh = {**keep_slack_state(a, stored.get(a['key'], {})), 'pos': i}
-            if loaded is not None and a['key'] in before and a['key'] in stored:
-                diff = changes(without_thread(before[a['key']]), without_thread(fresh))
-                if diff:
-                    self.anomalies.update_one({'_id': a['key']}, diff)
-            else:
+            was = stored.get(a['key'])
+            due = was is not None and has_ref(was) and any(was.get(f) != fresh.get(f) for f in TEAMS_STATE)
+            mine = {k: v for k, v in without_thread(fresh).items() if k not in TEAMS_OWN}
+            if was is None:
                 self.anomalies.replace_one({'_id': a['key']}, {**fresh, '_id': a['key']}, upsert=True)
+                continue
+            if loaded is not None and a['key'] in before:
+                diff = changes({k: v for k, v in without_thread(before[a['key']]).items() if k not in TEAMS_OWN}, mine)
+            else:
+                held = self.anomalies.find_one({'_id': a['key']}) or {}
+                diff = changes({k: v for k, v in without_thread(held).items() if k not in TEAMS_OWN and k != '_id'}, mine)
+            if due:
+                diff.setdefault('$set', {})['teamsDue'] = True
+                diff['$inc'] = {'teamsSeq': 1}
+            if diff:
+                self.anomalies.update_one({'_id': a['key']}, diff)
         if gone:
             self.anomalies.delete_many({'_id': {'$in': [d['_id'] for d in gone]}})
         rest = {k: v for k, v in state.items() if k not in META_OWN}
@@ -1224,7 +1285,8 @@ class Store:
             self.anomalies.update_one({'_id': doc['_id']}, {'$set': {'note': {'text': text, 'at': iso(utc_now())}} | ({'noteBy': by} if by in ('pod', history.PERSON) else {}) | ({'noteFlagged': True} if flagged else {})
                                                         | ({'cause': causes.recorded(cause, doc.get('firstSeen'))} if cause else {})}
                                       | ({'$unset': unset} if unset else {}))
-            self.anomalies.update_one({'_id': doc['_id'], 'triage': {'$nin': kept}}, dived)
+            if self.anomalies.update_one({'_id': doc['_id'], 'triage': {'$nin': kept}}, dived).modified_count:
+                self._teams_due({'_id': doc['_id']})
             return rev
 
     def drop_note(self, key: str) -> int:
@@ -1272,6 +1334,9 @@ class Store:
             update['$set'] = sets
         if unsets:
             update['$unset'] = unsets
+        if has_ref(doc):
+            update.setdefault('$set', {})['teamsDue'] = True
+            update['$inc'] = {'teamsSeq': 1}
         with self._locked():
             rev, _ = self._claim(None)
             self.anomalies.update_one({'_id': doc['_id']}, update)
@@ -1331,6 +1396,7 @@ class Store:
             rev, _ = self._claim(None)
             self.meta.update_one({'_id': STATE_ID}, {'$set': {'muted': kept + [entry]}})
             self.anomalies.update_many({'_id': {'$in': hit}}, update)
+            self._teams_due({'_id': {'$in': hit}})
             for card in self.anomalies.find({'_id': {'$in': hit}}):
                 self.record_card(card, 'known' if kind == 'known' else 'muted')
             return rev
@@ -1345,6 +1411,7 @@ class Store:
             self.meta.update_one({'_id': STATE_ID}, {'$set': {'muted': kept}})
             if hit:
                 self.anomalies.update_many({'_id': {'$in': hit}}, {'$set': {'muted': None}, '$unset': {MUTED_PRESET: ''}})
+                self._teams_due({'_id': {'$in': hit}})
             return rev
 
     def claim_card(self, key: str, run_id: str) -> bool:
@@ -2214,8 +2281,50 @@ class Store:
                 self._claim(None)
             return True
 
-    def teams_delivered(self, key: str, post: dict) -> bool:
-        return bool(self.anomalies.update_one({'_id': key, 'teamsPosts': post}, {'$set': {'teamsPosts.$.ok': True}}).modified_count)
+    def teams_delivered(self, key: str, post: dict, ref: object = None, covers: object = None) -> bool:
+        marks = {'teamsPosts.$.ok': True}
+        kept = clean_ref(ref)
+        if kept is not None:
+            marks['teamsPosts.$.ref'] = kept
+            shown = clean_with(covers)
+            if shown is not None:
+                marks['teamsPosts.$.with'] = shown
+        done = bool(self.anomalies.update_one({'_id': key, 'teamsPosts': post}, {'$set': marks}).modified_count)
+        if done and kept is not None:
+            self._teams_due({'_id': key})
+        return done
+
+    def teams_refs(self, key: str) -> list[dict]:
+        doc = self.anomalies.find_one({'_id': key}, {'teamsPosts': 1}) or {}
+        return [p for p in doc.get('teamsPosts') or [] if isinstance(p, dict) and clean_ref(p.get('ref')) is not None]
+
+    def _teams_due(self, where: dict) -> None:
+        self.anomalies.update_many({**where, 'teamsPosts.ref': {'$exists': True}}, {'$set': {'teamsDue': True}, '$inc': {'teamsSeq': 1}})
+
+    def bot_posts(self) -> list[dict]:
+        out = []
+        for doc in self.anomalies.find({'teamsDue': True}, TEAMS_SCAN, sort=[('_id', ASCENDING)]):
+            posts = [p for p in doc.get('teamsPosts') or [] if isinstance(p, dict) and clean_ref(p.get('ref')) is not None and not p.get('fixed') and not p.get('into')]
+            out.append({'card': _without_ids(doc), 'seq': doc.get('teamsSeq'), 'posts': posts})
+        return out
+
+    def bot_settled(self, key: str, seq: int | None) -> bool:
+        guard = {'teamsSeq': seq} if seq is not None else {'teamsSeq': {'$exists': False}}
+        return self.anomalies.update_one({'_id': key, **guard}, {'$unset': {'teamsDue': ''}}).modified_count == 1
+
+    def fixed_told(self, key: str, route: str, since: str) -> bool:
+        match = {'route': route, 'fixed': True, 'ok': True, 'at': {'$gte': since}}
+        return self.anomalies.find_one({'_id': key, 'teamsPosts': {'$elemMatch': match}}, {'_id': 1}) is not None
+
+    def bot_post_swap(self, key: str, post: dict, seen_n: int | None, told_sig: str | None, put: dict, drop: tuple[str, ...] = ()) -> bool:
+        ref = post.get('ref') if isinstance(post.get('ref'), dict) else {}
+        match: dict = {'route': post.get('route'), 'at': post.get('at'), 'ref.activity': ref.get('activity')}
+        match['pend.n' if seen_n is not None else 'pend'] = seen_n if seen_n is not None else {'$exists': False}
+        match['told.sig' if told_sig is not None else 'told'] = told_sig if told_sig is not None else {'$exists': False}
+        update: dict = {'$set': {f'teamsPosts.$.{k}': v for k, v in put.items()}}
+        if drop:
+            update['$unset'] = {f'teamsPosts.$.{k}': '' for k in drop}
+        return self.anomalies.update_one({'_id': key, 'teamsPosts': {'$elemMatch': match}}, update).modified_count == 1
 
     def teams_unclaim(self, key: str, post: dict, rev: bool = True) -> None:
         with self._locked():
@@ -2265,14 +2374,19 @@ class Store:
     def route_outcome_done(self, route: str) -> None:
         self.route_health.delete_one({'_id': route})
 
-    def teams_posted(self, key: str, post: dict) -> None:
+    def teams_posted(self, key: str, post: dict, ref: object = None, covers: object = None) -> None:
         doc = self.anomalies.find_one({'_id': key}, {'_id': 1})
         if doc is None:
             return
+        kept = clean_ref(ref)
+        shown = clean_with(covers) if kept is not None else None
+        post = post if kept is None else {**post, 'ref': kept} | ({} if shown is None else {'with': shown})
         with self._locked():
             self._claim(None)
             self._list_field(key, 'teamsPosts')
             self.anomalies.update_one({'_id': key}, {'$push': {'teamsPosts': {'$each': [post], '$slice': -TEAMS_KEEP}}})
+            if kept is not None:
+                self._teams_due({'_id': key})
 
     def slack_posted(self, key: str, post: dict) -> int:
         doc = self._anomaly(key)
@@ -2366,6 +2480,7 @@ class Store:
             self._claim(None)
             if not self.anomalies.update_one(query, update).modified_count:
                 return False
+            self._teams_due({'_id': key})
             self.record_card(self.anomalies.find_one({'_id': key}) or {}, 'handled')
             return True
 

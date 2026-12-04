@@ -234,3 +234,29 @@ def test_a_refused_click_keeps_the_whole_row(store: Store, tmp_path, monkeypatch
     # then
     assert gone == [] and len(kept) == 6
     assert asks(store) == []
+
+
+def test_the_buttons_after_a_resume_are_shown_only_when_the_cookie_login_is_the_chat_s_user(store: Store, tmp_path, monkeypatch):
+    # given
+    chat_app(store, tmp_path, monkeypatch)
+    rows = []
+
+    async def send(self):
+        rows.append([a.label for a in self.actions])
+        self.id = f'm{len(rows)}'
+        return self
+
+    monkeypatch.setattr(cl.Message, 'send', send)
+    chat = chat_of(cards=[{'key': KEY, 'num': 14, 'status': 'open'}])
+
+    async def resumed_by_alice():
+        await handlers.follow(ALICE, THREAD, chat, 'en')
+
+    # when
+    in_chat(store, BOB, 'operator', resumed_by_alice)
+    mismatched = list(rows)
+    rows.clear()
+    in_chat(store, ALICE, 'operator', resumed_by_alice)
+
+    # then
+    assert mismatched == [[]] and [len(r) for r in rows] == [6]
