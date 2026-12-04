@@ -25,6 +25,14 @@
 "known": "Marquer comme bruit connu",
 "mute": "Mettre en sourdine"
 },
+"buttons": {
+"take": "Prendre en charge",
+"fixed": "Résoudre comme corrigée",
+"handled": "Résoudre comme « Aucune action requise »",
+"known": "Marquer comme bruit connu",
+"mute": "Mettre en sourdine",
+"investigate": "Enquêter à nouveau"
+},
 "apply": "Appliquer",
 "kinds": {
 "fixed": "Corrigé",

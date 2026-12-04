@@ -274,6 +274,32 @@ def action_label(card_action: dict, card: dict | None, lang: str = 'en') -> str:
     return f"{verb}{' ' + said(lang, 'hours', n=card_action.get('hours') or 24) if card_action.get('action') == 'mute' else ''}: {name}"
 
 
+MUTE_HOURS = 24
+BUTTON_ROW = (('take', {'action': 'take'}), ('fixed', {'action': 'resolve', 'kind': 'fixed'}), ('handled', {'action': 'resolve', 'kind': 'handled'}),
+              ('known', {'action': 'known'}), ('mute', {'action': 'mute', 'hours': MUTE_HOURS}), ('investigate', {'action': 'investigate'}))
+
+
+def signature(call: dict) -> tuple:
+    action = call.get('action')
+    if action == 'resolve':
+        return (action, call.get('kind') or 'handled')
+    return (action, call.get('hours') or MUTE_HOURS) if action == 'mute' else (action,)
+
+
+def card_buttons(proposed: dict | None, card: dict | None, by: str, lang: str = 'en') -> list[tuple[dict, str]]:
+    row = [(proposed, action_label(proposed, card, lang))] if proposed else []
+    if not card or not card.get('key') or card.get('closed'):
+        return row
+    texts = texts_of(lang)['buttons']
+    held = {signature(proposed)} if proposed else set()
+    for name, call in BUTTON_ROW:
+        if signature(call) in held or (name == 'take' and str(card.get('owner') or '').lower() == by.lower()) or (name == 'mute' and card.get('muted')) or (name == 'known' and card.get('muted') == 'known'):
+            continue
+        label = texts[name] + (' ' + said(lang, 'hours', n=MUTE_HOURS) if name == 'mute' else '')
+        row.append(({'key': card['key']} | call, label))
+    return row
+
+
 SEV_MARK = {'crit': '\U0001f534', 'high': '\U0001f7e0', 'warn': '\U0001f7e1', 'info': '\U0001f535'}
 CONTEXT_LIMIT = 400
 

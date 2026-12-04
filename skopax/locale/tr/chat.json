@@ -34,6 +34,14 @@
   "known": "Bilinen gürültü yap",
   "mute": "Sessize al"
  },
+ "buttons": {
+  "take": "Üstlen",
+  "fixed": "Düzeltildi olarak çöz",
+  "handled": "Aksiyon gerekmiyor olarak çöz",
+  "known": "Bilinen gürültü yap",
+  "mute": "Sessize al",
+  "investigate": "Yeniden incele"
+ },
  "apply": "Uygula",
  "kinds": {
   "fixed": "Düzeltildi",

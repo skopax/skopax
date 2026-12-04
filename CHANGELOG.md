@@ -2,6 +2,12 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.8.11 (2026-12-04)
+
+### Changed
+
+- The chat shows all of a card's actions as buttons under an answer about that card (take, resolve as fixed or as no action needed, mark as known noise, mute 24 h, investigate again), with the proposed one first, for operators only; a card that stopped firing gets them too, and pressing one removes the row.
+
 ## 0.8.10 (2026-12-03)
 
 ### Added

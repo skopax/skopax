@@ -34,6 +34,14 @@
   "known": "Marcar como ruido conocido",
   "mute": "Silenciar"
  },
+ "buttons": {
+  "take": "Tomar",
+  "fixed": "Resolver como corregida",
+  "handled": "Resolver como “No requiere acción”",
+  "known": "Marcar como ruido conocido",
+  "mute": "Silenciar",
+  "investigate": "Investigar de nuevo"
+ },
  "apply": "Aplicar",
  "kinds": {
   "fixed": "Corregida",

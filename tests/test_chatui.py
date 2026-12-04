@@ -18,7 +18,7 @@ from skopax.app import create_app
 from skopax.cardlink import chat_url
 from skopax.slack import anomaly_message
 from skopax.chatui.layer import ChatDataLayer
-from skopax.chatui.text import TEXTS, configure, linkify, about_line, action_label, answer_of, cookie_of, done_line, lang_of, markdown_of, pending_line, refusal, said as told
+from skopax.chatui.text import TEXTS, card_buttons, reset as reset_texts, set_texts, configure, linkify, about_line, action_label, answer_of, cookie_of, done_line, lang_of, markdown_of, pending_line, refusal, said as told
 from skopax.kube import Kube
 from skopax.messages import msg
 from skopax.store import Store
@@ -511,8 +511,8 @@ def test_the_chat_brand_json_follows_the_attribution_rules(monkeypatch):
         served = c.get('/chat/public/skopax-brand.json')
 
     # then
-    assert json.loads(plain.body) == {'attribution': {'text': 'Skopax 0.8.10 \u00b7 skopax.io', 'href': 'https://skopax.io'}}
-    assert json.loads(named.body) == {'attribution': {'text': 'Acme Ops \u00b7 powered by Skopax 0.8.10', 'href': 'https://skopax.io'}}
+    assert json.loads(plain.body) == {'attribution': {'text': 'Skopax 0.8.11 \u00b7 skopax.io', 'href': 'https://skopax.io'}}
+    assert json.loads(named.body) == {'attribution': {'text': 'Acme Ops \u00b7 powered by Skopax 0.8.11', 'href': 'https://skopax.io'}}
     assert plain.media_type == 'application/json' and plain.headers['cache-control'] == 'no-cache'
     assert served.status_code == 200 and served.json() == json.loads(named.body)
     assert served.headers['content-type'].startswith('application/json') and served.headers['cache-control'] == 'no-cache' and 'content-security-policy' not in served.headers
@@ -541,3 +541,209 @@ def test_inside_skopax_the_chat_hides_its_own_theme_toggle_and_avatar_menu_but_t
     # then
     assert 'html.in-frame #theme-toggle, html.in-frame #user-nav-button { display: none !important; }' in css
     assert not [line for line in css.splitlines() if '#theme-toggle' in line and 'in-frame' not in line]
+
+
+OPEN_CARD = {'key': KEY, 'num': 14, 'svc': 'checkout-service', 'label': 'ERROR lines', 'status': 'open'}
+
+
+def row_of(proposed, card, by=NINA, lang='en'):
+    return [(payload, label) for payload, label in card_buttons(proposed, card, by, lang)]
+
+
+def test_an_open_card_gets_every_card_action_as_a_button_after_the_proposed_one():
+    # when
+    row = row_of({'key': KEY, 'action': 'known'}, OPEN_CARD)
+
+    # then
+    assert [p for p, _ in row] == [{'key': KEY, 'action': 'known'}, {'key': KEY, 'action': 'take'}, {'key': KEY, 'action': 'resolve', 'kind': 'fixed'},
+                                    {'key': KEY, 'action': 'resolve', 'kind': 'handled'}, {'key': KEY, 'action': 'mute', 'hours': 24}, {'key': KEY, 'action': 'investigate'}]
+    assert [label for _, label in row] == ['Mark as known noise: #14 checkout-service / ERROR lines', 'Take', 'Resolve as fixed', 'Resolve as no action needed', 'Mute 24 h', 'Investigate again']
+
+
+def test_with_no_proposal_the_row_is_the_six_short_buttons_and_a_proposal_equal_to_one_is_not_shown_twice():
+    # when
+    bare = row_of(None, OPEN_CARD)
+    same = row_of({'key': KEY, 'action': 'resolve', 'kind': 'fixed', 'ref': 'OPS-140'}, OPEN_CARD)
+    unkinded = row_of({'key': KEY, 'action': 'resolve'}, OPEN_CARD)
+    longer = row_of({'key': KEY, 'action': 'mute', 'hours': 48}, OPEN_CARD)
+
+    # then
+    assert [p['action'] for p, _ in bare] == ['take', 'resolve', 'resolve', 'known', 'mute', 'investigate']
+    assert [p.get('kind') for p, _ in same if p['action'] == 'resolve'] == ['fixed', 'handled'] and same[0][0]['ref'] == 'OPS-140' and len(same) == 6
+    assert [p.get('kind') for p, _ in unkinded if p['action'] == 'resolve'] == [None, 'fixed'] and len(unkinded) == 6
+    assert [p.get('hours') for p, _ in longer if p['action'] == 'mute'] == [48, 24] and len(longer) == 7
+
+
+def test_a_duplicate_proposal_is_kept_with_its_ref_and_no_duplicate_button_is_added_otherwise():
+    # when
+    row = row_of({'key': KEY, 'action': 'resolve', 'kind': 'duplicate', 'ref': '#12'}, OPEN_CARD)
+
+    # then
+    assert row[0][0]['kind'] == 'duplicate' and len(row) == 7
+    assert not [p for p, _ in row_of(None, OPEN_CARD) if p.get('kind') == 'duplicate']
+
+
+def test_a_closed_card_gets_no_extra_buttons_but_a_cleared_one_still_gets_the_full_row():
+    # when
+    cleared = row_of(None, OPEN_CARD | {'status': 'cleared'})
+    closed = row_of(None, OPEN_CARD | {'closed': True})
+    proposed = row_of({'key': KEY, 'action': 'take'}, OPEN_CARD | {'closed': True})
+    mine = row_of(None, OPEN_CARD | {'owner': NINA.upper()})
+    theirs = row_of(None, OPEN_CARD | {'owner': PAUL})
+    muted = row_of(None, OPEN_CARD | {'muted': 'mute'})
+    known = row_of(None, OPEN_CARD | {'muted': 'known'})
+
+    # then
+    assert len(cleared) == 6 and closed == [] and [p['action'] for p, _ in proposed] == ['take']
+    assert 'take' not in [p['action'] for p, _ in mine] and len(mine) == 5
+    assert 'take' in [p['action'] for p, _ in theirs]
+    assert 'mute' not in [p['action'] for p, _ in muted] and 'known' in [p['action'] for p, _ in muted]
+    assert 'mute' not in [p['action'] for p, _ in known] and 'known' not in [p['action'] for p, _ in known]
+
+
+def test_the_chat_card_marks_a_handled_or_auto_resolved_card_closed_and_a_cleared_one_open(store: Store, tmp_path):
+    # given
+    bridge = bridge_of(store, tmp_path)
+
+    # when
+    start = bridge.card('14')
+    store.anomalies.update_one({'_id': KEY}, {'$set': {'status': 'cleared'}})
+    cleared = bridge.card('14')
+    store.anomalies.update_one({'_id': KEY}, {'$set': {'autoResolvedAt': '2026-12-01T00:00:00Z'}})
+    auto = bridge.card('14')
+    store.anomalies.update_one({'_id': KEY}, {'$unset': {'autoResolvedAt': ''}, '$set': {'triage': 'handled'}})
+    handled = bridge.card('14')
+
+    # then
+    assert not start.get('closed') and not cleared.get('closed') and auto['closed'] is True and handled['closed'] is True
+
+
+def test_a_card_that_cannot_be_read_keeps_only_the_proposal_and_nothing_is_shown_without_either():
+    # then
+    assert [p for p, _ in row_of({'key': KEY, 'action': 'take'}, None)] == [{'key': KEY, 'action': 'take'}]
+    assert row_of(None, None) == []
+
+
+def test_the_new_button_labels_speak_the_chat_language():
+    # given
+    pack = json.loads((pathlib.Path(__file__).parent.parent / 'skopax' / 'locale' / 'de' / 'chat.json').read_text(encoding='utf-8'))
+    set_texts([('de', pack)])
+
+    # when
+    try:
+        german = [label for _, label in row_of(None, OPEN_CARD, lang='de')]
+    finally:
+        reset_texts()
+
+    # then
+    assert german == ['\u00dcbernehmen', 'Als behoben l\u00f6sen', 'Als \u201eKeine Ma\u00dfnahme n\u00f6tig\u201c l\u00f6sen', 'Als bekanntes Rauschen markieren', 'Stummschalten 24 h', 'Erneut untersuchen']
+
+
+def test_every_chat_pack_translates_the_button_texts():
+    # given
+    root = pathlib.Path(__file__).parent.parent / 'skopax' / 'locale'
+
+    # then
+    for lang in ('de', 'es', 'fr', 'tr'):
+        pack = json.loads((root / lang / 'chat.json').read_text(encoding='utf-8'))
+        assert set(pack['buttons']) == set(TEXTS['en']['buttons']), lang
+        assert all(pack['buttons'][k] and pack['buttons'][k] != TEXTS['en']['buttons'][k] for k in pack['buttons']), lang
+
+
+def test_a_chat_apply_takes_every_button_payload_and_refuses_a_bad_kind_or_action(store: Store, tmp_path):
+    # given
+    bridge = bridge_of(store, tmp_path)
+
+    # when
+    with pytest.raises(chatui.Refused) as kind:
+        bridge.apply(NINA, True, {'key': KEY, 'action': 'resolve', 'kind': 'bogus'})
+    with pytest.raises(chatui.Refused) as action:
+        bridge.apply(NINA, True, {'key': KEY, 'action': 'reopen'})
+    with pytest.raises(chatui.Refused) as hours:
+        bridge.apply(NINA, True, {'key': KEY, 'action': 'mute', 'hours': 0})
+    with pytest.raises(chatui.Refused) as reader:
+        bridge.apply(NINA, False, {'key': KEY, 'action': 'take'})
+    took = bridge.apply(NINA, True, {'key': KEY, 'action': 'take'})
+    muted = bridge.apply(NINA, True, {'key': KEY, 'action': 'mute', 'hours': 24})
+    known = bridge.apply(NINA, True, {'key': KEY, 'action': 'known'})
+    handled = bridge.apply(NINA, True, {'key': KEY, 'action': 'resolve', 'kind': 'handled'})
+    fixed = bridge.apply(NINA, True, {'key': KEY, 'action': 'resolve', 'kind': 'fixed'})
+
+    # then
+    assert [e.value.code for e in (kind, action, hours, reader)] == ['bad', 'bad', 'bad', 'role']
+    assert all(out[0] == 'done' for out in (took, muted, known, handled, fixed)), (took, muted, known, handled, fixed)
+
+
+def test_the_buttons_follow_what_the_store_holds_after_real_applies(store: Store, tmp_path):
+    # given
+    bridge = bridge_of(store, tmp_path)
+
+    def actions_of() -> list[str]:
+        return [p['action'] + ':' + str(p.get('kind') or '') for p, _ in card_buttons(None, bridge.card('14'), NINA)]
+
+    # when
+    start = actions_of()
+    bridge.apply(NINA, True, {'key': KEY, 'action': 'take'})
+    taken = actions_of()
+    bridge.apply(NINA, True, {'key': KEY, 'action': 'mute', 'hours': 24})
+    muted = actions_of()
+    bridge.apply(NINA, True, {'key': KEY, 'action': 'resolve', 'kind': 'handled'})
+    resolved = actions_of()
+
+    # then
+    assert start == ['take:', 'resolve:fixed', 'resolve:handled', 'known:', 'mute:', 'investigate:']
+    assert 'take:' not in taken and 'mute:' in taken
+    assert 'mute:' not in muted
+    assert resolved == []
+
+
+def test_the_chat_prompt_tells_the_model_the_card_buttons_are_under_its_answer():
+    # given
+    from skopax.investigator import prompt
+
+    # when
+    brief = prompt.chat_brief([], {'id': 'a1', 'requestedBy': NINA, 'text': 'close it'}, 'https://example.com', 3)
+
+    # then
+    assert "card's action buttons" in brief and 'only one button is possible' in brief and 'You still change nothing yourself' in brief
+
+
+def test_the_chat_card_action_buttons_are_outlined_and_other_controls_are_left_alone():
+    # given
+    css = (pathlib.Path(__file__).parent.parent / 'skopax' / 'chatui' / 'public' / 'skopax-chat.css').read_text()
+    rules = [line for line in css.splitlines() if 'text-muted-foreground' in line]
+
+    # then
+    assert len(rules) == 2 and all(line.startswith('button[id].h-9.px-3.text-muted-foreground') for line in rules)
+    assert 'border: 1px solid' in rules[0] and ':hover' in rules[1]
+    assert not [line for line in css.splitlines() if 'lucide-copy' in line or 'break-words' in line]
+
+
+def test_a_chat_view_never_loads_every_card_for_the_buttons(store: Store, tmp_path, monkeypatch):
+    # given
+    bridge = bridge_of(store, tmp_path)
+
+    def boom(*args, **kwargs):
+        raise AssertionError('store.load called')
+
+    monkeypatch.setattr(store, 'load', boom)
+
+    # when
+    card = bridge.card('14')
+
+    # then
+    assert card['key'] == KEY
+
+
+def test_only_the_chat_page_brief_names_the_card_buttons():
+    # given
+    from skopax.investigator import prompt
+    action = {'id': 'a1', 'requestedBy': NINA, 'text': 'close it'}
+
+    # when
+    page = prompt.chat_brief([], action, 'https://example.com', 3)
+    dm = prompt.chat_brief([], action | {'slack': {'where': 'dm'}}, 'https://example.com', 3)
+    mcp = prompt.chat_brief([], action | {'via': 'mcp'}, 'https://example.com', 3)
+
+    # then
+    assert 'action buttons' in page and prompt.CHAT_BUTTONS not in dm and prompt.CHAT_BUTTONS not in mcp and prompt.CHAT_BUTTONS in page

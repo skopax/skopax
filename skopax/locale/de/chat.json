@@ -34,6 +34,14 @@
   "known": "Als bekanntes Rauschen markieren",
   "mute": "Stummschalten"
  },
+ "buttons": {
+  "take": "Übernehmen",
+  "fixed": "Als behoben lösen",
+  "handled": "Als „Keine Maßnahme nötig“ lösen",
+  "known": "Als bekanntes Rauschen markieren",
+  "mute": "Stummschalten",
+  "investigate": "Erneut untersuchen"
+ },
  "apply": "Anwenden",
  "kinds": {
   "fixed": "Behoben",

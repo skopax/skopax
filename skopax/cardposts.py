@@ -327,7 +327,7 @@ class CardPosts:
 
     def mute_of(self, key: str) -> str | None:
         try:
-            return mute_kind(mute_for(self.store.load(), key, self.clock()))
+            return mute_kind(mute_for({'muted': self.store.state_section('muted') or []}, key, self.clock()))
         except Exception as e:
             log.warning('the mute of %s could not be read for its Slack post: %s', key, error_kind(e))
             return None

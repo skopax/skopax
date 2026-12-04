@@ -12,3 +12,5 @@ html.in-frame #theme-toggle, html.in-frame #user-nav-button { display: none !imp
 .alert.bg-blue-50.m-3 p { color: hsl(var(--muted-foreground)) !important; font-size: 0.85rem !important; }
 .katex .katex-html { display: none; }
 .katex-display { display: block; margin: 0.8em 0; text-align: center; }
+button[id].h-9.px-3.text-muted-foreground:not([id^="mode-picker"]) { border: 1px solid hsl(var(--primary)); color: hsl(var(--primary)); font-weight: 500; }
+button[id].h-9.px-3.text-muted-foreground:not([id^="mode-picker"]):hover:not(:disabled) { background: hsl(var(--primary) / .08); }

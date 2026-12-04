@@ -123,3 +123,114 @@ def test_the_chat_acts_as_the_cookie_s_user_and_refuses_when_it_is_not_the_chat_
     # then
     assert sent == [LOGIN]
     assert asks(store) == []
+
+
+OTHER = 'log|shop|ERROR|other'
+
+
+def chat_of(answer: str = 'Done.', action: dict | None = None, cards: list[dict] | None = None) -> dict:
+    return {'messages': [{'status': 'done', 'answer': answer} | ({'cardAction': action} if action else {})], 'cards': cards or []}
+
+
+def shown(store: Store, email: str, role: str, chat: dict, monkeypatch, card: str | None = None) -> list[list[str]]:
+    rows = []
+
+    async def send(self):
+        rows.append([a.label for a in self.actions])
+        self.id = f'm{len(rows)}'
+        return self
+
+    monkeypatch.setattr(cl.Message, 'send', send)
+
+    async def scenario():
+        if card:
+            cl.user_session.set('card', card)
+        await handlers.follow(email, THREAD, chat, 'en')
+
+    in_chat(store, email, role, scenario)
+    return rows
+
+
+def test_the_buttons_go_to_the_proposed_card_else_the_chat_card_else_the_only_card(store: Store, tmp_path, monkeypatch):
+    # given
+    chat_app(store, tmp_path, monkeypatch)
+    one = {'key': KEY, 'num': 14, 'status': 'open'}
+    two = {'key': OTHER, 'num': 15, 'status': 'open'}
+
+    # when
+    proposed = shown(store, ALICE, 'operator', chat_of(action={'key': KEY, 'action': 'known'}, cards=[two]), monkeypatch)
+    opened = shown(store, ALICE, 'operator', chat_of(cards=[two]), monkeypatch, card=KEY)
+    only = shown(store, ALICE, 'operator', chat_of(cards=[one]), monkeypatch)
+    several = shown(store, ALICE, 'operator', chat_of(cards=[one, two]), monkeypatch)
+    nobody = shown(store, ALICE, 'operator', chat_of(), monkeypatch)
+
+    # then
+    assert [len(r[0]) for r in (proposed, opened, only)] == [6, 6, 6]
+    assert proposed[0][0].startswith('Mark as known noise:') and opened[0][0] == 'Take' and only[0][0] == 'Take'
+    assert several == [[]] and nobody == [[]]
+
+
+def test_a_viewer_gets_no_buttons_and_a_click_removes_the_whole_row(store: Store, tmp_path, monkeypatch):
+    # given
+    chat_app(store, tmp_path, monkeypatch)
+    chat = chat_of(action={'key': KEY, 'action': 'known'})
+
+    # when
+    viewer = shown(store, CAROL, 'viewer', chat, monkeypatch)
+    gone = []
+
+    async def scenario():
+        await handlers.follow(ALICE, THREAD, chat, 'en')
+        rows = cl.user_session.get('rows')
+        buttons = rows['m1']
+        for b in buttons:
+            async def remove(b=b):
+                gone.append(b.label)
+
+            b.remove = remove
+        await handlers.apply(buttons[1])
+
+    async def send(self):
+        self.id = 'm1'
+        return self
+
+    monkeypatch.setattr(cl.Message, 'send', send)
+    in_chat(store, ALICE, 'operator', scenario)
+
+    # then
+    assert viewer == [[]]
+    assert len(gone) == 6 and gone[0].startswith('Mark as known noise')
+    assert asks(store) == [ALICE]
+
+
+def test_a_refused_click_keeps_the_whole_row(store: Store, tmp_path, monkeypatch):
+    # given
+    chat_app(store, tmp_path, monkeypatch)
+    chat = chat_of(action={'key': KEY, 'action': 'known'})
+    gone = []
+    kept = []
+
+    async def send(self):
+        self.id = 'm1'
+        return self
+
+    monkeypatch.setattr(cl.Message, 'send', send)
+
+    async def scenario():
+        await handlers.follow(ALICE, THREAD, chat, 'en')
+        buttons = cl.user_session.get('rows')['m1']
+        for b in buttons:
+            async def remove(b=b):
+                gone.append(b.label)
+
+            b.remove = remove
+        buttons[2].payload = {'key': KEY, 'action': 'resolve', 'kind': 'bogus'}
+        await handlers.apply(buttons[2])
+        kept.extend(cl.user_session.get('rows')['m1'])
+
+    # when
+    in_chat(store, ALICE, 'operator', scenario)
+
+    # then
+    assert gone == [] and len(kept) == 6
+    assert asks(store) == []
