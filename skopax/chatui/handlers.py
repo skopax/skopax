@@ -120,7 +120,7 @@ async def follow(by: str, chat_id: str, chat: dict, tongue: str, operator_known:
     proposed = last.get('cardAction')
     target = await target_of(proposed, chat)
     who = {'operator': True} if operator_known else await cl.make_async(bridge().user)(cookie_of(cl.context.session.environ.get('HTTP_COOKIE'), SESSION_COOKIE))
-    buttons = card_buttons(proposed, target, by, tongue) if who and who.get('operator') else []
+    buttons = card_buttons(proposed, target, by, tongue) if who and who.get('operator') and (operator_known or who.get('login') == by) else []
     tip = said(tongue, 'role_tip')
     actions = [cl.Action(name='card_action', payload=payload, label=label, tooltip=tip) for payload, label in buttons]
     sent = await cl.Message(content=answer_of(last, tongue), actions=actions).send()

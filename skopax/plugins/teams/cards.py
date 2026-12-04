@@ -51,7 +51,7 @@ def card_rows(message: dict) -> list[dict]:
     blocks = []
     for c in message.get('cards') or []:
         head = f"{sev_label(c.get('sev'))}{DOT}**{escaped(c.get('svc') or '-')} / {escaped(c.get('label') or '?')}**" + (f"{DOT}#{c['number']}" if c.get('number') else '')
-        blocks += [text_block(head, separator=True)] + ([text_block(escaped(c['cameBack']), weight='Bolder', size='Small')] if c.get('cameBack') else []) + [text_block(escaped(c.get('what')), isSubtle=True, size='Small')] + finding_rows(c) + thread_rows(c) + [
+        blocks += [text_block(head, separator=True)] + ([text_block(escaped(c['status']), weight='Bolder', size='Small')] if c.get('status') else []) + ([text_block(escaped(c['cameBack']), weight='Bolder', size='Small')] if c.get('cameBack') else []) + [text_block(escaped(c.get('what')), isSubtle=True, size='Small')] + finding_rows(c) + thread_rows(c) + [
                    text_block(link(msg('routes.open'), c.get('link') or '') + DOT + link(msg('routes.chat'), c.get('chat') or ''), size='Small')]
     if message.get('more'):
         blocks.append(text_block(msg('routes.more', count=message['more']) + DOT + link(msg('routes.all'), message.get('board') or ''), size='Small'))
@@ -63,7 +63,8 @@ def kid_rows(message: dict) -> list[dict]:
     for k in message.get('kids') or []:
         page = DOT + link(msg('routes.open_page'), k['page']) if k.get('page') else ''
         num = DOT + link(f"#{k['number']}", k.get('link') or '') if k.get('number') else ''
-        rows.append(text_block('\u2022 ' + str(k.get('text') or '') + page + num, size='Small'))
+        mark = DOT + f"**{escaped(k['status'])}**" if k.get('status') else ''
+        rows.append(text_block('\u2022 ' + str(k.get('text') or '') + page + num + mark, size='Small'))
     return rows
 
 
@@ -117,8 +118,12 @@ def render(message: dict) -> dict:
     blocks = [text_block(str(message.get('title') or ''), weight='Bolder', size='Medium')]
     teams = {'width': 'Full'}
     mention = [e for e in message.get('mentions') or [] if isinstance(e, str) and e]
-    if mention:
+    if mention and message.get('quiet'):
+        blocks.append(text_block(msg('routes.cc', names=', '.join(escaped(person(e)) for e in mention)), size='Small'))
+    elif mention:
         blocks.append(text_block(msg('routes.cc', names=', '.join(f'<at>{person(e)}</at>' for e in mention)), size='Small'))
         teams['entities'] = [{'type': 'mention', 'text': f'<at>{person(e)}</at>', 'mentioned': {'id': e, 'name': person(e)}} for e in mention]
+    if message.get('status'):
+        blocks.insert(1, text_block(escaped(message['status']), weight='Bolder'))
     content = {'$schema': SCHEMA, 'type': 'AdaptiveCard', 'version': '1.4', 'body': blocks + body_of(message) + attribution_row(message), 'msteams': teams}
     return {'type': 'message', 'attachments': [{'contentType': CARD, 'contentUrl': None, 'content': content}]}

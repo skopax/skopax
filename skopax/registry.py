@@ -18,7 +18,7 @@ from packaging.version import InvalidVersion, Version
 import skopax
 from skopax.bounded import HOOK_TIMEOUT_S, Bound
 from skopax.chattext import STARTERS_MAX as CHAT_STARTERS_MAX, TEXT_MAX as CHAT_TEXT_MAX, chat_kept, chat_problem, tree_problem
-from skopax.contract import CATEGORIES, Corpus, ECHO_FIELD, NODE_FIELD, NODE_VIA, ROUTE_ECHO, EDITIONS, FIELD_KINDS, ID, SEPARATORS, SUGGEST_KINDS, KNOWLEDGE_INLINE_MAX, TOOL_KINDS, CardType, Check, Knowledge, Locale, OnCall, OrgPack, Outbound, Panel, Plugin, Redaction, Setup, Tag, TagRule, Tool
+from skopax.contract import CATEGORIES, DOWNLOAD_ID, DOWNLOAD_NAME, DOWNLOAD_TYPES, Corpus, Download, ECHO_FIELD, NODE_FIELD, NODE_VIA, ROUTE_ECHO, EDITIONS, FIELD_KINDS, ID, SEPARATORS, SUGGEST_KINDS, KNOWLEDGE_INLINE_MAX, TOOL_KINDS, CardType, Check, Knowledge, Locale, OnCall, OrgPack, Outbound, Panel, Plugin, Redaction, Setup, Tag, TagRule, Tool
 from skopax.errkind import Authored, kind as exc_kind
 from skopax.messages import LANG_TAG, msg, refusal as message_refusal
 
@@ -156,6 +156,7 @@ PACK_FIELDS = ('product', 'org')
 SECTION_ANCHOR = re.compile(r'^## [^\n]*?\{#([a-z-]+)\}[ \t]*$', re.M)
 HELP_MAX = 160
 SETUP_STEPS_MAX = 10
+DOWNLOADS_MAX = 5
 CORPUS_PAGES_MAX = 100_000
 INDEX_FIELD = 'index-pages'
 SETUP_STEP_MAX = 400
@@ -678,8 +679,20 @@ def _outbound_ok(hook: object, fields: dict) -> bool:
         return False
     if hook.ready is not None and not callable(hook.ready):
         return False
+    if hook.link is not None and (not callable(hook.link) or hook.link_field is None):
+        return False
+    if any(f is not None and not callable(f) for f in (hook.update, hook.reply)):
+        return False
     sev = fields.get(hook.sev_field) if hook.sev_field is not None else None
     return hook.sev_field is None or (sev is not None and sev.kind == 'choice' and set(sev.choices) <= set(SEVERITIES))
+
+
+def _downloads_ok(items: object) -> bool:
+    if not isinstance(items, tuple) or len(items) > DOWNLOADS_MAX:
+        return False
+    ids = [d.id for d in items if isinstance(d, Download)]
+    return (len(ids) == len(items) == len(set(ids)) and all(isinstance(d.id, str) and DOWNLOAD_ID.fullmatch(d.id) and isinstance(d.filename, str) and DOWNLOAD_NAME.fullmatch(d.filename)
+                                                              and d.media_type in DOWNLOAD_TYPES and callable(d.build) for d in items))
 
 
 def _corpus_ok(plugin: Plugin) -> bool:
@@ -834,6 +847,8 @@ def _check(plugin: Plugin, directory: Path | None) -> None:
             raise _why('tool_needs_field', name=tool.name, field=str(tool.needs_field)[:40])
     if plugin.outbound is not None and not _outbound_ok(plugin.outbound, {f.key: f for f in plugin.fields}):
         raise _why('outbound')
+    if not _downloads_ok(plugin.downloads):
+        raise _why('downloads')
     if plugin.hooks.entitlement is not None and plugin.edition != 'community':
         raise _why('entitlement')
     _org_pack(plugin.org_pack)

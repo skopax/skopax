@@ -24,8 +24,9 @@ hello = "skopax_hello:PLUGIN"
   - `id`, `name`, `version` (`X.Y.Z`);
   - `category` (one of the contract's `CATEGORIES`);
   - `description`, `icon`, `author`, `licence`;
-  - `core`, the range of Skopax versions the plug-in works with, as a PEP 440 specifier such as `>=0.5,<0.9`.
+  - `core`, the range of Skopax versions the plug-in works with, as a PEP 440 specifier such as `>=0.5,<0.10`.
 - **The `core` range and release candidates.** A release candidate counts as the release it leads to: Skopax `0.1.0rc1` is checked as `0.1.0`, so `>=0.1,<0.2` loads on it. A range that names a pre-release itself, such as `>=0.1.0rc2` or `==0.1.0rc1`, is compared with the full version, pre-releases included. A plug-in whose range does not match is listed under "+ Add integration" but cannot be set up, and the reason names the installed version.
+- **Plug-ins that declare `<0.9`.** Third-party plug-ins whose `core` range ends at `<0.9` are refused by 0.9.0 until their range is raised to `<0.10`; the plug-in contract only gained optional parts in 0.9.0 (`Outbound.update`, `Outbound.reply` and `Plugin.downloads`), and the Settings notices strip names each refused plug-in.
 - **Plug-ins that declare `<0.8`.** Third-party plug-ins whose `core` range ends at `<0.8` are refused by 0.8.0 until their range is raised to `<0.9`; the plug-in contract itself did not change in 0.8.0, and the Settings notices strip names each refused plug-in.
 - **Plug-ins that declare `<0.6`.** Third-party plug-ins whose `core` range ends at `<0.6` are refused by 0.6.0 until their range is raised; the Settings notices strip names each refused plug-in.
 - **`fields`.** One required field, `Field('url', 'URL', 'url', required=True, help=...)`. An admin adds an instance in Settings > Integrations and fills in the field, and the code reads it as `ctx.instance.config['url']`. A plug-in can have many instances, and each one runs the checks with its own values.
@@ -81,7 +82,7 @@ The example plug-ins are Apache-2.0, so you can copy them freely. The example ca
 
 Skopax is not published to a package index; only its images are. A plug-in in a repository of its own runs its tests against a clone of Skopax at the release it targets, next to the plug-in's folder. From the plug-in's folder:
 
-    git clone --branch v0.8.11 https://github.com/skopax/skopax ../skopax
+    git clone --branch v0.9.0 https://github.com/skopax/skopax ../skopax
     (cd ../skopax && uv sync --frozen)
     PYTHONPATH=../skopax:. ../skopax/.venv/bin/python -m pytest -q tests
 
@@ -93,7 +94,7 @@ The Skopax image is distroless, so it has no `pip` and no shell. Install the plu
 
 ```dockerfile
 ARG BASE_IMAGE=ghcr.io/skopax/skopax
-ARG SKOPAX_VERSION=0.8.11
+ARG SKOPAX_VERSION=0.9.0
 
 FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS build
 
@@ -108,7 +109,7 @@ COPY --from=build /plugins /usr/local/lib/python3.15/site-packages/
 ```
 
 ```sh
-docker build --build-arg SKOPAX_VERSION=0.8.11 -t skopax-hello examples/hello-plugin
+docker build --build-arg SKOPAX_VERSION=0.9.0 -t skopax-hello examples/hello-plugin
 ```
 
 - `BASE_IMAGE` (default `ghcr.io/skopax/skopax`) names the Skopax image to build on, for example a mirror or your own registry. `SKOPAX_VERSION` (default: the current release) picks its tag.
@@ -323,17 +324,22 @@ A tool may return a picture for the model: a dict with `image` (`media_type` `im
 
 ### Outbound
 
-`Plugin.outbound = Outbound(post, tags_field='tags', mentions_field='mentions', link_field=None, keys_field=None, sev_field=None, target_field=None, ready=None)` makes each instance of the plug-in a route, as Teams and Email route do. The fields name the instance fields core reads: card tags, mentions (e-mail addresses) and card key patterns, each a text field, the address posts go to (any field), and the route's lowest severity (a choice within `info`, `warn`, `high` and `crit`). A plug-in whose `outbound` breaks this is not loaded.
+`Plugin.outbound = Outbound(post, tags_field='tags', mentions_field='mentions', link_field=None, keys_field=None, sev_field=None, target_field=None, ready=None)` makes each instance of the plug-in a route, as Teams and Email route do. The fields name the instance fields core reads: card tags, mentions (e-mail addresses) and card key patterns, each a text field, the address posts go to (any field), and the route's lowest severity (a choice within `info`, `warn`, `high` and `crit`). `Outbound.update(ctx, ref, message)` and `Outbound.reply(ctx, ref, text)` are optional and are called together only for a post whose `post` answered a `ref`: `update` redraws that post with the rebuilt message (it may carry `status`, a plain line shown at the top, and a `status` on a row of `cards`), `reply` posts `text` (markdown, with the card link) in its thread. Both answer like `post`; a `wait` of seconds on a failed answer pauses that route, and `'retry': False` gives up on that change. A plug-in whose `outbound` breaks this, or whose `update` or `reply` is not callable, is not loaded.
 
 - `link_field` names an https web link, such as a webhook; a route whose link is not one is skipped. A route that posts somewhere else names that field as `target_field` instead, a text field such as the Email route's recipients: core then needs it filled, and compares its words in lower case and in any order. A plug-in sets one of the two, never both.
+- `link(values)` (optional, only with `link_field`) answers the https address that identifies the route when it is not simply the value of `link_field`, such as a plug-in with two ways to send; Teams answers its webhook, or in bot mode the channel link.
 - `ready(ctx)` answers None when the route can post, or a sentence saying what it needs. While it answers a sentence the route is skipped and its instance shows the sentence as an error in Settings > Integrations; The Email route uses it to say it needs the Mail server integration.
 
-- Core picks what to post and when. `post(ctx, message)` sends one message and answers `{'ok': True}`, or `{'ok': False, 'status': <HTTP status>}`. Either answer may carry `reason`, a plain sentence that core shows for the route in place of `HTTP <status>`: on a success it says what still went wrong, such as an address that was refused. A failed answer with `'retry': False` is not tried again: core gives up on that card for the route at once. A failed answer with `'progress': True` says the post got part of the way, such as some of a list mailed: core tries it again at the next delivery and counts no try, so the plug-in must make progress on every such answer. The message holds `kind` (`action`, `info`, `fixed`, `card` or `test`), `title`, `text`, `why`, `lines`, `link`, `chat`, `page`, `board`, `mentions`, `card`, `cards`, `more`, `kids`, `teams`, `urgent` and `attribution` (the "powered by" line as `text` and `href`, or none). Each row of `cards` may carry `finding`, the investigator's summary of the card as plain text (lines separated by newlines), once the investigation has finished; a plug-in shows it under the row's `what`, labelled with `msg('routes.finding')`.
+- Core picks what to post and when. `post(ctx, message)` sends one message and answers `{'ok': True}` (it may carry `ref`, a dict of exactly the three short strings `service`, `conversation` and `activity` that name the post at the destination: core stores it on the card's post entry, with the keys of the cards the message showed as `with`, never sends it to a client, and a plug-in that can change or reply to its own posts reads it later), or `{'ok': False, 'status': <HTTP status>}`. Either answer may carry `reason`, a plain sentence that core shows for the route in place of `HTTP <status>`: on a success it says what still went wrong, such as an address that was refused. A failed answer with `'retry': False` is not tried again: core gives up on that card for the route at once. A failed answer with `'progress': True` says the post got part of the way, such as some of a list mailed: core tries it again at the next delivery and counts no try, so the plug-in must make progress on every such answer. The message holds `kind` (`action`, `info`, `fixed`, `card` or `test`), `title`, `text`, `why`, `lines`, `link`, `chat`, `page`, `board`, `mentions`, `card`, `cards`, `more`, `kids`, `teams`, `urgent` and `attribution` (the "powered by" line as `text` and `href`, or none). Each row of `cards` may carry `finding`, the investigator's summary of the card as plain text (lines separated by newlines), once the investigation has finished; a plug-in shows it under the row's `what`, labelled with `msg('routes.finding')`.
 - `lines` come in the order core gives, with core's labels in the outbound language: for `action` the why first, then Recommended; for `info`, Info first, then the why. Render them in that order, so every chat tool leads with the same words.
 - Core reads three plug-in settings by id when the plug-in declares them, and uses its defaults otherwise: `repeat-days` (7), `min-sev` (while it is not set, `warn` for a route with tags and `high` for a key route) and `fixed-posts` (off). See [Microsoft Teams](plugins.md#microsoft-teams).
 - Tag routes of one plug-in whose address fields hold the same value share their posts: a card tagged for both is posted once. Core compares a hash of the value, never the value. A card's post history records the plug-in and the route, so two plug-ins may use the same route name.
 - Core adds the instance field `slack-echo` (`default`, `on` or `off`, labels "Use the default", "On", "Off") to every plug-in that declares `outbound`, unless the plug-in declares a field of that name itself. A plug-in needs no code for it.
 - `POST /api/routes/send` (operator) posts one card by hand, through one route or through every route that takes it. See [Hook time limits](#hook-time-limits) for the 10 seconds a post gets.
+
+### Downloads
+
+`Plugin.downloads = (Download(id, filename, media_type, build),)` lets a plug-in offer a file for an instance, such as the Teams app package. `id` is a lower case word with hyphens, `filename` a plain file name, `media_type` `application/zip` and `build(ctx)` answers the bytes for that instance (raise `ReadError` with a plain sentence when the instance cannot make it; core answers 409 with that sentence). Core serves it to admins only at `GET /api/admin/plugins/<plugin>/instances/<name>/downloads/<id>`, as an attachment that is never cached. At most 5 downloads per plug-in; a plug-in with a malformed one is not loaded.
 
 ### Echo to Slack
 

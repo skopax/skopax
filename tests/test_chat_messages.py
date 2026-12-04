@@ -91,3 +91,23 @@ def test_a_chat_answer_is_shown_redacted_and_masked_in_the_follow_up_context_whi
     assert read['messages'][0]['answer'] == '[redacted] got an error with [redacted].' and bridged['messages'][0]['answer'] == read['messages'][0]['answer']
     assert store.get_action(asked['id'])['result'] == raw
     assert store.list_actions('requested', 10)[0]['thread'] == [{'who': 'person', 'text': 'Which client got the error?'}, {'who': 'bot', 'text': '[redacted] got an error with [redacted].'}]
+
+
+def test_a_chat_view_reads_the_mute_rules_once_for_all_its_cards_and_from_the_rules_read(store: Store, tmp_path, monkeypatch):
+    # given
+    other = 'log|shop|ERROR|other'
+    app, _ = gated(store, tmp_path, [verdict()])
+    store.save({**state(anomaly(KEY, num=14), anomaly(other, num=15)), 'initialized': True}, None)
+    reads, sections = [], []
+    real = store.muted_rules
+
+    # when
+    with TestClient(app) as c:
+        chat_id = c.post('/api/chats', json={'text': 'Why?', 'cards': [KEY, other]}, headers=AUTH).json()['id']
+        monkeypatch.setattr(store, 'muted_rules', lambda: reads.append(1) or real())
+        real_section = store.state_section
+        monkeypatch.setattr(store, 'state_section', lambda name: sections.append(name) or real_section(name))
+        read = c.get(f'/api/chats/{chat_id}', headers=AUTH).json()
+
+    # then
+    assert [card['key'] for card in read['cards']] == [KEY, other] and len(reads) == 1 and 'muted' not in sections

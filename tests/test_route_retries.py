@@ -10,11 +10,14 @@ from skopax import app as app_module
 from skopax.app import create_app
 from skopax.engine import PassResult, iso as iso_at
 from skopax.kube import Kube
+from skopax.plugins import teams
 from skopax.remote import HttpError, Reply
 from skopax.store import Store
 from tests.conftest import AUTH, settings, state
+from tests.plugin_kit import KIT_KEY, add_instance
 from tests.plugins.hook_plugin import Hook, hook_plugin
 from tests.teams_kit import SEO, TECH, Transport, add_route, open_card, route, routes_of, tag
+from tests.test_route_wait import waiting
 from tests.test_routes import outbound_threads
 
 TRIES = 6
@@ -516,3 +519,59 @@ def test_release_returns_zero_and_posts_nothing_for_a_retry_not_yet_due_and_for_
 
     # then
     assert (backing_off, gave_up_only) == (0, 0) and len(t.calls) == calls
+
+
+def test_a_route_removed_and_set_up_again_does_not_resume_the_retry_of_an_old_card(store: Store):
+    # given
+    t = Gone(404)
+    key = 'log|a|ERROR|one'
+    store.save(state(open_card(key, 'high', firstSeen=iso_at(NOW), pushedAt=iso_at(NOW), pushedSev='high', tags=tag('developer'))), None)
+    routes = routes_of(store, t, route('dev', SEO, tags='developer'), old=False)
+    routes.only_new = True
+    routes.deliver(store.load()['anomalies'], NOW)
+    assert [r['key'] for r in store.route_retries()] == [key]
+    add_instance(store, teams.PLUGIN, 'dev', sealer_key=KIT_KEY, primary=True, enabled=False, webhook=SEO, tags='developer')
+    routes.runtime.refresh()
+    routes.deliver(store.load()['anomalies'], NOW + 3600)
+
+    # when
+    t.down = False
+    kept = store.route_retries()
+    add_instance(store, teams.PLUGIN, 'dev', sealer_key=KIT_KEY, primary=True, enabled=True, webhook=SEO, tags='developer')
+    routes.runtime.refresh()
+    calls = len(t.calls)
+    sent = routes.deliver(store.load()['anomalies'], NOW + 2 * 86400)
+
+    # then
+    assert kept == [] and sent == 0 and len(t.calls) == calls
+
+
+def test_a_hold_does_not_overwrite_the_backoff_of_a_failing_post_on_a_technical_route(store: Store):
+    # given
+    t = Gone(500)
+    key = 'log|a|ERROR|one'
+    store.save(state(open_card(key, 'high', firstSeen=iso_at(NOW), pushedAt=iso_at(NOW), pushedSev='high', tags=tag('developer'))), None)
+    routes = waiting(routes_of(store, t, route('dev', SEO, tags='developer'), old=False), live=False)
+    routes.deliver(store.load()['anomalies'], NOW)
+    routes.deliver(store.load()['anomalies'], NOW + 30)
+    before = store.route_retries()
+    due = before[0]['due']
+    routes.investigating = lambda: True
+    calls = len(t.calls)
+
+    # when
+    routes.deliver(store.load()['anomalies'], due + 1)
+    after = store.route_retries()
+
+    # then
+    assert len(before) == 1 and before[0]['tries'] == 2 and before[0]['reason'] != 'waiting for the investigation'
+    assert after == before and len(t.calls) == calls
+
+    # when
+    t.down = False
+    ready = routes.deliver(store.load()['anomalies'], NOW + 31 * 60)
+    again = routes.deliver(store.load()['anomalies'], NOW + 32 * 60)
+
+    # then
+    assert (ready, again) == (1, 0) and len(t.calls) == calls + 1 and store.route_retries() == []
+

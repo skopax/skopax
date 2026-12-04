@@ -120,14 +120,53 @@ async function theGermanMarkIsTranslatedWithTimeAndWithDate() {
 
   //when
   const today = tileOf(doc, STOPPED).querySelector('.tile-stopped');
-  const dated = w.eval('tx')('Stopped 2 Dec');
 
   //then
   assert.match(today.textContent, /^Gestoppt \d{2}:\d{2}$/, today.textContent);
   assert.ok(/^Nicht mehr aktiv \d/.test(today.getAttribute('title')), today.getAttribute('title'));
-  assert.strictEqual(dated, 'Gestoppt 2 Dez');
   assert.deepStrictEqual(errors, []);
   w.close();
+}
+
+async function aDatedMarkReadsTheLanguagesOwnWordAndMonthInEveryLanguage() {
+  const got = {}, want = {};
+  for (const lang of ['de', 'es', 'fr', 'tr']) {
+    //given
+    const raw = JSON.parse(fs.readFileSync(path.join(path.dirname(TEMPLATE), '..', 'locale', lang, 'page.json'), 'utf8'));
+    const {w, errors} = await boot('board', '#t=anoms/all', lang);
+    const old = Object.assign({}, cards()[0], {clearedAt: new Date(Date.now() - 3 * 86400000).toISOString()});
+
+    //when
+    const english = w.eval('dayMonth')(new Date(old.clearedAt));
+    const [day, month] = english.split(' ');
+    got[lang] = [w.eval('tile')(old).querySelector('.tile-stopped').textContent, errors];
+    want[lang] = [raw.page['Stopped {0}'].replace('{0}', day + ' ' + raw.months[month]), []];
+    w.close();
+  }
+
+  //then
+  assert.deepStrictEqual(got, want);
+}
+
+async function aCardTitleThatReadsStoppedAndANumberIsLeftAloneInEveryLanguage() {
+  //given
+  const out = {};
+  for (const lang of ['de', 'es', 'fr', 'tr']) {
+    const {w, doc, errors} = await boot('board', '#t=anoms/all', lang);
+    const title = tileOf(doc, FIRING).querySelector('.tile-svc');
+    title.textContent = 'Stopped 3 workers';
+    const loose = doc.createElement('p');
+    loose.textContent = 'Stopped 3 workers';
+    doc.getElementById('anoms').appendChild(loose);
+
+    //when
+    await wait(150);
+    out[lang] = [title.textContent, loose.textContent, w.eval('tx')('Stopped 3 workers'), errors];
+    w.close();
+  }
+
+  //then
+  for (const lang of Object.keys(out)) assert.deepStrictEqual(out[lang], ['Stopped 3 workers', 'Stopped 3 workers', 'Stopped 3 workers', []], lang);
 }
 
 async function aClosedOrOffBoardCardIsNeitherFiringNorStopped() {
@@ -255,7 +294,7 @@ async function theTurkishPackTranslatesTheMarkAndTheMenu() {
 
 function everyLanguageHasTheNewWords() {
   //given
-  const keys = ['Firing', 'cards whether firing or stopped', 'cards that are still firing', 'cards that stopped firing', 'State', 'Stopped firing', 'All'];
+  const keys = ['Stopped {0}', 'Firing', 'cards whether firing or stopped', 'cards that are still firing', 'cards that stopped firing', 'State', 'Stopped firing', 'All'];
 
   //then
   for (const lang of ['de', 'es', 'fr', 'tr']) {
@@ -310,6 +349,8 @@ function theMarkIsGreenAndReadableInBothThemesAndWrapsOnANarrowTile() {
     ['green mark on a stopped tile', aStoppedTileShowsTheGreenMarkWithItsTimeAndAFiringTileShowsNothing],
     ['earlier day and no time', anEarlierDayShowsTheDayAndMonthAndAMissingTimeShowsTheWord],
     ['german', theGermanMarkIsTranslatedWithTimeAndWithDate],
+    ['dated mark in every language', aDatedMarkReadsTheLanguagesOwnWordAndMonthInEveryLanguage],
+    ['title kept', aCardTitleThatReadsStoppedAndANumberIsLeftAloneInEveryLanguage],
     ['no mark off the board', aClosedCardOffTheBoardGetsNoMark],
     ['closed and off-board cards match neither state', aClosedOrOffBoardCardIsNeitherFiringNorStopped],
     ['state menu', theStateMenuHasAllFiringAndStoppedWithCounts],

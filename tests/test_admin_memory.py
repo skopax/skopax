@@ -324,3 +324,55 @@ def test_a_long_type_name_is_cut(client: TestClient):
 
     # then
     assert all(len(t['type']) <= memory.TYPE_LIMIT for t in types) and any(t['type'].endswith('T' * 20) for t in types) and len(kept) == 300000
+
+
+def test_a_read_with_tracking_on_is_cached_for_a_few_seconds_and_a_change_clears_it(client: TestClient, monkeypatch):
+    # given
+    client.post(TRACKING, json={'on': True, 'frames': 1, 'minutes': 10}, headers=AUTH)
+    taken = []
+    real = tracemalloc.take_snapshot
+    monkeypatch.setattr(tracemalloc, 'take_snapshot', lambda: taken.append(1) or real())
+    now = [1000.0]
+    monkeypatch.setattr(memory, 'monotonic', lambda: now[0])
+
+    # when
+    first = client.get(MEMORY, headers=AUTH)
+    second = client.get(MEMORY, headers=AUTH)
+    now[0] += memory.REPORT_KEPT_S + 1
+    third = client.get(MEMORY, headers=AUTH)
+    client.post(TRACKING, json={'baseline': True}, headers=AUTH)
+    fourth = client.get(MEMORY, headers=AUTH)
+
+    # then
+    assert (first.status_code, second.status_code, third.status_code, fourth.status_code) == (200, 200, 200, 200)
+    assert second.json() == first.json() and len(taken) == 4
+
+
+def test_only_two_requests_wait_for_the_memory_lock_and_the_rest_answer_429_at_once(client: TestClient, monkeypatch):
+    # given
+    monkeypatch.setattr(memory, 'WAIT_SECONDS', 3.0)
+    memory.TRACKER.work.acquire()
+    codes = []
+
+    def post():
+        codes.append(client.post(TRACKING, json={'on': False}, headers=AUTH).status_code)
+
+    waiting = [threading.Thread(target=post) for _ in range(2)]
+
+    try:
+        for t in waiting:
+            t.start()
+        assert wait_until(lambda: memory.TRACKER.waiting == 2)
+
+        # when
+        began = time.monotonic()
+        third = client.post(TRACKING, json={'on': False}, headers=AUTH)
+        quick = time.monotonic() - began
+    finally:
+        memory.TRACKER.work.release()
+        for t in waiting:
+            t.join()
+
+    # then
+    assert third.status_code == 429 and quick < 1.0
+    assert codes == [200, 200] and memory.TRACKER.waiting == 0

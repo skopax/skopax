@@ -175,7 +175,7 @@ def test_core_version_range_is_checked():
 
     # then
     assert loaded.state == 'incompatible'
-    assert skopax.__version__ == '0.8.11' and '0.8.11' in loaded.reason and '>=9' in loaded.reason
+    assert skopax.__version__ == '0.9.0' and '0.9.0' in loaded.reason and '>=9' in loaded.reason
     assert [p.id for p in reg.usable()] == ['demo']
 
 

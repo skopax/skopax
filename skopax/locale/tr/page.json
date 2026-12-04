@@ -2251,6 +2251,7 @@
   "Tracing & search": "\u0130zleme ve arama",
   "Jira tasks": "Jira g\u00f6revleri",
   "Card tags": "Kart etiketleri",
+  "Card keys": "Kart anahtarları",
   "Monitor rules": "\u0130zleme kurallar\u0131",
   "MCP server": "MCP sunucusu",
   "Read without login": "Oturum a\u00e7madan okuma",
@@ -2289,6 +2290,7 @@
   "Which model runs": "Hangi model \u00e7al\u0131\u015f\u0131yor",
   "Switched off": "Kapat\u0131ld\u0131",
   "Stopped": "Durduruldu",
+  "Stopped {0}": "Durdu {0}",
   "Stop and Resume are in the Investigator menu at the top.": "Durdur ve Devam ettir \u00fcstteki Investigator men\u00fcs\u00fcndedir.",
   "Open the Investigator menu": "Investigator men\u00fcs\u00fcn\u00fc a\u00e7",
   "Guard model": "Koruma modeli",
@@ -3114,7 +3116,27 @@
   "It stays in the history and stops being used.": "Ge\u00e7mi\u015fte kal\u0131r ve art\u0131k kullan\u0131lmaz.",
   "Forget": "Unut",
   "Window": "Zaman aral\u0131\u011f\u0131",
-  "Notice": "Duyuru"
+  "Notice": "Duyuru",
+  "Send with": "Gönderme yöntemi",
+  "Application (client) ID": "Uygulama (istemci) kimliği",
+  "Directory (tenant) ID": "Dizin (kiracı) kimliği",
+  "Channel link": "Kanal bağlantısı",
+  "Service URL": "Hizmet URL’si",
+  "Workflows webhook": "Workflows web kancası",
+  "Azure Bot": "Azure Bot",
+  "A Workflows webhook posts a card and cannot change it later. An Azure Bot posts as a bot in one channel and keeps the card current: it can redraw the card and reply in its thread.": "Workflows web kancası bir kart gönderir ve sonra değiştiremez. Azure Bot, bir kanala bot olarak gönderir ve kartı güncel tutar: kartı yeniden çizebilir ve ileti dizisinde yanıt verebilir.",
+  "The application (client) ID of the Azure Bot, a GUID shown on the bot's Configuration page.": "Azure Bot’un uygulama (istemci) kimliği; botun Yapılandırma sayfasında görünen bir GUID.",
+  "The directory (tenant) ID of your Microsoft 365 organisation, a GUID; the Azure Bot is single tenant in it.": "Microsoft 365 kuruluşunuzun dizin (kiracı) kimliği, bir GUID; Azure Bot bu kiracıda tek kiracılıdır.",
+  "A client secret of the Azure Bot app registration; it is kept secret and expires on the date Azure shows.": "Azure Bot uygulama kaydının bir istemci gizli anahtarı; gizli tutulur ve Azure’un gösterdiği tarihte sona erer.",
+  "In Teams choose More options on the channel, then Get link to channel, and paste the address. The bot must be added to that team.": "Teams’te kanalda Daha fazla seçenek’i, sonra Kanala bağlantı al’ı seçin ve adresi yapıştırın. Bot o ekibe eklenmiş olmalı.",
+  "The Microsoft bot service address; empty uses https://smba.trafficmanager.net/teams/. Change it only for a regional or government cloud, such as https://smba.trafficmanager.net/emea/. Only https addresses of Microsoft bot service hosts are accepted.": "Microsoft bot hizmeti adresi; boşsa https://smba.trafficmanager.net/teams/ kullanılır. Yalnızca bölgesel veya kamu bulutu için değiştirin, örneğin https://smba.trafficmanager.net/emea/. Yalnızca Microsoft bot hizmeti ana bilgisayarlarının https adresleri kabul edilir.",
+  "Choose how Skopax sends. A Workflows webhook is the simplest; an Azure Bot also keeps each card current and replies in its thread, and needs an Azure admin once.": "Skopax’in nasıl göndereceğini seçin. Workflows web kancası en basit olanıdır; Azure Bot ayrıca her kartı güncel tutar, ileti dizisinde yanıt verir ve bir kez Azure yöneticisi gerektirir.",
+  "Workflows webhook: in Teams open Workflows and create a flow that receives a webhook request and posts to a channel. Pick the team and channel, then Save. Pick a flow type that lets the Skopax server post.": "Workflows web kancası: Teams’te Workflows’u açın ve bir web kancası isteği alıp bir kanala gönderen bir akış oluşturun. Ekibi ve kanalı seçin, sonra Kaydet. Skopax sunucusunun gönderebilmesine izin veren bir akış türü seçin.",
+  "Workflows webhook: copy the flow's HTTP POST URL into Webhook. It is a secret: anyone who has it can post to the channel. The workflow owner must be allowed to post in that channel.": "Workflows web kancası: akışın HTTP POST URL’sini Webhook alanına kopyalayın. Gizlidir: ona sahip olan kanala gönderebilir. Akış sahibinin o kanala gönderme izni olmalı.",
+  "Azure Bot: in the Azure portal create an Azure Bot, single tenant, add its Microsoft Teams channel, and create a client secret. Copy the application ID, the directory (tenant) ID and the secret into the fields.": "Azure Bot: Azure portalında tek kiracılı bir Azure Bot oluşturun, Microsoft Teams kanalını ekleyin ve bir istemci gizli anahtarı oluşturun. Uygulama kimliğini, dizin (kiracı) kimliğini ve gizli anahtarı alanlara kopyalayın.",
+  "Azure Bot: in Teams choose More options on the channel, then Get link to channel, and paste it into Channel link. Save the instance, then download its app package from /api/admin/plugins/teams/instances/NAME/downloads/app-package (admins only).": "Azure Bot: Teams’te kanalda Daha fazla seçenek’i, sonra Kanala bağlantı al’ı seçin ve Kanal bağlantısı alanına yapıştırın. Örneği kaydedin, sonra uygulama paketini /api/admin/plugins/teams/instances/NAME/downloads/app-package adresinden indirin (yalnızca yöneticiler).",
+  "Azure Bot: in Teams choose Apps, Manage your apps, Upload an app, and upload the package. Add it to the team that owns the channel; without that the bot is refused with HTTP 403.": "Azure Bot: Teams’te Uygulamalar, Uygulamalarını yönet, Uygulama yükle’yi seçin ve paketi yükleyin. Kanala sahip olan ekibe ekleyin; yoksa Teams botu HTTP 403 ile reddeder.",
+  "Fill in Card tags or Card keys, since a route needs one of them, then choose Test connection. A bot instance posts a test card, updates it and replies in its thread, and says which step failed.": "Kart etiketleri veya Card keys alanını doldurun, çünkü bir rota bunlardan birini ister, sonra Bağlantıyı test et seçeneğini kullanın. Bir bot örneği test kartı gönderir, güncelleyip ileti dizisinde yanıt verir ve hangi adımın başarısız olduğunu söyler."
  },
  "rules": [
   ["^This pages (.+), who is on call for (.+), about (.+)\\. They are alerted at once\\.$", "$1 \u00e7a\u011fr\u0131l\u0131r; $2 i\u00e7in n\u00f6bet\u00e7i, konu: $3. Ki\u015fi hemen uyar\u0131l\u0131r."],
@@ -3237,10 +3259,6 @@
   [
    "^Stopped firing (\\d[^,]*)$",
    "Sinyal durdu $1"
-  ],
-  [
-   "^Stopped (\\d[^,]*)$",
-   "Durdu $1"
   ],
   [
    "^Stopped after the event (\\d[^,]*)$",

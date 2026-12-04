@@ -165,6 +165,7 @@ READS = {
     '/api/admin/notices': 'admin',
     '/api/admin/people': 'admin',
     '/api/admin/plugins': 'admin',
+    '/api/admin/plugins/{plugin_id}/instances/{name}/downloads/{download_id}': 'admin',
     '/api/admin/settings': 'admin',
     '/api/admin/sso': 'admin',
     '/api/admin/small-talk': 'admin',

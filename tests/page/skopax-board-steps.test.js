@@ -165,6 +165,117 @@ async function aCardResolvedFromTheDrawerDoesNotOpenTheColumnItMovesInto() {
   MOVE = false;
 }
 
+const shownKeys = (doc) => [...col(doc).querySelectorAll('.tile')].map((t) => t.dataset.key);
+const redraw = async (w) => { w.eval('setFilter(filter)'); await wait(200); };
+const openDrawerAt = async (w, key) => { w.eval('DRAWER = ' + JSON.stringify(key)); await redraw(w); };
+
+async function aChosenCountSurvivesAColumnThatShrinksBelowItAndGrowsBack() {
+  //given
+  COUNT = 47;
+  const {w, doc, errors} = await boot('board', '#t=anoms/all');
+  COUNT = TOTAL;
+  await press(doc, 'bcol-more-next');
+  const grown = [tiles(doc), btn(doc, 'bcol-more-next').textContent];
+
+  //when
+  w.eval('ALL.slice(44, 47).forEach(function (a) { a.triage = "handled"; })');
+  await redraw(w);
+  const shrunk = [tiles(doc), btn(doc, 'bcol-more-next')];
+  w.eval('ALL.slice(44, 47).forEach(function (a) { delete a.triage; })');
+  await redraw(w);
+  const back = [tiles(doc), btn(doc, 'bcol-more-next').textContent];
+
+  //then
+  assert.deepStrictEqual(grown, [45, 'Show 2 more']);
+  assert.deepStrictEqual(shrunk, [44, null]);
+  assert.deepStrictEqual(back, [45, 'Show 2 more']);
+  assert.deepStrictEqual(errors, []);
+  w.close();
+}
+
+async function theDrawerTileAtTheFifteenthSixteenthAndLastOfSixteenSitsRightAndStepsAddExactlyTheirCount() {
+  const keys = cards().map((c) => c.key);
+  const out = {};
+  for (const [name, count, at] of [['fifteenth of 17', 17, 14], ['sixteenth of 17', 17, 15], ['sixteenth of 16', 16, 15]]) {
+    //given
+    COUNT = count;
+    const {w, doc, errors} = await boot('board', '#t=anoms/all');
+    COUNT = TOTAL;
+
+    //when
+    await openDrawerAt(w, keys[at]);
+    const log = {shown: shownKeys(doc).length, same: shownKeys(doc).slice(0, 15).join() === keys.slice(0, 15).join(), held: shownKeys(doc)[at] === keys[at], more: btn(doc, 'bcol-more-next') && btn(doc, 'bcol-more-next').textContent};
+    if (btn(doc, 'bcol-more-next')) { await press(doc, 'bcol-more-next'); log.after = shownKeys(doc).length; log.order = shownKeys(doc).join() === keys.slice(0, count).join(); log.gone = !btn(doc, 'bcol-more-next'); }
+    out[name] = Object.assign(log, {errors});
+    w.close();
+  }
+
+  //then
+  assert.deepStrictEqual(out['fifteenth of 17'], {shown: 15, same: true, held: true, more: 'Show 2 more', after: 17, order: true, gone: true, errors: []});
+  assert.deepStrictEqual(out['sixteenth of 17'], {shown: 16, same: true, held: true, more: 'Show 1 more', after: 17, order: true, gone: true, errors: []});
+  assert.deepStrictEqual(out['sixteenth of 16'], {shown: 16, same: true, held: true, more: null, errors: []});
+}
+
+async function aStepNextToADeepOpenCardAddsExactlyItsCountAndKeepsTheDrawerTileAfterThem() {
+  //given
+  const {w, doc, errors} = await boot('board', '#t=anoms/all');
+  const keys = cards().map((c) => c.key);
+  await openDrawerAt(w, keys[DEEP]);
+
+  //when
+  await press(doc, 'bcol-more-next');
+  const got = shownKeys(doc);
+
+  //then
+  assert.strictEqual(got.length, 46);
+  assert.deepStrictEqual(got.slice(0, 45), keys.slice(0, 45));
+  assert.strictEqual(got[45], keys[DEEP]);
+  assert.strictEqual(btn(doc, 'bcol-more-next').textContent, 'Show 30 more (130 left)');
+  assert.deepStrictEqual(errors, []);
+  w.close();
+}
+
+async function closingTheDrawerDropsTheTileItAppendedAndKeepsFocusOnTheTileBefore() {
+  //given
+  COUNT = 17;
+  const {w, doc, errors} = await boot('board', '#t=anoms/all');
+  COUNT = TOTAL;
+  const keys = cards().map((c) => c.key).slice(0, 17);
+  await openDrawerAt(w, keys[15]);
+  const before = [tiles(doc), btn(doc, 'bcol-more-next').textContent];
+
+  //when
+  w.eval('closeDrawer()');
+  await wait(200);
+  const after = [shownKeys(doc), btn(doc, 'bcol-more-next').textContent];
+  const focused = doc.activeElement;
+  const prior = [...col(doc).querySelectorAll('.tile')][14].querySelector('.tile-open');
+
+  //then
+  assert.deepStrictEqual(before, [16, 'Show 1 more']);
+  assert.deepStrictEqual(after, [keys.slice(0, 15), 'Show 2 more']);
+  assert.strictEqual(focused, prior);
+  assert.deepStrictEqual(errors, []);
+  w.close();
+}
+
+async function closingADrawerOnATileThatWasInTheColumnKeepsItAndItsFocus() {
+  //given
+  const {w, doc, errors} = await boot('board', '#t=anoms/all');
+  const keys = cards().map((c) => c.key);
+  await openDrawerAt(w, keys[3]);
+
+  //when
+  w.eval('closeDrawer()');
+  await wait(100);
+
+  //then
+  assert.strictEqual(tiles(doc), 15);
+  assert.strictEqual(doc.activeElement, [...col(doc).querySelectorAll('.tile')][3].querySelector('.tile-open'));
+  assert.deepStrictEqual(errors, []);
+  w.close();
+}
+
 async function aShrunkColumnForgetsItsExpansionWhenTheFilterIsCleared() {
   //given
   const {w, doc, errors} = await boot('board', '#t=anoms/all');
@@ -236,6 +347,11 @@ function everyLanguageHasTheStepKey() {
     ['sixteen cards', aColumnOfSixteenShowsEveryCardAndNoButtons],
     ['deep open card is appended', anOpenCardDeepInTheListIsAddedAfterTheShownPartWithoutExpandingTheColumn],
     ['resolved card does not open its new column', aCardResolvedFromTheDrawerDoesNotOpenTheColumnItMovesInto],
+    ['chosen count survives shrink', aChosenCountSurvivesAColumnThatShrinksBelowItAndGrowsBack],
+    ['drawer boundaries', theDrawerTileAtTheFifteenthSixteenthAndLastOfSixteenSitsRightAndStepsAddExactlyTheirCount],
+    ['step beside deep drawer', aStepNextToADeepOpenCardAddsExactlyItsCountAndKeepsTheDrawerTileAfterThem],
+    ['close drops appended tile', closingTheDrawerDropsTheTileItAppendedAndKeepsFocusOnTheTileBefore],
+    ['close keeps in-column tile', closingADrawerOnATileThatWasInTheColumnKeepsItAndItsFocus],
     ['shrunk column resets', aShrunkColumnForgetsItsExpansionWhenTheFilterIsCleared],
     ['late evening stop', aStopLateInTheEveningReadsAsTimeTheSameDayAndAsDateTheNextDay],
     ['de and tr', theGermanAndTurkishButtonsAreTranslated],

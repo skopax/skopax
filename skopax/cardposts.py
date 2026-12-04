@@ -325,9 +325,16 @@ class CardPosts:
             return drawn.get('sig') != drawn_sig(card, mute, stopped_who(card, mute, self.name_of)) or fit_head(card, mute, post, post.get('head')) is not None or bool(drawn.get('gone')) or (not ask_of(post) and bool(menu_kinds(card, mute)) and self.menu_on()) or self._fill(card, post) is not None or self._renotify(card, post)
         self._add(Job(stale, lambda card: None))
 
-    def mute_of(self, key: str) -> str | None:
+    def mute_rules(self) -> list:
         try:
-            return mute_kind(mute_for({'muted': self.store.state_section('muted') or []}, key, self.clock()))
+            return self.store.muted_rules()
+        except Exception as e:
+            log.warning('the mute rules could not be read for the Slack posts: %s', error_kind(e))
+            return []
+
+    def mute_of(self, key: str, rules: list | None = None) -> str | None:
+        try:
+            return mute_kind(mute_for({'muted': self.mute_rules() if rules is None else rules}, key, self.clock()))
         except Exception as e:
             log.warning('the mute of %s could not be read for its Slack post: %s', key, error_kind(e))
             return None

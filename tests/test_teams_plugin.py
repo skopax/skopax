@@ -53,10 +53,10 @@ def test_teams_identity_and_manifest():
     # then
     assert json.loads(json.dumps(manifest, allow_nan=False)) == manifest
     assert (manifest['id'], manifest['name'], manifest['category'], manifest['version'], manifest['author'], manifest['licence'], manifest['core'], manifest['edition']) == (
-        'teams', 'Microsoft Teams', 'chat', '0.1.0', 'Skopax', 'AGPL-3.0-only', '>=0.1,<0.9', 'community')
-    assert manifest['capabilities'] == {'hosts': [], 'secrets': ['webhook'], 'agentReads': False} and manifest['uses'] == [] and manifest['checks'] == []
+        'teams', 'Microsoft Teams', 'chat', '0.2.0', 'Skopax', 'AGPL-3.0-only', '>=0.1,<0.10', 'community')
+    assert manifest['capabilities'] == {'hosts': ['login.microsoftonline.com', '@service-url', 'smba.trafficmanager.net'], 'secrets': ['webhook', 'client-secret'], 'agentReads': False} and manifest['uses'] == [] and manifest['checks'] == []
     assert 'Workflows' in manifest['description'] and manifest['description'].endswith('.')
-    assert teams.PLUGIN.outbound == Outbound(teams.post, 'tags', 'mentions', link_field='webhook', keys_field='keys', sev_field='min-sev')
+    assert teams.PLUGIN.outbound == Outbound(teams.post, 'tags', 'mentions', link_field='webhook', keys_field='keys', sev_field='min-sev', ready=teams.ready, link=teams.bot.link_of, update=teams.update, reply=teams.reply)
     assert 'skopax.plugins.teams' in BUILTIN and Registry.of(teams.PLUGIN).get('teams').state == 'ok'
     assert Registry.of(teams.PLUGIN).icon('teams').startswith('<svg')
 
@@ -91,8 +91,9 @@ def test_teams_defaults_are_neutral():
     settings = {s.key: (s.kind, s.default, s.low, s.high, s.choices) for s in teams.PLUGIN.settings}
 
     # then
-    assert fields == {'webhook': '', 'tags': '', 'mentions': '', 'keys': '', 'min-sev': ''}
-    assert kinds == {'webhook': ('secret', True), 'tags': ('text', False), 'mentions': ('text', False), 'keys': ('text', False), 'min-sev': ('choice', False)}
+    assert {k: v for k, v in fields.items() if k in ('webhook', 'tags', 'mentions', 'keys', 'min-sev')} == {'webhook': '', 'tags': '', 'mentions': '', 'keys': '', 'min-sev': ''}
+    assert {k: v for k, v in kinds.items() if k in ('webhook', 'tags', 'mentions', 'keys', 'min-sev')} == {'webhook': ('secret', True), 'tags': ('text', False), 'mentions': ('text', False), 'keys': ('text', False), 'min-sev': ('choice', False)}
+    assert fields['method'] == 'webhook'
     assert settings == {'repeat-days': ('float', '7', 0, 365, ()), 'min-sev': ('choice', 'high', None, None, ('warn', 'high', 'crit')), 'fixed-posts': ('bool', 'false', None, None, ())}
 
 

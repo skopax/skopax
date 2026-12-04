@@ -2,6 +2,28 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.9.0 (2026-12-04)
+
+### Added
+
+- A Microsoft Teams instance can send as an Azure Bot (single tenant: application ID, tenant ID and client secret) to a channel named by its Get link to channel address, next to the Workflows webhook, which is unchanged. A bot post keeps its reference (service address, conversation id, activity id) on the card's Teams post; it is never sent to the page or the API.
+- A Teams bot post stays current: when a card it shows is taken, resolved, marked as known noise, muted, unmuted, reopened, stopped firing, fired again or resolved automatically, the post is redrawn in place with a status line and one reply in its thread names the person, the card number and a link, once per change even with several pods. With Teams fixed posts on, a business channel's fixed post becomes a reply in the original post's thread; webhook posts are unchanged. Plug-ins can offer `Outbound.update` and `Outbound.reply` for the same.
+- Test connection on a bot instance posts a test card, updates it once and replies once, and names the step that failed. Posts refused with 401, 403 or 404 stop with a plain reason (wrong app or secret, bot not added to the team, channel not found); a 401 is tried once more with a fresh token, and 429, 5xx and an unreachable or slow service are tried again.
+- The Teams app package (manifest and both icons, as a zip) for an Azure Bot instance downloads from `GET /api/admin/plugins/teams/instances/NAME/downloads/app-package`, admins only. Plug-ins can declare such downloads (`Plugin.downloads`); a download stops after 10 seconds.
+
+### Changed
+
+- Dependency updates: fastapi 0.165.0, anthropic 2.10.0, openai 3.55.1, pymongo 4.20.2, slack-sdk 3.47.0, jsdom 31.0.1 (page tests) and setup-uv 10.4.0 (CI).
+
+### Fixed
+
+- A route that is removed and set up again with the same webhook no longer resumes the failed posts it had before, so an old card is not posted late.
+- A failing post on a technical route keeps its retry backoff when the card is held for the investigation, instead of the hold restarting it.
+- In the chat, the card buttons under a resumed conversation show only to the person signed in as its owner.
+- On the board, a column you had opened to 40 cards no longer loses a step when it briefly drops to 39 and grows back: it returns to the 40 you chose instead of showing a stray "Show 1 more".
+- On the board, closing a card whose tile had been added below a column's shown cards now removes that tile at once instead of leaving it until the next refresh, and keyboard focus stays on the tile above it.
+- A card title or other page text that reads exactly "Stopped" followed by a number, such as "Stopped 3 workers", is no longer rewritten in German, Spanish, French or Turkish; only the stopped time on a board tile is translated.
+
 ## 0.8.11 (2026-12-04)
 
 ### Changed

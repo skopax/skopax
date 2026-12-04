@@ -59,6 +59,8 @@ __all__ = [
     'InvalidInstance',
     'SourceOwned',
     'Outbound',
+    'Download',
+    'DOWNLOAD_TYPES',
     'ECHO_FIELD',
     'ROUTE_ECHO',
     'NODE_FIELD',
@@ -107,6 +109,9 @@ FIELD_KINDS = ('text', 'url', 'secret', 'choice', 'bool', 'int', 'pem', 'regex',
 SETTING_KINDS = ('int', 'float', 'bool', 'text', 'choice', 'list')
 TOOL_KINDS = ('read', 'write', 'propose')
 CHANNELS = ('page', 'slack', 'mcp')
+DOWNLOAD_TYPES = ('application/zip',)
+DOWNLOAD_ID = re.compile(r'[a-z][a-z0-9-]{1,30}')
+DOWNLOAD_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,60}')
 KEY_SEGMENT = '@'
 NODE_FIELD = 'via-node'
 SEPARATORS = ('', ',', ';')
@@ -417,6 +422,22 @@ class Outbound:
     sev_field: str | None = None
     target_field: str | None = None
     ready: Callable[['Context'], str | None] | None = None
+    link: Callable[[Mapping[str, str]], str] | None = None
+    update: Callable[['Context', dict, dict], dict] | None = None
+    reply: Callable[['Context', dict, str], dict] | None = None
+
+    def link_value(self, values: Mapping[str, str]) -> str:
+        if self.link is not None:
+            return str(self.link(values) or '').strip()
+        return str(values.get(self.link_field) or '').strip() if self.link_field else ''
+
+
+@dataclass(frozen=True)
+class Download:
+    id: str
+    filename: str
+    media_type: str
+    build: Callable[['Context'], bytes]
 
 
 ECHO_FIELD = 'slack-echo'
@@ -697,3 +718,4 @@ class Plugin:
     knowledge_also: bool = False
     corpus: Corpus | None = None
     test_posts: bool = False
+    downloads: tuple[Download, ...] = ()
