@@ -11,6 +11,7 @@ from skopax.remote import Unreachable
 from skopax.plugins.teams import cards
 
 TIMEOUT_S = 8
+PRESS_TIMEOUT_S = 3
 DEFAULT_SERVICE = 'https://smba.trafficmanager.net/teams/'
 LOGIN = 'https://login.microsoftonline.com'
 SCOPE = 'https://api.botframework.com/.default'
@@ -24,7 +25,7 @@ CHANNEL_ID = re.compile(r'19:[A-Za-z0-9_-]{1,100}@thread\.(?:tacv2|skype)')
 LINK_HOSTS = ('teams.microsoft.com', 'teams.cloud.microsoft', 'teams.microsoft.us', 'gov.teams.microsoft.us', 'dod.teams.microsoft.us')
 SERVICE_HOSTS = ('smba.trafficmanager.net',)
 SERVICE_SUFFIXES = ('.teams.microsoft.com', '.teams.microsoft.us')
-SERVICE_PATH = re.compile(r'(?:/[A-Za-z0-9_-]{1,32}){0,3}')
+SERVICE_PATH = re.compile(r'(?:/[A-Za-z0-9_-]{1,40}){0,3}')
 ID_PART = re.compile(r'[A-Za-z0-9:@;=._-]{1,512}')
 ACTIVITY_PART = re.compile(r'[A-Za-z0-9._-]{1,128}')
 LINK_MAX = 2000
@@ -205,7 +206,7 @@ def forget_gone(ctx: Context) -> None:
         return
 
 
-def token_of(ctx: Context, config: Mapping[str, str]) -> str:
+def token_of(ctx: Context, config: Mapping[str, str], timeout: float = TIMEOUT_S) -> str:
     app, tenant, secret = (str(config.get(k) or '').strip() for k in ('app-id', 'tenant-id', 'client-secret'))
     slot = slot_of(ctx)
     digest = hashlib.sha256('\0'.join((app, tenant, secret)).encode()).hexdigest()
@@ -216,7 +217,7 @@ def token_of(ctx: Context, config: Mapping[str, str]) -> str:
     form = urllib.parse.urlencode({'grant_type': 'client_credentials', 'client_id': app, 'client_secret': secret, 'scope': SCOPE}).encode('ascii')
     headers = {'Accept': 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'}
     try:
-        reply = ctx.http()('POST', f'{LOGIN}/{urllib.parse.quote(tenant, safe="")}/oauth2/v2.0/token', headers, form, TIMEOUT_S)
+        reply = ctx.http()('POST', f'{LOGIN}/{urllib.parse.quote(tenant, safe="")}/oauth2/v2.0/token', headers, form, timeout)
     except HttpError as e:
         if e.code in (400, 401, 403):
             raise Refused(e.code, msg('teams.bot.sign_in', status=e.code), True) from None
@@ -232,12 +233,12 @@ def token_of(ctx: Context, config: Mapping[str, str]) -> str:
     return token
 
 
-def request(ctx: Context, method: str, url: str, body: dict) -> object:
+def request(ctx: Context, method: str, url: str, body: dict | None, timeout: float = TIMEOUT_S) -> object:
     config = config_of(ctx)
     for again in (True, False):
-        headers = {'Authorization': f'Bearer {token_of(ctx, config)}'}
+        headers = {'Authorization': f'Bearer {token_of(ctx, config, timeout)}'}
         try:
-            return call(ctx.http(), method, url, headers, body=body, timeout=TIMEOUT_S).body
+            return call(ctx.http(), method, url, headers, body=body, timeout=timeout).body
         except HttpError as e:
             if e.code == 401:
                 TOKENS.drop(slot_of(ctx))
@@ -301,11 +302,12 @@ def update(ctx: Context, ref: object, message: dict) -> dict:
     return {'ok': True, 'status': 200}
 
 
-def reply(ctx: Context, ref: object, text: str) -> dict:
+def reply(ctx: Context, ref: object, text: str, buttons: dict | None = None) -> dict:
     try:
         service, conversation, activity = ref_parts(ref)
         sendable_config(ctx)
-        answer = request(ctx, 'POST', f'{service}/v3/conversations/{conversation}/activities', {'type': 'message', 'text': str(text), 'replyToId': activity})
+        body = {'type': 'message', 'text': str(text), 'replyToId': activity} if not buttons else {**cards.reply_card(str(text), buttons), 'replyToId': activity}
+        answer = request(ctx, 'POST', f'{service}/v3/conversations/{conversation}/activities', body)
     except Refused as e:
         return failed(e)
     out = {'ok': True, 'status': 200}
@@ -313,3 +315,31 @@ def reply(ctx: Context, ref: object, text: str) -> dict:
     if isinstance(posted, str) and posted:
         out['ref'] = {'service': service, 'conversation': urllib.parse.unquote(conversation), 'activity': posted}
     return out
+
+
+def warm(ctx: Context) -> dict:
+    try:
+        sendable_config(ctx)
+        token_of(ctx, config_of(ctx), PRESS_TIMEOUT_S)
+    except Refused as e:
+        return failed(e)
+    return {'ok': True, 'status': 200}
+
+
+def field(answer: dict, name: str) -> str:
+    return answer[name].strip() if isinstance(answer.get(name), str) else ''
+
+
+def member(ctx: Context, service: str, conversation: str, person: str) -> dict:
+    try:
+        checked = service_of(service) if isinstance(service, str) and service.strip() else None
+        if checked is None or not GUID.fullmatch(str(person)) or not ID_PART.fullmatch(str(conversation)) or '..' in conversation:
+            raise Refused(0, msg('teams.bot.ref_bad'), True)
+        sendable_config(ctx)
+        answer = request(ctx, 'GET', f'{checked}/v3/conversations/{urllib.parse.quote(conversation, safe=SAFE_PATH)}/members/{person}', None, PRESS_TIMEOUT_S)
+    except Refused as e:
+        return failed(e)
+    if not isinstance(answer, dict):
+        return {'ok': False, 'status': 0, 'reason': msg('teams.bot.refused', status=0), 'retry': False}
+    return {'ok': True, 'status': 200, 'email': field(answer, 'email'), 'upn': field(answer, 'userPrincipalName'), 'role': field(answer, 'userRole').lower(), 'tenant': field(answer, 'tenantId').lower(),
+            'aad': field(answer, 'aadObjectId').lower(), 'name': field(answer, 'name')}

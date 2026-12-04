@@ -6,7 +6,7 @@ const TEMPLATE = process.argv[2];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const iso = (min) => new Date(Date.now() - min * 60000).toISOString();
 const NEW = 'log|checkout-service|ERROR|boom', WAIT = 'log|payments-api|ERROR|npe', MUTED = 'log|bff|ERROR|z';
-const FIXED = 'log|inventory-service|ERROR|fixed', DUP = 'log|web-frontend|WARN|dup', OLD = 'log|old-service|WARN|old', AUTO = 'log|auto-service|INFO|auto', SEEN = 'log|seen-service|ERROR|seen';
+const FIXED = 'log|inventory-service|ERROR|fixed', DUP = 'log|web-frontend|WARN|dup', OLD = 'log|old-service|WARN|old', AUTO = 'log|auto-service|INFO|auto', SEEN = 'log|seen-service|ERROR|seen', TEAMS = 'log|teams-service|ERROR|teams';
 const AT = '2026-11-09T16:32:00Z', STOPPED = '2026-11-09T18:10:00Z';
 const NINA = 'alice@example.com', PAUL = 'carol@example.com';
 
@@ -19,6 +19,7 @@ function state() {
       card(FIXED, Object.assign({num: 160, ticket: 'OPS-140', resolution: {kind: 'fixed', ref: 'OPS-140', by: NINA, via: 'slack', at: iso(20)}}, done)),
       card(DUP, Object.assign({num: 161, resolution: {kind: 'duplicate', ref: '#12', by: PAUL, via: 'chat', at: iso(20)}}, done)),
       card(OLD, Object.assign({num: 162}, done)),
+      card(TEAMS, Object.assign({num: 165, resolution: {kind: 'handled', by: NINA, via: 'teams', at: iso(20)}}, done)),
       card(AUTO, Object.assign({num: 163, sev: 'info', triagedBy: 'auto', autoResolvedAt: iso(20), resolution: {kind: 'handled', by: 'auto', via: 'system', at: iso(20)}}, done)),
       card(SEEN, {num: 164, seenBefore: {count: 2, lastAt: iso(3000), outcome: 'fixed', ticket: 'OPS-120', resolution: {kind: 'fixed', ref: 'OPS-120', by: NINA, via: 'page', at: iso(3000)}}})],
     services: [], history: [], logTop: [], routes: [], cloudflare: {checks: [], edge: [], certs: []}, pmm: [], deploys: []};
@@ -155,12 +156,12 @@ async function aResolvedCardSaysHowViaAndWhoAndAnOldOneReadsResolved() {
   const seen = (doc) => { const c = article(doc, SEEN); c.querySelector('.inc-title .fold').click(); return c.querySelector('.seen-line'); };
 
   //when
-  const english = [FIXED, DUP, OLD].map((k) => tag(en.doc, k).textContent);
+  const english = [FIXED, DUP, OLD, TEAMS].map((k) => tag(en.doc, k).textContent);
   const auto = [...article(en.doc, AUTO).querySelectorAll('.tag')].map((t) => t.textContent).find((t) => t.startsWith('No action needed'));
   const line = seen(en.doc);
 
   //then
-  assert.deepStrictEqual(english, ['Fixed (OPS-140 \u2197) \u00b7 via Slack \u00b7 alice', 'Duplicate of #12 \u00b7 via chat \u00b7 carol', 'Resolved']);
+  assert.deepStrictEqual(english, ['Fixed (OPS-140 \u2197) \u00b7 via Slack \u00b7 alice', 'Duplicate of #12 \u00b7 via chat \u00b7 carol', 'Resolved', 'No action needed \u00b7 via Teams \u00b7 alice']);
   assert.strictEqual(tag(en.doc, DUP).querySelector('a').getAttribute('href'), '#c=12', 'the other card opens in the panel');
   assert.strictEqual(auto, 'No action needed \u00b7 auto-resolved', 'auto-resolved keeps its own tag');
   assert.ok(/^Seen before: 2 times, last .+, resolved as Fixed \(OPS-120 \u2197\) \u00b7 via page \u00b7 alice$/.test(line.textContent), line.textContent);

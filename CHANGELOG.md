@@ -2,6 +2,14 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.9.1 (2026-12-04)
+
+### Added
+
+- Teams bot posts can carry buttons, the same as Slack: Take, Resolve (Fixed, No action needed or Duplicate), Mark as known noise and Mute 24 h, with the same hide rules as the chat buttons. A new Buttons switch on a Teams bot instance (off by default) turns them on; everyone sees the buttons, only operators can use them, and anyone else gets "Only the support team can do this." A press is answered at once with the refreshed card for that person, the post is then redrawn for everyone and answered once in its thread as before, and an old button says who did it and when.
+- `POST /api/teams/messages`, the messaging endpoint of the Azure Bot, takes Microsoft's own signed bearer token only (issuer, audience, signing key endorsed for Teams, service address, tenant and validity are all checked) and answers 401 with an empty body otherwise. Guests of other tenants and government clouds are refused.
+- The Teams app package is no longer notification-only when Buttons is on, and the thread reply for a card that stopped firing carries a Resolve button. Plug-ins can offer `Outbound.inbound` for such calls.
+
 ## 0.9.0 (2026-12-04)
 
 ### Added

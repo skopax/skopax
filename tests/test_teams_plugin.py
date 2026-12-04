@@ -53,10 +53,10 @@ def test_teams_identity_and_manifest():
     # then
     assert json.loads(json.dumps(manifest, allow_nan=False)) == manifest
     assert (manifest['id'], manifest['name'], manifest['category'], manifest['version'], manifest['author'], manifest['licence'], manifest['core'], manifest['edition']) == (
-        'teams', 'Microsoft Teams', 'chat', '0.2.0', 'Skopax', 'AGPL-3.0-only', '>=0.1,<0.10', 'community')
+        'teams', 'Microsoft Teams', 'chat', '0.3.0', 'Skopax', 'AGPL-3.0-only', '>=0.1,<0.10', 'community')
     assert manifest['capabilities'] == {'hosts': ['login.microsoftonline.com', '@service-url', 'smba.trafficmanager.net'], 'secrets': ['webhook', 'client-secret'], 'agentReads': False} and manifest['uses'] == [] and manifest['checks'] == []
     assert 'Workflows' in manifest['description'] and manifest['description'].endswith('.')
-    assert teams.PLUGIN.outbound == Outbound(teams.post, 'tags', 'mentions', link_field='webhook', keys_field='keys', sev_field='min-sev', ready=teams.ready, link=teams.bot.link_of, update=teams.update, reply=teams.reply)
+    assert teams.PLUGIN.outbound == Outbound(teams.post, 'tags', 'mentions', link_field='webhook', keys_field='keys', sev_field='min-sev', ready=teams.ready, link=teams.bot.link_of, update=teams.update, reply=teams.reply, inbound=teams.PLUGIN.outbound.inbound)
     assert 'skopax.plugins.teams' in BUILTIN and Registry.of(teams.PLUGIN).get('teams').state == 'ok'
     assert Registry.of(teams.PLUGIN).icon('teams').startswith('<svg')
 

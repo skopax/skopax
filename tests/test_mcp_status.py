@@ -363,3 +363,15 @@ def test_an_action_made_with_an_api_token_is_not_page_evidence_for_the_person_wh
 
     # then
     assert users.page_evidence(BOB, 'token:ci') is False
+
+
+def test_a_press_on_a_teams_button_is_not_evidence_of_page_use(store: Store):
+    # given
+    users = two_namesakes(store)
+    store.add_action({'type': 'take', 'key': 'k1', 'target': 'k1', 'requestedBy': BOB, 'source': 'teams', 'via': 'teams', 'label': 'Take from Teams'})
+
+    # when
+    page = users.page_evidence(BOB, 'Sam Stone')
+
+    # then
+    assert page is False

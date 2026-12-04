@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DOC = (ROOT / 'docs' / 'api.md').read_text(encoding='utf-8')
 KEY = 'log|checkout-bff|ERROR|timeout'
 METHODS = ('GET', 'POST', 'PUT', 'PATCH', 'DELETE')
-WHO = {'read': 'read', 'login': 'viewer', 'operator': 'operator', 'admin': 'admin', 'machine': 'operator token', 'session': 'page only'}
+WHO = {'read': 'read', 'login': 'viewer', 'operator': 'operator', 'admin': 'admin', 'machine': 'operator token', 'session': 'page only', 'open': 'bot token'}
 RANK = {'viewer': 0, 'operator': 1, 'admin': 2}
 INDEX_ROW = re.compile(r'^\| (GET|POST|PUT|PATCH|DELETE) \| `(/api/[^`]+)` \| ([a-z ]+) \| (.+) \|$', re.MULTILINE)
 NAMED_ROUTE = re.compile(r'\b(GET|POST|PUT|PATCH|DELETE) `?(/api/[A-Za-z0-9_./{}<>$-]+)')

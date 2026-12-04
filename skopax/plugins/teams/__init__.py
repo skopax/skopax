@@ -1,5 +1,7 @@
+from collections.abc import Mapping
+
 from skopax import tags
-from skopax.contract import Capabilities, Context, Download, Field, HttpError, Outbound, Plugin, Setup, ReadError, Setting, TestResult, call
+from skopax.contract import Capabilities, Context, Download, Field, HttpError, Inbound, Outbound, Plugin, Setup, ReadError, Setting, TestResult, call
 from skopax.kit import connection
 from skopax.kit.links import sendable
 from skopax.messages import msg
@@ -12,6 +14,8 @@ METHODS = ('webhook', 'bot')
 WEBHOOK = ('method', 'webhook')
 BOT = ('method', 'bot')
 TOOK = 'Teams took the test post'
+BUTTONS_HELP = ('Adds the buttons Take, Resolve, Mark as known noise and Mute 24 h to the bot posts, so the support team can act from Teams. Everyone sees the buttons; only people with an operator account may use them. Needs three steps by your Microsoft 365 admins: '
+                'set the messaging endpoint of the Azure Bot to https://<your Skopax address>/api/teams/messages, allow inbound calls from Microsoft to that address, and upload the new app package of this instance. Guests from other tenants and government clouds cannot use the buttons.')
 
 
 def webhook_of(ctx: Context) -> str:
@@ -40,10 +44,30 @@ def update(ctx: Context, ref: dict, message: dict) -> dict:
     return bot.update(ctx, ref, message)
 
 
-def reply(ctx: Context, ref: dict, text: str) -> dict:
+def reply(ctx: Context, ref: dict, text: str, buttons: dict | None = None) -> dict:
     if not bot.is_bot(bot.config_of(ctx)):
         return {'ok': False, 'status': 0, 'retry': False, 'reason': msg('teams.bot.webhook_only')}
-    return bot.reply(ctx, ref, text)
+    return bot.reply(ctx, ref, text, buttons)
+
+
+def member(ctx: Context, service: str, conversation: str, person: str) -> dict:
+    if not bot.is_bot(bot.config_of(ctx)):
+        return {'ok': False, 'status': 0, 'retry': False, 'reason': msg('teams.bot.webhook_only')}
+    return bot.member(ctx, service, conversation, person)
+
+
+def warm(ctx: Context) -> dict:
+    if not bot.is_bot(bot.config_of(ctx)):
+        return {'ok': False, 'status': 0, 'retry': False, 'reason': msg('teams.bot.webhook_only')}
+    return bot.warm(ctx)
+
+
+def listening(config: Mapping[str, str]) -> bool:
+    return bot.is_bot(config) and str(config.get('buttons') or '').strip() == 'true' and bot.problem(config) is None
+
+
+def render(ctx: Context, message: dict) -> dict:
+    return cards.card_of(message)
 
 
 def ready(ctx: Context) -> str | None:
@@ -77,7 +101,7 @@ def app_package(ctx: Context) -> bytes:
     app_id = str(config.get('app-id') or '').strip()
     if not bot.GUID.fullmatch(app_id):
         raise ReadError(409, msg('teams.bot.package_none'))
-    return package.build(app_id)
+    return package.build(app_id, str(config.get('buttons') or '').strip() == 'true')
 
 
 def tested(ctx: Context) -> str:
@@ -105,7 +129,7 @@ def test(ctx: Context) -> TestResult:
 
 
 PLUGIN = Plugin(
-    id=ID, name='Microsoft Teams', version='0.2.0', category='chat',
+    id=ID, name='Microsoft Teams', version='0.3.0', category='chat',
     description='Posts the cards a route takes to a Microsoft Teams channel, either through the Workflows URL configured for it or as an Azure Bot that can update and answer its posts.', icon='icon.svg',
     author='Skopax', licence='AGPL-3.0-only', core='>=0.1,<0.10', edition='community', capabilities=Capabilities(hosts=('login.microsoftonline.com', '@service-url', bot.SERVICE_HOSTS[0]), secrets=('webhook', 'client-secret')),
     fields=(Field('method', 'Send with', 'choice', default='webhook', choices=METHODS, choice_labels={'webhook': 'Workflows webhook', 'bot': 'Azure Bot'},
@@ -115,6 +139,7 @@ PLUGIN = Plugin(
             Field('tenant-id', 'Directory (tenant) ID', 'text', required=True, show_if=BOT, check=bot.guid_problem('Directory (tenant) ID'), help='The directory (tenant) ID of your Microsoft 365 organisation, a GUID; the Azure Bot is single tenant in it.'),
             Field('client-secret', 'Client secret', 'secret', required=True, show_if=BOT, help='A client secret of the Azure Bot app registration; it is kept secret and expires on the date Azure shows.'),
             Field('channel-link', 'Channel link', 'text', required=True, show_if=BOT, check=bot.channel_problem, help='In Teams choose More options on the channel, then Get link to channel, and paste the address. The bot must be added to that team.'),
+            Field('buttons', 'Buttons', 'bool', show_if=BOT, help=BUTTONS_HELP),
             Field('tags', 'Card tags', 'text', check=tags.terms_problem, suggest=tags.suggested, separator=',', help='Comma list of card tag ids or names this route takes, such as infra, developer. A route needs card tags or card keys.'),
             Field('mentions', 'Mentions', 'text', help='Comma list of email addresses mentioned in each post.'),
             Field('keys', 'Card keys', 'text', help='Comma list of card key patterns this route takes, with * and ?, such as log|checkout-*|*.'),
@@ -127,7 +152,8 @@ PLUGIN = Plugin(
                       'choice', 'high', choices=SEVS),
               Setting('fixed-posts', 'Teams fixed posts', 'Posts a fixed message to a business channel when a card it was told about as info closes after that post', 'bool', 'false')),
     test=test, test_posts=True, downloads=(Download('app-package', 'teams-app-package.zip', 'application/zip', app_package),),
-    outbound=Outbound(post, 'tags', 'mentions', link_field='webhook', keys_field='keys', sev_field='min-sev', ready=ready, link=bot.link_of, update=update, reply=reply),
+    outbound=Outbound(post, 'tags', 'mentions', link_field='webhook', keys_field='keys', sev_field='min-sev', ready=ready, link=bot.link_of, update=update, reply=reply,
+                      inbound=Inbound('app-id', 'tenant-id', listening, bot.service_of, member, render, warm)),
     setup=Setup(steps=(
         'Choose how Skopax sends. A Workflows webhook is the simplest; an Azure Bot also keeps each card current and replies in its thread, and needs an Azure admin once.',
         "Workflows webhook: in Teams open Workflows and create a flow that receives a webhook request and posts to a channel. Pick the team and channel, then Save. Pick a flow type that lets the Skopax server post.",
@@ -135,6 +161,7 @@ PLUGIN = Plugin(
         'Azure Bot: in the Azure portal create an Azure Bot, single tenant, add its Microsoft Teams channel, and create a client secret. Copy the application ID, the directory (tenant) ID and the secret into the fields.',
         'Azure Bot: in Teams choose More options on the channel, then Get link to channel, and paste it into Channel link. Save the instance, then download its app package from /api/admin/plugins/teams/instances/NAME/downloads/app-package (admins only).',
         'Azure Bot: in Teams choose Apps, Manage your apps, Upload an app, and upload the package. Add it to the team that owns the channel; without that the bot is refused with HTTP 403.',
+        'Azure Bot buttons: to let the support team act from Teams, switch Buttons on, set the messaging endpoint of the Azure Bot to https://<your Skopax address>/api/teams/messages, allow inbound calls from Microsoft, and upload the new app package again.',
         'Fill in Card tags or Card keys, since a route needs one of them, then choose Test connection. A bot instance posts a test card, updates it and replies in its thread, and says which step failed.',
     ), docs='https://support.microsoft.com/en-us/teams/apps-service/create-incoming-webhooks-with-workflows-for-microsoft-teams', docs_label='Microsoft Teams: webhooks with Workflows'),
 )

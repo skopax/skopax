@@ -150,7 +150,7 @@ var TRI = {investigating: ['Investigating', 'k-act'], dived: ['Investigated', 'k
 var RES_KINDS = [['fixed', 'Fixed'], ['handled', 'No action needed'], ['duplicate', 'Duplicate']];
 var SYS_KINDS = [['maintenance', 'Planned maintenance']];
 function knownKinds() { return RES_KINDS.concat(SYS_KINDS); }
-var RES_VIA = {page: 'via page', chat: 'via chat', slack: 'via Slack'};
+var RES_VIA = {page: 'via page', chat: 'via chat', slack: 'via Slack', teams: 'via Teams'};
 RES_VIA[SYSTEM_ACTOR] = 'via ' + brandName();
 var RES_BY = {pod: 'investigator', auto: 'auto-resolve', 'jira-links': 'Jira link sweep'};
 RES_BY[SYSTEM_ACTOR] = 'quality check';
