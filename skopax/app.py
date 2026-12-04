@@ -31,7 +31,7 @@ from starlette.concurrency import run_in_threadpool
 
 from skopax.cardlink import card_url, chat_url
 from skopax.investigator.web import WEBSITE_PLUGIN, own_sites_of
-from skopax.cardposts import CardPosts, REDRAW_MARK, drawn_sig
+from skopax.cardposts import CardPosts, REDRAW_MARK, card_closed, drawn_sig
 from skopax.codehosts import CodeHosts
 from skopax.auth import LOGIN_COOKIE, LOGIN_SECONDS, SESSION_COOKIE, bearer_token, safe_next
 from skopax import actions as page_actions
@@ -3116,9 +3116,10 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
 
     def chat_card_of(card: dict) -> dict:
         note = card.get('note') or {}
+        mute = card_posts.mute_of(card['key'])
         out = {'key': card['key'], 'num': card.get('num'), 'svc': card.get('svc'), 'label': card.get('label'), 'title': f"{card.get('svc') or '-'} / {card.get('label') or '?'}",
                'status': card.get('status'), 'sev': card.get('sev'), 'what': card.get('what'), 'next': card.get('recommend'), 'note': note.get('text') if isinstance(note, dict) else None,
-               'owner': card.get('owner'), 'ticket': card.get('ticket')}
+               'owner': card.get('owner'), 'ticket': card.get('ticket'), 'closed': True if card_closed(card, mute) else None, 'muted': mute}
         return {k: v for k, v in out.items() if v not in (None, '')}
 
     def chat_view(chat: dict) -> dict:

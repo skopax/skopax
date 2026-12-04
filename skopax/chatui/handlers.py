@@ -6,10 +6,11 @@ import chainlit as cl
 from skopax import brand, chatui
 from skopax.auth import SESSION_COOKIE
 from skopax.chatui.layer import ChatDataLayer
-from skopax.chatui.text import OPEN, about_line, action_label, answer_of, card_ref, cookie_of, done_line, lang_of, pending_line, refusal, said, said_md, texts_of
+from skopax.chatui.text import OPEN, about_line, answer_of, card_buttons, card_ref, cookie_of, done_line, lang_of, pending_line, refusal, said, said_md, texts_of
 
 LIST_AGAIN = '\u2060'
 POLL_S = 1.5
+ROWS_KEPT = 20
 WAIT_LIMIT_S = 900
 RESUME_SETTLE_S = 1.0
 FOLLOWING: set[asyncio.Task] = set()
@@ -100,10 +101,10 @@ async def answer(message: cl.Message) -> None:
         return
     if len(chat.get('messages') or []) == 1:
         await cl.context.emitter.emit('first_interaction', {'interaction': message.content + LIST_AGAIN, 'thread_id': chat_id})
-    await follow(by, chat_id, chat, tongue)
+    await follow(by, chat_id, chat, tongue, True)
 
 
-async def follow(by: str, chat_id: str, chat: dict, tongue: str) -> None:
+async def follow(by: str, chat_id: str, chat: dict, tongue: str, operator_known: bool = False) -> None:
     last, until = chat['messages'][-1], time.monotonic() + WAIT_LIMIT_S
     if last.get('status') in OPEN:
         async with cl.Step(name=brand.product(), type='tool') as step:
@@ -117,9 +118,26 @@ async def follow(by: str, chat_id: str, chat: dict, tongue: str) -> None:
     if last.get('status') in OPEN:
         return
     proposed = last.get('cardAction')
-    target = await cl.make_async(bridge().card)(proposed.get('key')) if proposed else None
-    actions = [cl.Action(name='card_action', payload=proposed, label=action_label(proposed, target, tongue), tooltip=said(tongue, 'role_tip'))] if proposed else []
-    await cl.Message(content=answer_of(last, tongue), actions=actions).send()
+    target = await target_of(proposed, chat)
+    who = {'operator': True} if operator_known else await cl.make_async(bridge().user)(cookie_of(cl.context.session.environ.get('HTTP_COOKIE'), SESSION_COOKIE))
+    buttons = card_buttons(proposed, target, by, tongue) if who and who.get('operator') else []
+    tip = said(tongue, 'role_tip')
+    actions = [cl.Action(name='card_action', payload=payload, label=label, tooltip=tip) for payload, label in buttons]
+    sent = await cl.Message(content=answer_of(last, tongue), actions=actions).send()
+    if actions:
+        rows = cl.user_session.get('rows') or {}
+        rows[sent.id] = actions
+        for old in list(rows)[:-ROWS_KEPT]:
+            rows.pop(old)
+        cl.user_session.set('rows', rows)
+
+
+async def target_of(proposed: dict | None, chat: dict) -> dict | None:
+    key = proposed.get('key') if proposed else cl.user_session.get('card')
+    if key:
+        return await cl.make_async(bridge().card)(key)
+    cards = chat.get('cards') or []
+    return cards[0] if len(cards) == 1 else None
 
 
 @cl.action_callback('card_action')
@@ -133,5 +151,9 @@ async def apply(action: cl.Action) -> None:
     except chatui.Refused as e:
         await cl.Message(content=refusal(e, tongue)).send()
         return
-    await action.remove()
+    rows = cl.user_session.get('rows') or {}
+    held = next((m for m, row in rows.items() if any(b.id == getattr(action, 'id', None) for b in row)), None)
+    row = rows.pop(held, None) if held else [action]
+    for button in row:
+        await button.remove()
     await cl.Message(content=said_md(tongue, outcome, what=detail)).send()

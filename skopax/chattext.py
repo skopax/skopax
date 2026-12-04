@@ -15,6 +15,7 @@ TREE_DEPTH = 6
 TREE_LEAVES = 1000
 TREE_LEAF_MAX = 1000
 ACTIONS = {'investigate': 'Investigate', 'resolve': 'Resolve', 'take': 'Take', 'known': 'Mark as known noise', 'mute': 'Mute'}
+BUTTONS = {'take': 'Take', 'fixed': 'Resolve as fixed', 'handled': 'Resolve as no action needed', 'known': 'Mark as known noise', 'mute': 'Mute', 'investigate': 'Investigate again'}
 TEXTS = {
     ENGLISH: {
         'room': 'Waiting for a free room\u2026',
@@ -35,6 +36,7 @@ TEXTS = {
                      ('Anything unusual in the last hour?', 'Is anything unusual in prod in the last hour?'),
                      ('What did the last investigation find?', 'What did the most recent investigation find, and what is the next step?')),
         'actions': ACTIONS,
+        'buttons': BUTTONS,
         'apply': 'Apply',
         'kinds': {'fixed': 'Fixed', 'duplicate': 'Duplicate of {ref}'},
         'hours': '{n} h',
