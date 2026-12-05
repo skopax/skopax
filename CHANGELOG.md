@@ -2,11 +2,13 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
-## 0.9.3 (2026-12-05)
+## 0.9.4 (2026-12-06)
+
+0.9.3 was tagged but never published: its image failed the vulnerability scan because the base still carried OpenSSL 3.5.9. 0.9.4 holds the same changes on a base with the fixed OpenSSL.
 
 ### Changed
 
-- The image is built on the current distroless base, which carries the patched zstd library (1.5.7+dfsg-1+deb13u1). The build stage now brings any package the base ships at a newer Debian version up to exactly that version before it checks that every shared library matches the base; it never downgrades, and a version it cannot fetch still stops the build.
+- The image is built on the current distroless base, which carries the fixed OpenSSL (3.5.10-1~deb13u1) and the patched zstd library (1.5.7+dfsg-1+deb13u1). The build stage now brings any package the base ships at a newer Debian version up to exactly that version before it checks that every shared library matches the base; it never downgrades, and a version it cannot fetch still stops the build.
 - Updated the Anthropic client library to 2.12.0.
 
 ### Fixed

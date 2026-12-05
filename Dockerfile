@@ -1,4 +1,4 @@
-FROM gcr.io/distroless/cc-debian13:latest@sha256:e8343d4a7da8bb210df0c3ea29de38bbadbba6c773bed0cd8bde506fca3a5c44 AS base
+FROM gcr.io/distroless/cc-debian13:latest@sha256:2ff50a5ca32d33e00b1889977ea63e1baec14ae20cc6e0d4eb7559cf788934a0 AS base
 
 FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS build
 
@@ -71,7 +71,7 @@ RUN python3 -m tools.licences check --site /usr/local/lib/python3.15/site-packag
 
 FROM base
 
-ARG SKOPAX_VERSION=0.9.3
+ARG SKOPAX_VERSION=0.9.4
 ARG COMMIT_ID=dev
 LABEL org.opencontainers.image.title="Skopax" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
