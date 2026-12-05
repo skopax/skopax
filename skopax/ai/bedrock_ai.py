@@ -223,11 +223,21 @@ def scrubbed(value: object, secrets: tuple[str, ...]) -> object:
     return value
 
 
+def bare(response: httpx2.Response) -> httpx2.Response:
+    asked = response.request
+    return httpx2.Response(response.status_code, headers=response.headers, request=httpx2.Request(asked.method, asked.url))
+
+
 def cleaned(error: anthropic.APIStatusError, secrets: tuple[str, ...]) -> anthropic.APIStatusError:
     code = error_code(error)
+    response = bare(error.response)
     if code in CREDENTIAL_CODES or code in EXPIRED_CODES:
-        return type(error)(code, response=error.response, body={'message': code})
-    return type(error)(scrubbed(error.message, secrets), response=error.response, body=scrubbed(error.body, secrets))
+        return type(error)(code, response=response, body={'message': code})
+    return type(error)(scrubbed(error.message, secrets), response=response, body=scrubbed(error.body, secrets))
+
+
+class BedrockFailed(Exception):
+    pass
 
 
 def guarded(client, call: Callable[[], object]):
@@ -236,8 +246,13 @@ def guarded(client, call: Callable[[], object]):
     except anthropic.APIStatusError as e:
         failed = e
     held = getattr(client, 'credentials', None)
-    clean = cleaned(failed, held.secrets() if held is not None else ())
+    try:
+        clean = cleaned(failed, held.secrets() if held is not None else ())
+    except Exception:
+        clean = None
     del failed
+    if clean is None:
+        raise BedrockFailed('the provider error could not be cleaned') from None
     raise clean from None
 
 

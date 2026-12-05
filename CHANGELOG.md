@@ -2,6 +2,17 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.9.3 (2026-12-05)
+
+### Changed
+
+- The image is built on the current distroless base, which carries the patched zstd library (1.5.7+dfsg-1+deb13u1). The build stage now brings any package the base ships at a newer Debian version up to exactly that version before it checks that every shared library matches the base; it never downgrades, and a version it cannot fetch still stops the build.
+- Updated the Anthropic client library to 2.12.0.
+
+### Fixed
+
+- An Amazon Bedrock error raised to the rest of Skopax no longer keeps the signed request (with the session token and signature) or the provider's raw answer; it carries only the status, the provider's response headers and the scrubbed message. If such an error cannot be rebuilt, a plain error that holds nothing of the original is raised instead.
+
 ## 0.9.2 (2026-12-04)
 
 ### Changed

@@ -255,3 +255,16 @@ def test_docs_examples_and_workflows_stay_out_of_the_build_context():
 
     # then
     assert {'docs', 'examples', '.github', '.env', '.env.*'} <= set(ignored)
+
+
+def test_the_build_stage_raises_a_package_the_base_ships_newer_to_that_exact_version_before_anything_is_installed_and_never_downgrades():
+    # given
+    text = runs(build())
+    align = text[:text.index('uv sync')]
+
+    # then
+    assert 'apt-get update' in align and 'for status in /base-status/*; do' in align
+    assert '[[ "$pkg" =~ ^[a-z0-9][a-z0-9.+-]+$ ]] || exit 1' in align and '[[ "$want" =~ ^[A-Za-z0-9.+:~-]+$ ]] || exit 1' in align
+    assert '! dpkg --compare-versions "$want" gt "$have" || echo "$pkg=$want"' in align
+    assert 'xargs -r apt-get install -y --no-install-recommends --only-upgrade < /build/align' in align
+    assert 'rm -rf /var/lib/apt/lists/*' in align and '--allow-downgrades' not in text
