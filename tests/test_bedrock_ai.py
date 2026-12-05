@@ -984,7 +984,7 @@ def test_forgetting_or_rebinding_closes_the_replaced_clients_and_never_raises(st
     assert kept == ['keep'] and closed == [True, False] and bedrock_ai.BOUND._built == {}
 
 
-def test_sdk_errors_that_carry_the_signed_request_and_raw_response_reach_no_log_answer_or_activity(store: Store, caplog):
+def test_sdk_errors_carry_no_signed_request_or_raw_response_and_reach_no_log_answer_or_activity(store: Store, caplog):
     # given
     caplog.set_level(logging.DEBUG)
     canary = 'CANARY-' + 'z' * 20
@@ -1002,7 +1002,7 @@ def test_sdk_errors_that_carry_the_signed_request_and_raw_response_reach_no_log_
     shown = ''.join(answers) + json.dumps(checked.reason) + str(checked.failure) + json.dumps(list(store.activity.find({}, {'_id': 0})), default=str) + caplog.text
 
     # then
-    assert SESSION in carried and canary in carried
+    assert SESSION not in carried and canary not in carried
     assert canary not in shown and not any(s in shown for s in ALL_SECRETS)
 
 
@@ -1109,3 +1109,39 @@ def test_a_rebuilt_error_holds_no_original_in_its_cause_or_context():
     # then
     assert caught.value.__cause__ is None and caught.value.__context__ is None
     assert SECRET not in repr(caught.value.__dict__.get('body'))
+
+
+@pytest.mark.parametrize('reply', [failure(403, 'ExpiredTokenException', f'echo {SECRET}'), failure(429, 'ThrottlingException', f'echo {SECRET} {SESSION}')])
+def test_a_rebuilt_error_keeps_neither_the_signed_request_nor_the_raw_reply(reply):
+    # given
+    held = adapter(Maker(reply), token=SESSION)
+
+    # when
+    with pytest.raises(anthropic.APIStatusError) as caught:
+        held.once(REF, 'S', [{'role': 'user', 'content': 'Q'}], 10, 'low')
+    response = caught.value.response
+
+    # then
+    sent = ' '.join(f'{k}: {v}' for k, v in response.request.headers.items())
+    assert not any(s in sent + response.text for s in ALL_SECRETS)
+    assert not {'authorization', 'x-amz-security-token', 'x-amz-date'} & {k.lower() for k in response.request.headers}
+    assert response.status_code == reply.status_code and bedrock_ai.error_code(caught.value) == reply.headers['x-amzn-ErrorType']
+
+
+def test_an_error_that_cannot_be_rebuilt_is_replaced_by_a_plain_one_that_holds_nothing_of_the_original(monkeypatch):
+    # given
+    held = adapter(Maker(failure(429, 'ThrottlingException', f'echo {SECRET}')), token=SESSION)
+
+    def broken(error, secrets):
+        raise RuntimeError('rebuild')
+
+    monkeypatch.setattr(bedrock_ai, 'cleaned', broken)
+
+    # when
+    with pytest.raises(Exception) as caught:
+        held.once(REF, 'S', [{'role': 'user', 'content': 'Q'}], 10, 'low')
+
+    # then
+    assert not isinstance(caught.value, anthropic.APIStatusError) and caught.value.__cause__ is None and caught.value.__context__ is None
+    kept = [v for entry in caught.traceback for v in entry.frame.f_locals.values() if isinstance(v, anthropic.APIStatusError)]
+    assert not any(s in repr(caught.value.args) for s in ALL_SECRETS) and kept == []

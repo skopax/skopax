@@ -1,4 +1,4 @@
-FROM gcr.io/distroless/cc-debian13:latest@sha256:dac90a25ffe03ebaace90cda886b081e61ab6cd77ac47eda51f7bcc15c320765 AS base
+FROM gcr.io/distroless/cc-debian13:latest@sha256:e8343d4a7da8bb210df0c3ea29de38bbadbba6c773bed0cd8bde506fca3a5c44 AS base
 
 FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS build
 
@@ -11,6 +11,19 @@ ENV UV_PROJECT_ENVIRONMENT=/usr/local \
     UV_LINK_MODE=copy \
     UV_NO_CACHE=1
 WORKDIR /build
+RUN apt-get update \
+ && for status in /base-status/*; do \
+      [[ "$status" != *.md5sums ]] || continue; \
+      pkg="$(sed -n 's/^Package: //p' "$status")"; \
+      [[ "$pkg" =~ ^[a-z0-9][a-z0-9.+-]+$ ]] || exit 1; \
+      want="$(sed -n 's/^Version: //p' "$status")"; \
+      [[ "$want" =~ ^[A-Za-z0-9.+:~-]+$ ]] || exit 1; \
+      have="$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null)" || continue; \
+      [ -n "$have" ] || continue; \
+      ! dpkg --compare-versions "$want" gt "$have" || echo "$pkg=$want"; \
+    done > /build/align \
+ && xargs -r apt-get install -y --no-install-recommends --only-upgrade < /build/align \
+ && rm -rf /var/lib/apt/lists/*
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --inexact \
  && python3 -m pip uninstall -y --root-user-action=ignore pip \
@@ -58,7 +71,7 @@ RUN python3 -m tools.licences check --site /usr/local/lib/python3.15/site-packag
 
 FROM base
 
-ARG SKOPAX_VERSION=0.9.2
+ARG SKOPAX_VERSION=0.9.3
 ARG COMMIT_ID=dev
 LABEL org.opencontainers.image.title="Skopax" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
