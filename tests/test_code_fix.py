@@ -5,14 +5,16 @@ import pytest
 
 from tests.conftest import anomaly, settings, state
 from tests.fake_http import FakeHttp
+from tests.test_engine import NOW as ENGINE_NOW, ago, item as engine_item, stored
 from tests.test_enrich import PROJECTS, WEB, projects
 from tests.test_investigator_tools import NOW, box, sources
 from tests.test_tickets import FakeJira, text_of
 from tests.test_tool_inputs import report_box
-from skopax import actions as page_actions
+from skopax import actions as page_actions, tickets
 from skopax.plugins.gitlab.client import GITLAB_API, GitLab
 from skopax.investigator import prompt
 from skopax.investigator.tools import CODE_ITEM, FIX_CHARS, FIX_LINES, FIX_PER_CARD, WRITE_TOOLS, Effects, Toolbox
+from skopax.engine import merge
 from skopax.remote import HttpError
 from skopax.store import Store
 
@@ -228,6 +230,25 @@ def test_create_task_adds_a_suggested_fix_section_with_the_address_link_and_two_
     assert text_of(adf)[-2:] == ['Link: CartService.kt:3-5', 'Link: Other.kt:9']
 
 
+@pytest.mark.parametrize('flagged', [True, False])
+def test_a_jira_task_carries_no_suggestion_a_flagged_run_wrote(store: Store, flagged: bool):
+    # given
+    card = {k: v for k, v in FIX_CARD.items() if k != 'code'}
+    store.save_state(state(anomaly(KEY, **card)), None)
+    store.assess(KEY, None, None, FIX_CARD['code'], by='pod', flagged=flagged)
+    jira = FakeJira()
+
+    # when
+    page_actions.apply(store, {'type': 'ticket', 'key': KEY, 'target': KEY, 'requestedBy': 'oscar.green@example.com'}, jira, settings(), 'https://skopax.example.com')
+    by_hand = text_of(jira.created[0]['description'])
+    automatic = text_of(tickets.description(store.anomaly(KEY), '', 'https://skopax.example.com/#c=1'))
+
+    # then
+    for said in (by_hand, automatic):
+        assert (SUGGESTION in said, 'Suggested fix (untested)' in said) == (not flagged, not flagged)
+        assert 'Link: CartService.kt:3-5' in said
+
+
 def test_a_typed_description_gets_the_same_section_and_a_blank_current_side_or_an_unknown_language_stays_valid_adf(store: Store):
     # given
     code = [dict(FIX_CARD['code'][0], current='', language=None, path='Makefile', label='Makefile:3')]
@@ -282,3 +303,50 @@ def test_a_suggestion_saved_by_assess_asks_for_its_thread_post_and_a_failing_hoo
     # then
     assert (err, plain_err, broken_err) == (False, False, False)
     assert asked == [KEY], 'only the assess that saved a suggestion asks for the thread post'
+
+
+def test_a_flagged_runs_code_is_marked_and_only_a_later_clean_rewrite_clears_it(store: Store):
+    # given
+    store.save(state(anomaly(KEY)), None)
+    fix = {'path': PATH, 'lines': '3-5', 'suggestion': SUGGESTION}
+
+    # when
+    store.assess(KEY, None, 'x', [fix], by='pod', flagged=True)
+    flagged = store.anomaly(KEY).get('codeFlagged')
+    store.assess(KEY, ['a suspect'], 'y', None, by='pod')
+    untouched = store.anomaly(KEY).get('codeFlagged')
+    store.assess(KEY, None, 'z', [fix], by='pod')
+    cleared = store.anomaly(KEY).get('codeFlagged')
+
+    # then
+    assert (flagged, untouched, cleared) == (True, True, None)
+
+
+def test_a_board_save_cannot_drop_or_set_the_flagged_code_mark(store: Store):
+    # given
+    store.save(state(anomaly(KEY), anomaly('log|b|ERROR|y')), None)
+    store.assess(KEY, None, 'x', [{'path': PATH, 'suggestion': SUGGESTION}], by='pod', flagged=True)
+    board = store.load()
+
+    # when
+    for a in board['anomalies']:
+        a.pop('codeFlagged', None) if a['key'] == KEY else a.update(codeFlagged=True)
+    store.save(board, None)
+
+    # then
+    assert store.anomaly(KEY).get('codeFlagged') is True
+    assert store.anomaly('log|b|ERROR|y').get('codeFlagged') is None
+
+
+def test_a_cleared_card_that_fires_again_keeps_its_flagged_code_mark():
+    # given
+    back_key = 'log|cart-service|ERROR|boom'
+    board = {'initialized': True, 'muted': [], 'history': [], 'anomalies': [
+        stored(back_key, status='cleared', src='logs', clearedAt=ago(3600), code=[{'path': PATH, 'suggestion': SUGGESTION}], codeFlagged=True)]}
+
+    # when
+    merge(board, [engine_item(back_key, src='logs')], {'logs': True}, ENGINE_NOW)
+
+    # then
+    [back] = board['anomalies']
+    assert back['status'] == 'open' and back['code'] and back.get('codeFlagged') is True

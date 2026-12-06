@@ -13,7 +13,7 @@ from urllib.parse import quote, urlsplit
 from bson import Binary
 from pymongo.errors import PyMongoError
 
-from skopax import brand, causes, clock, drafts, followup, history, information, sections, slo, tags, teamnotices
+from skopax import brand, causes, clock, drafts, followup, history, information, sections, slo, tags, teamnotices, workhours
 from skopax.actors import POD_BY, SYSTEM
 from skopax.engine import draft_current, iso as epoch_iso, parse_iso, sibling_stem, twin_hosts
 from skopax.config import Settings
@@ -189,6 +189,16 @@ class Unbridged:
         return ()
 
 
+def post_waiting(card: dict) -> bool:
+    auto = card.get('autoSend') or {}
+    return bool(draft_current(card) and auto.get('at') and not (auto.get('failedAt') and auto.get('claimedAt')))
+
+
+def held_server_draft(card: dict) -> bool:
+    auto = card.get('autoSend') or {}
+    return draft_current(card).get('by') == SERVER_BY and bool(auto.get('heldUntil')) and not auto.get('releasedAt') and not auto.get('claimedAt')
+
+
 @dataclass
 class Effects:
     send_slack: Callable[[str, str], dict]
@@ -196,7 +206,7 @@ class Effects:
     slack_reply: Callable[[dict, str, str], dict | None] | None = None
     state_note: Callable[[str, dict], None] | None = None
     tell: Callable[..., dict] | None = None
-    fixes: Callable[[str], int] | None = None
+    fixes: Callable[..., int] | None = None
     slack_file: Callable[[str], tuple[bytes, str]] | None = None
     autopost: Callable[[], bool] | None = None
     wake: Callable[[], None] | None = None
@@ -2112,6 +2122,8 @@ class Toolbox:
             return 'someone put the post of this card on hold'
         if tool == 'slack_draft' and (card.get('slackPost') or {}).get('at'):
             return 'the card was posted to the main channel since'
+        if tool == 'slack_draft' and args.get('hold') and post_waiting(card):
+            return 'the card already has a post on its way'
         return None
 
     def _report_moved_on(self, tool: str, rid: str) -> str | None:
@@ -2189,7 +2201,10 @@ class Toolbox:
                 self.store.add_activity('tool', 'investigator', f'{key}: suggested fix not posted in its main-channel thread: {hold}', runId=self.run_id, tool='assess')
                 return
             try:
-                self.effects.fixes(key)
+                if self.ask and not workhours.server(self.asker):
+                    self.effects.fixes(key, asked=True)
+                else:
+                    self.effects.fixes(key)
             except Exception as e:
                 log.warning('suggested fix of %s not posted in its thread: %s', key, error_kind(e))
 
@@ -2517,7 +2532,8 @@ class Toolbox:
         if post.get('at'):
             raise ToolError('this card was already posted to the main channel; use slack_update for a thread reply')
         auto = card.get('autoSend') or {}
-        if draft_current(card) and auto.get('at') and not (auto.get('failedAt') and auto.get('claimedAt')) or auto.get('holdBy'):
+        hold = self._flag_hold()
+        if post_waiting(card) and (hold or not held_server_draft(card)) or auto.get('holdBy'):
             raise ToolError('this card already has a post on its way; use slack_update after it is posted, or leave it alone')
         twin = self._announced(card)
         if twin:
@@ -2527,7 +2543,6 @@ class Toolbox:
         if problem:
             raise ToolError(problem)
         picked = self._picked(a)
-        hold = self._flag_hold()
         said: list[str] = []
         args = {'key': key, 'text': text, 'hash': draft_hash(text), 'picked': picked, 'hold': hold, 'headline': headline}
         result = self._write('slack_draft', key, text, lambda: said.append(self._apply_slack_draft(args)), args)
@@ -2540,7 +2555,11 @@ class Toolbox:
     def _apply_slack_draft(self, a: dict) -> str:
         if draft_hash(a['text']) != a.get('hash', draft_hash(a['text'])):
             raise ToolError('the stored draft does not match its hash')
-        return self._posted('card', a['key'], a['hold'], lambda: self.store.pod_slack_draft(a['key'], a['text'], POD_BY, a['picked'], hold=a['hold'], headline=a['headline'], since=self.run_started or epoch_iso(self.now)))
+        return self._posted('card', a['key'], a['hold'], lambda: self._save_draft(a))
+
+    def _save_draft(self, a: dict) -> None:
+        if self.store.pod_slack_draft(a['key'], a['text'], POD_BY, a['picked'], hold=a['hold'], headline=a['headline'], since=self.run_started or epoch_iso(self.now)) is None:
+            raise ToolError('the main-channel post of this card started meanwhile; use slack_update after it is posted')
 
     def _posted(self, kind: str, doc_id: str, hold: str | None, save: Callable[[], object]) -> str:
         save()
@@ -2550,7 +2569,17 @@ class Toolbox:
             return self._skip_post(kind, doc_id)
         if self.effects.wake:
             self.effects.wake()
-        return 'posting to the main channel now'
+        return (self._held_note(doc_id) if kind == 'card' else None) or 'posting to the main channel now'
+
+    def _held_note(self, key: str) -> str | None:
+        try:
+            card = self.store.anomaly(key)
+        except NotFound:
+            return None
+        now = utc_now().timestamp()
+        if not workhours.holds(card, now, self.settings):
+            return None
+        return f'held until {workhours.until_text(workhours.next_start(now, self.settings))}, outside work hours; it posts then'
 
     def _off(self) -> bool:
         return self.effects.autopost is not None and not self.effects.autopost()
@@ -2671,7 +2700,7 @@ class Toolbox:
             raise ToolError('the text on the card changed since your slack_draft; leave it')
         said: list[str] = []
         args = {'key': key, 'hash': self.drafted[key]}
-        result = self._write('slack_send', key, 'not posted: auto-send is off' if self._off() else 'posting the text now', lambda: said.append(self._apply_slack_send(args)), args)
+        result = self._write('slack_send', key, 'not posted: auto-send is off' if self._off() else self._held_note(key) or 'posting the text now', lambda: said.append(self._apply_slack_send(args)), args)
         return result + ''.join(f'; {x}' for x in said if x)
 
     def _apply_slack_send(self, a: dict) -> str:
@@ -2683,7 +2712,7 @@ class Toolbox:
         if self._off():
             return self._skip_post('card', a['key'])
         self.effects.send_slack(a['key'], POD_BY)
-        return ''
+        return self._held_note(a['key']) or ''
 
     def _t_slack_tell(self, a: dict):
         if not self.ask or self.read_only or not self.asker or not self.effects.tell:
@@ -2785,4 +2814,5 @@ class Toolbox:
     def _apply_slack_update(self, a: dict) -> str:
         picked = a['picked']
         done = self.effects.thread_update(a['key'], a['sent'], a['by'], picked, self.run_id, notice=a['text']) if picked else self.effects.thread_update(a['key'], a['sent'], a['by'], notice=a['text'])
-        return str(done['result']) if picked and isinstance(done, dict) and done.get('result') else ''
+        shown = isinstance(done, dict) and done.get('result') and (picked or done.get('held'))
+        return str(done['result']) if shown else ''

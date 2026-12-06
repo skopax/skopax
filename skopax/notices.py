@@ -132,7 +132,7 @@ class Notices:
         self.mail = mail
 
     def add(self, users, kind: str, by=None, card: dict | None = None, note: str = '', key: str | None = None, title: str | None = None, link: str | None = None,
-            seen: tuple[dict | None, ...] = (), emails: Mapping[str, str] | None = None, named: tuple[str, ...] = ()) -> int:
+            seen: tuple[dict | None, ...] = (), emails: Mapping[str, str] | None = None, named: tuple[str, ...] = (), own: tuple[str, ...] = ()) -> int:
         actor = person(by)
         to = sorted({u for u in users if u and u != actor})
         if not to:
@@ -152,7 +152,7 @@ class Notices:
             log.warning('%s notification for %s not saved: %s', kind, row['key'], error_kind(e))
             return 0
         if fresh and self.mail is not None:
-            self.mail.queue([r for r in fresh if r['user'] not in quiet_mail])
+            self.mail.queue([{**r, 'cause': str(by or ''), **({'own': True} if r['user'] in own else {})} for r in fresh if r['user'] not in quiet_mail])
         return added
 
     def recent(self, users: list[str], key, kind: str) -> set[str]:
@@ -267,7 +267,7 @@ class Notices:
 
     def held(self, emails: list[str], run_id: str, link: str) -> int:
         to = {person(e): e for e in emails if person(e)}
-        return self.add(set(to), 'held', 'investigator', None, '', key=f'run:{run_id}', title=f'Run {run_id}', link=link, emails=to)
+        return self.add(set(to), 'held', 'investigator', None, '', key=f'run:{run_id}', title=f'Run {run_id}', link=link, emails=to, own=tuple(to))
 
     def posted(self, key: str, by: str, thread: bool = False, text: str = '') -> int:
         card = self._card(key)
@@ -283,14 +283,15 @@ class Notices:
             if action.get('source') != 'chat' or not chat:
                 return 0
             return self.add({person(action.get('requestedBy'))}, 'answer', 'investigator', None, first, key='', title=clip(action.get('text'), TITLE_LIMIT), link=f'#t=chat/thread/{chat}',
-                            emails={person(action.get('requestedBy')): action.get('requestedBy')})
+                            emails={person(action.get('requestedBy')): action.get('requestedBy')}, own=(person(action.get('requestedBy')),))
         if action.get('type') not in (None, 'dive'):
             return 0
         sent = 0
         for key in keys:
             card = self._card(key)
             if card is not None:
-                sent += self.add({holder(card), person(action.get('requestedBy'))}, 'run', 'investigator', card, first, emails={person(action.get('requestedBy')): action.get('requestedBy')})
+                sent += self.add({holder(card), person(action.get('requestedBy'))}, 'run', 'investigator', card, first, emails={person(action.get('requestedBy')): action.get('requestedBy')},
+                                 own=(person(action.get('requestedBy')),))
         return sent
 
     def _card(self, key) -> dict | None:

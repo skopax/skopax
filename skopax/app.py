@@ -57,7 +57,7 @@ from skopax.mcptools import routes as mcptools_routes
 from skopax.mcptools.bridge import ToolBridge, asker_role
 from skopax.mcptools.catalog import Catalog as McpCatalog
 from skopax.mcptools.oauth import McpOAuth
-from skopax.actors import BOOTSTRAP_TOKEN as BOOTSTRAP, SYSTEM, is_token
+from skopax.actors import BOOTSTRAP_TOKEN as BOOTSTRAP, POD_BY, SYSTEM, is_token
 from skopax.apitokens import Actor, ApiTokens, TokenNameError, UnknownToken
 from skopax.messages import msg
 from skopax.oidc import OidcError
@@ -68,7 +68,7 @@ from skopax.autosend import AutoSend, Fallback, PostNow, fresh as fresh_cards, k
 from skopax.config import EMBED_MODEL, MCP_CLIENT_ID, ConfigurationError, Settings
 from skopax.contract import CodeHost, OrgPack, ReadError, SourceDown
 from skopax import engine
-from skopax.engine import Applied, PassResult, apply, draft_current, iso as epoch_iso, new_pushes
+from skopax.engine import Applied, PassResult, apply, draft_current, iso as epoch_iso, mute_for, new_pushes
 from skopax.enrich import Enricher
 from skopax.investigator import HELD_OFFSET, HELD_PERIOD, JOB_OFFSET as INVESTIGATE_OFFSET, JOB_PERIOD as INVESTIGATE_PERIOD, Investigator, ReleaseFailed, ReleaseTaken, prompt, public_guard, public_run, select
 from skopax.investigator.gate import Gate, GateDown
@@ -81,7 +81,7 @@ from skopax.investigator.toolset import NoProposal, ProposalClosed, ProposalUnav
 from skopax import chatui
 from skopax.chatui import CHAT_ID
 from skopax.chatui.text import set_texts as set_chat_texts
-from skopax.assign import Assigner, Invalid as AssignInvalid, people_of, slug
+from skopax.assign import HELD_PATH as ASSIGN_DM, Assigner, Invalid as AssignInvalid, people_of, slug
 from skopax.jiralinks import ticket_projects
 from skopax.autoassign import AutoAssign
 from skopax.models import email_allowed, NoticesReadIn, NameIn, PasswordIn, AssigneeIn, ChatIn, ChatShareIn, ActionIn, ActionPatch, ActionStatus, Assessment, DeployIn, DeployReportIn, GateExamplesIn, InvestigateIn, PostdeployIgnoreIn, Note, ReportBriefIn, SelfReviewIn, ReportSlackDraftIn, SlackDraftIn, SlackHoldIn, SlackPostIn, SlackUpdateIn, SmallTalkIn, TagIn, TagOwnersIn, TagAutoIn, TagColorIn, BusinessIn, AdminSettingIn, InstanceIn, InstancePatch, PluginSwitchIn, PluginTestIn, FieldSuggestIn, TokenIn, MemoryTrackingIn, UserIn, UserPatch, FeatureIn, AiKeyIn, AiKeyTestIn, AiConnectionIn, AiConnectionTestIn, VertexConnectionIn, VertexConnectionTestIn, BedrockConnectionIn, BedrockConnectionTestIn
@@ -125,7 +125,7 @@ from skopax.teamsbuttons import BODY_MAX as TEAMS_BODY_MAX, Buttons as TeamsButt
 from skopax.routes import Echo, Refused as RouteRefused, Routes, finished as investigation_finished
 from skopax.models import NoticeMailIn, RouteSendIn, SsoIn, SsoTestIn, TestMailIn
 from skopax.mailtrial import MailTrials, PER_HOUR as TRIALS_PER_HOUR
-from skopax.statenotes import StateNotes, who_of
+from skopax.statenotes import HELD as STATE_NOTE, StateNotes, was_closed, who_of
 from skopax.slack import CHANNEL_ID, stopped_who, thread_why, anomaly_message, fix_hash, fix_message, AUTO_BY, same_person, built_link, cut, esc, esc_keep_mentions, link_addresses, menu_kinds, NoThread, opening, public_hosts, reason_of, recurring_line, report_message, Slack, SlackError, SECTION_LIMIT
 from skopax.setup import BadCode, SetupDone, SetupGate, render_form
 from skopax import migrations
@@ -143,7 +143,7 @@ from skopax.probe import CERT_RULES, Probe, cert_pass, core_targets, google_host
 from skopax import promqlroutes, sloroutes
 from skopax.promqlchecks import JOB_OFFSET as CUSTOM_CHECKS_OFFSET, JOB_PERIOD as CUSTOM_CHECKS_PERIOD, PASS as CUSTOM_CHECKS, CustomChecks
 from skopax.slo import JOB_OFFSET as SLO_OFFSET, JOB_PERIOD as SLO_PERIOD, PASS as SLO_PASS, Slos
-from skopax.sweepout import Outputs
+from skopax.sweepout import HELD as SWEEP_HELD, Outputs
 from skopax.sweeps import Reads, Sweeper, owned, pass_name, watched
 from skopax.sealer import Sealer, master_key, stored_key
 from skopax import ai as ai_module, aiuses
@@ -157,10 +157,11 @@ from skopax.sessions import LOGIN_KIND, SESSION_KIND, Sessions, User, role_at_le
 from skopax.roles import Resolvers, role_map
 from skopax.signin import Refused, SignIn, domain_refused, restricted
 from skopax import ssobutton, workspaceicon
+from skopax import workhours
 from skopax.ssoicon import ICON_MAX as SSO_ICON_MAX, IconRefused, SsoIcon, check as icon_check
 from skopax.sso import FIELDS as SSO_FIELDS, SECRET_FIELD as SSO_SECRET_FIELD, SECRET_ID as SSO_SECRET_ID, SECRET_MAX as SSO_SECRET_MAX, InvalidSecret, SignOn, SourceOwned as SecretOwned, SsoConfig, SsoHttp, SsoSecret, TestBusy as SsoTestBusy
 from skopax.throttle import KEY_MAX, Throttle
-from skopax.store import CARD_HISTORY_MAX, HELD_OUTCOMES, SAMPLE_DAYS_MAX, SAMPLE_LIMIT_MAX, SEVERITY_HIGH_MARK, SEVERITY_RESCORE_MARK, TAG_HUE_NAMES, ActionMoved, ChatPrivate, Conflict, NotFound, Store, iso, new_id, utc_now
+from skopax.store import CARD_HISTORY_MAX, CODE_FLAGGED, HELD_OUTCOMES, SAMPLE_DAYS_MAX, SAMPLE_LIMIT_MAX, SEVERITY_HIGH_MARK, SEVERITY_RESCORE_MARK, TAG_HUE_NAMES, ActionMoved, ChatPrivate, Conflict, NotFound, Store, iso, new_id, utc_now
 
 OPEN_PATHS = ('/actuator/health', '/actuator/health/*', '/static/*', '/icons/*', '/favicon.ico', '/plugins/*', '/manifest.webmanifest', '/setup', '/login', '/login/sso', '/authorized', '/logout', '/mcp',
               '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/*', '/login/sso-icon', '/api/teams/messages')
@@ -371,6 +372,11 @@ EMAIL_MAX = 254
 ROUTES_STOP_S = 5
 ROUTE_HOLDS_PERIOD = 60
 ROUTE_HOLDS_OFFSET = 41
+HELD_NOTICES_PERIOD = workhours.PASS_S
+HELD_NOTICES_OFFSET = 47
+TASK_NOTICE = 'task-notice'
+HELD_UPDATE = 'slack-update'
+HELD_FIXES = 'fixes'
 AUTO_STOP_S = 3
 MARKS_STOP_S = 10
 TICKET_WORD = re.compile(r'[^\w]+', re.UNICODE)
@@ -785,10 +791,13 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     signin.on_unbound = mcp_auth.forget
     pusher = Pusher(slack, settings.slack_push_user, base_url, on=lambda: features.on('push'))
     routes = Routes(store, runtime, settings, attribution=chat_attribution, base=lambda: base_url, autostart=True, only_new=True)
+    held_notices = workhours.Held(store, lambda: settings)
+    register_held = held_notices.register
     jira_fields = JiraFields(jira)
     enricher = Enricher(store, gitlab, jira, live_projects)
     notes = StateNotes(store, slack, settings.slack_state_notes, jira_site=jira_site, mention=lambda email: slack_ids.mention(email), name_of=lambda email: slack_ids.name(email),
-                       by_name=lambda name: tagreport.name_mentions(slack_people, slack_ids)(name))
+                       by_name=lambda name: tagreport.name_mentions(slack_people, slack_ids)(name), settings=lambda: settings, clock=clock)
+    register_held(STATE_NOTE, notes.release)
     def user_name(email: str) -> str:
         known = str((users.get(email) or {}).get('name') or '').strip()
         return known if known and '@' not in known else ''
@@ -808,12 +817,12 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
 
     card_posts = CardPosts(store, slack, base_url, menu_on=lambda: started_at_boot('slack-socket'), name_of=slack_name, plugin_name=runtime.plugin_name, check=post_check, hosts=site_hosts)
     attacher = Attacher(store, slack, settings.slack_attach_screenshots, base_url)
-    notice_mail = NoticeMail(store, lambda: mail_out.mailer(runtime), base_url=base_url)
+    notice_mail = NoticeMail(store, lambda: mail_out.mailer(runtime), base_url=base_url, settings=lambda: settings)
     mail_trials = MailTrials(db, clock=clock)
     notices = Notices(store, mail=notice_mail)
     versions = VersionCheck(store, transport, lambda: features.on('update-check'), clock=clock)
     reminders = Reminders(store, slack, settings.slack_remind_hours, base_url, mention=lambda email: slack_ids.mention(email), name_of=lambda email: slack_ids.name(email),
-                          by_name=lambda name: tagreport.name_mentions(slack_people, slack_ids)(name))
+                          by_name=lambda name: tagreport.name_mentions(slack_people, slack_ids)(name), settings=lambda: settings)
     slack_people = tagreport.SlackPeople(slack)
     slack_ids = tagreport.SlackIds(slack, on_scope=lambda missing: store.note_email_scope(missing, iso(utc_now())), flagged=lambda: store.email_scope() is not None)
 
@@ -835,7 +844,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     week_digest = weekdigest.WeekDigest(store, lambda: settings.investigate_weekly_digest, base_url, partmail.PartMail(lambda: mail_out.mailer(runtime), lambda: True, dict, left_out=disabled_people),
                                         admins=lambda: costalert.admin_addresses(users.list()),
                                         slack=slack, on_slack=lambda: settings.investigate_weekly_digest_slack, autosend=lambda: features.on('slack-autosend'))
-    clear_notes = ClearNotes(store, slack, settings.slack_clear_note_minutes, title_prefix=settings.jira_title_prefix)
+    clear_notes = ClearNotes(store, slack, settings.slack_clear_note_minutes, title_prefix=settings.jira_title_prefix, settings=lambda: settings)
     jira_links = JiraLinks(store, jira, settings.jira_links, notes, base_url, settings.jira_developer_field)
     backlinks = Backlinks(store, jira, base_url, mode=lambda: settings.jira_backlink, projects=live_projects,
                           pool=lambda: ThreadPoolExecutor(max_workers=1, thread_name_prefix='skopax-jira-backlink'))
@@ -853,7 +862,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
                 log.warning('a settings listener failed: %s', kind(e))
 
     live.watch = watch_settings
-    assigner = Assigner(store, slack, settings, base_url, notes, notices, posts=card_posts, by_name=slack_people.email_of)
+    assigner = Assigner(store, slack, settings, base_url, notes, notices, posts=card_posts, by_name=slack_people.email_of, clock=clock)
+    register_held(ASSIGN_DM, assigner.release)
     auto_pool: list[ThreadPoolExecutor] = []
     auto_guard = threading.Lock()
 
@@ -988,7 +998,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     routes.investigating = lambda: investigator_ready() and settings.investigate_mode == 'live' and investigator.available()
     routes.check = post_check
 
-    def post_fixes(key: str, base: str = '') -> int:
+    def post_fixes(key: str, base: str = '', may_hold: bool = False, strict: bool = False, only: set[str] | None = None) -> int:
         if not slack.enabled:
             return 0
         try:
@@ -996,10 +1006,19 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         except NotFound:
             return 0
         post = card.get('slackPost') or {}
-        if not post.get('ts') or not post.get('channel'):
+        if not post.get('ts') or not post.get('channel') or card.get(CODE_FLAGGED):
+            return 0
+        now = utc_now().timestamp()
+        if may_hold and workhours.holds(card, now, settings):
+            told = card.get('fixPosts') or []
+            pending = [h for c in card.get('code') or [] if isinstance(c, dict) and c.get('suggestion') is not None for h in (fix_hash(post['ts'], c),) if h not in told]
+            if pending:
+                until = workhours.next_start(now, settings)
+                store.hold_notice_items(HELD_UPDATE, key, until, HELD_FIXES, pending, part=HELD_FIXES)
+                workhours.note_held(store, key, until)
             return 0
         claimed = [(c, h) for c in card.get('code') or [] if isinstance(c, dict) and c.get('suggestion') is not None
-                   for h in (fix_hash(post['ts'], c),) if store.claim_fix(key, post['ts'], h)]
+                   for h in (fix_hash(post['ts'], c),) if (only is None or h in only) and store.claim_fix(key, post['ts'], h)]
         if not claimed:
             return 0
         link = card_url(base_url or base, key, card.get('num'))
@@ -1009,6 +1028,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             for _, h in claimed:
                 store.unclaim_fix(key, h)
             log.warning('suggested fix of %s not posted in its thread: %s', key, kind(e))
+            if strict:
+                raise
             return 0
         store.add_activity('slack', 'server', f"suggested fix posted in the {slack.channel} thread · {', '.join(c.get('path') or '' for c, _ in claimed)}", key=key)
         return len(claimed)
@@ -1051,12 +1072,20 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         where = f"today's deploy thread in {slack.channel}" if thread else slack.channel
         return store.add_action(action | {'slack': sent}, 'done', f"sent to {where}{' with the draft' if draft else ''}" + (f'; {pictures}' if pictures else ''))
 
-    def slack_thread_update(key: str, text: str, by: str, shots: list[dict] | None = None, run_id: str | None = None, notice: str | None = None, linked: bool = False) -> dict:
+    def slack_thread_update(key: str, text: str, by: str, shots: list[dict] | None = None, run_id: str | None = None, notice: str | None = None, linked: bool = False,
+                            drop_held: bool = True) -> dict:
         anomaly = store.anomaly(key)
         post = anomaly.get('slackPost') or {}
         if not post.get('channel') or not post.get('ts'):
             raise NoThread('this anomaly has no Slack message from this page to reply to')
+        now = utc_now().timestamp()
+        if workhours.holds(anomaly, now, settings, by=by, to=by):
+            until = workhours.next_start(now, settings)
+            store.hold_notice(HELD_UPDATE, key, until, {'text': text, 'by': by, 'notice': notice, 'linked': linked, 'shots': shots or [], 'runId': run_id})
+            workhours.note_held(store, key, until)
+            return {'held': epoch_iso(until), 'result': f'held until {workhours.until_text(until)}, outside work hours; the newest update of this card goes out then'}
         action = {'type': 'slack-update', 'key': key, 'target': f'slack-update:{key}', 'label': f"Slack thread update: {anomaly.get('svc')} {anomaly.get('label')}", 'requestedBy': by}
+        older = held_rev(f'{HELD_UPDATE}:{key}:') if drop_held else None
         try:
             tail = recurring_line(anomaly)
             sent, pictures = attacher.post({'channel': post['channel'], 'thread_ts': post['ts'], 'text': (link_addresses(esc_keep_mentions(text), site_hosts(), SECTION_LIMIT - len(tail)) if linked else esc_keep_mentions(text)) + tail},
@@ -1070,10 +1099,57 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         log.info('slack thread update for %s by %s', key, by)
         done = store.add_action(action | {'slack': sent}, 'done', 'replied in the Slack thread' + (f'; {pictures}' if pictures else ''))
         notices.posted(key, by, thread=True, text=text if notice is None else notice)
+        drop_sent(f'{HELD_UPDATE}:{key}:', older)
         return done
+
+    def held_rev(row_id: str) -> int | None:
+        try:
+            return store.notice_rev(row_id)
+        except PyMongoError as e:
+            log.warning('the held notification %s was not read: %s', row_id, kind(e))
+            return None
+
+    def drop_sent(row_id: str, rev: int | None) -> None:
+        if rev is None:
+            return
+        try:
+            store.drop_notice(row_id, rev=rev)
+        except PyMongoError as e:
+            log.warning('the held notification %s was not dropped after its newer update went out: %s', row_id, kind(e))
 
     def task_notice(key: str, new_key: str, by: str) -> list[str]:
         card = store.anomaly(key)
+        now = clock()
+        if task_audience(card) and workhours.holds(card, now, settings, by, by):
+            until = workhours.next_start(now, settings)
+            try:
+                store.hold_notice(TASK_NOTICE, key, until, {'by': by}, part=new_key)
+            except Exception as e:
+                log.warning('the task notice of %s was not held for the work hours: %s', key, kind(e))
+                return []
+            workhours.note_held(store, key, until)
+            return []
+        return tell_task(card, key, new_key, by)
+
+    def task_audience(card: dict) -> bool:
+        post = card.get('slackPost') or {}
+        return bool(post.get('channel') and post.get('ts') and slack.token) or pusher.enabled
+
+    def release_task_notice(row: dict) -> str:
+        try:
+            card = store.anomaly(row['key'])
+        except NotFound:
+            return workhours.GONE
+        auto = card.get('jiraAuto') if isinstance(card.get('jiraAuto'), dict) else {}
+        mute = mute_for(store.load(), row['key'], clock())
+        if row.get('part') not in (card.get('ticket'), auto.get('issue')) or mute or was_closed(card, mute) or card.get('muted') or not task_audience(card):
+            return workhours.GONE
+        told = tell_task(card, row['key'], row['part'], str((row.get('payload') or {}).get('by') or 'server'))
+        return workhours.SENT if told else workhours.LATER
+
+    register_held(TASK_NOTICE, release_task_notice)
+
+    def tell_task(card: dict, key: str, new_key: str, by: str) -> list[str]:
         name = f"{card.get('svc')} {card.get('label')}"
         jira_url = f'{jira_site()}/browse/{quote(new_key, safe="")}'
         card_link = card_url(base_url, key, card.get('num'))
@@ -1094,6 +1170,9 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         return told
 
     def slack_tell(key: str | None, email: str, text: str, by: str, name: str = '') -> dict:
+        now = utc_now().timestamp()
+        if workhours.server(by) and not workhours.open_now(now, settings) and (not key or workhours.holds(store.anomaly(key), now, settings, by)):
+            raise Refusal(f'outside work hours a message asked by an API token is not posted; it can be sent from {workhours.until_text(workhours.next_start(now, settings))}')
         user = slack.user_by_email(email)
         if not user:
             raise Refusal(f'no Slack user has the email {email}')
@@ -1120,7 +1199,36 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         said = auto.send_soon(key)
         if said == 'busy':
             raise ValueError('this card is being posted to Slack already')
+        now = utc_now().timestamp()
+        if said == 'queued' and workhours.holds(store.anomaly(key), now, settings):
+            return {'result': f'held until {workhours.until_text(workhours.next_start(now, settings))}, outside work hours; it posts then'}
         return {'result': 'posting to Slack now' if said == 'queued' else 'not posted: Slack auto-send is off'}
+
+    def thread_open(card: dict) -> bool:
+        return information.is_card(card) and card.get('status') in ('open', 'cleared') and not card.get('muted') and card.get('triage') != 'handled' and not auto.merged(card)
+
+    def release_thread_update(row: dict) -> str:
+        key = str(row.get('key') or '')
+        try:
+            card = store.anomaly(key)
+        except NotFound:
+            return workhours.GONE
+        if not thread_open(card):
+            return workhours.GONE
+        if row.get('part') == HELD_FIXES:
+            held = (row.get('payload') or {}).get(HELD_FIXES)
+            return workhours.SENT if post_fixes(key, strict=True, only={str(h) for h in held if isinstance(h, str)} if isinstance(held, list) else set()) else workhours.GONE
+        payload = row.get('payload') or {}
+        text = str(payload.get('text') or '')
+        if not text:
+            return workhours.GONE
+        try:
+            done = slack_thread_update(key, text, str(payload.get('by') or POD_BY), payload.get('shots') or None, payload.get('runId'), notice=payload.get('notice'), linked=bool(payload.get('linked')), drop_held=False)
+        except NoThread:
+            return workhours.GONE
+        return workhours.LATER if done.get('held') else workhours.SENT
+
+    register_held(HELD_UPDATE, release_thread_update)
 
     replier = Replier(store, slack, settings, attach=attacher, base_url=base_url, hosts=site_hosts, summarise=lambda action: threads.answered(action))
 
@@ -1186,10 +1294,10 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         store, Sources(gitlab=gitlab, jira=jira, plugin_tools=PluginTools(runtime), selfreview=lambda now: review_facts(store, server_info() | store.server_runs(), runtime.client('elasticsearch') if settings.self_log_index else None, now, own_commits, self_service(settings), settings.self_log_index, PluginTools(runtime)),
                               link_hosts=lambda: allowed_link_hosts(settings, runtime.org()['link_hosts'] + runtime.ui_hosts()), org=runtime.org,
                               bridge=mcptools_bridge, own_sites=lambda: live.own_sites()[0]),
-        Effects(pod_slack_send, functools.partial(slack_thread_update, linked=True), replier.reply, state_note, tell=slack_tell, fixes=lambda key: post_fixes(key), slack_file=slack.file, autopost=lambda: auto.on(), wake=lambda: auto.wake()), settings, client=anthropic_client, base_url=base_url, talk=talk, keys=provider_keys)
+        Effects(pod_slack_send, functools.partial(slack_thread_update, linked=True), replier.reply, state_note, tell=slack_tell, fixes=lambda key, asked=False: post_fixes(key, may_hold=not asked), slack_file=slack.file, autopost=lambda: auto.on(), wake=lambda: auto.wake()), settings, client=anthropic_client, base_url=base_url, talk=talk, keys=provider_keys)
 
     def after_follow_close(key: str, before: dict) -> None:
-        notes.triaged(key, before)
+        notes.triaged(key, before, closing=True)
         card_posts.triaged(key, before)
         backlinks.triaged(key, before)
 
@@ -1328,10 +1436,11 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
                 return said
         raise HTTPException(status_code=422, detail=msg('page.off_topic', about=prompt.about(settings.org_about), reason=verdict.reason))
 
-    auto = AutoSend(store, lambda key: send_anomaly_to_slack(key, AUTO_BY), lambda report_id: send_report_to_slack(report_id, AUTO_BY), on=lambda: features.on('slack-autosend'), ready=lambda: slack.enabled)
+    auto = AutoSend(store, lambda key: send_anomaly_to_slack(key, AUTO_BY), lambda report_id: send_report_to_slack(report_id, AUTO_BY), on=lambda: features.on('slack-autosend'), ready=lambda: slack.enabled,
+                     settings=lambda: settings)
     fallback = Fallback(store, settings.slack_fallback_minutes, auto.wake, on=lambda: features.on('slack-autosend'))
     post_now = PostNow(store, lambda key: send_anomaly_to_slack(key, SERVER_BY), lambda: settings.slack_post_sev if slack.enabled and features.on('slack-autosend') else 'off',
-                       lambda: investigator_ready() and settings.investigate_mode == 'live')
+                       lambda: investigator_ready() and settings.investigate_mode == 'live', settings=lambda: settings)
 
     def assign_back(cards: list[dict]) -> None:
         for card in cards:
@@ -1516,7 +1625,10 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         except Exception as e:
             log.warning('%s', msg('probe.start_failed', error=kind(e)))
 
-    sweeper = Sweeper(runtime, store, server_apply, enrich=enrich_keys, outputs=Outputs(store, slack, attacher, base_url, lambda: settings.screenshot_max_per_day, auto=lambda: features.on('slack-autosend'), posting=posting_cards, mail=part_mail))
+    sweep_outputs = Outputs(store, slack, attacher, base_url, lambda: settings.screenshot_max_per_day, auto=lambda: features.on('slack-autosend'), posting=posting_cards, mail=part_mail,
+                            settings=lambda: settings)
+    register_held(SWEEP_HELD, sweep_outputs.release)
+    sweeper = Sweeper(runtime, store, server_apply, enrich=enrich_keys, outputs=sweep_outputs)
     custom_checks = CustomChecks(store, runtime, server_apply)
     slos = Slos(store, runtime, server_apply)
 
@@ -1572,6 +1684,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         Job(CUSTOM_CHECKS, CUSTOM_CHECKS_PERIOD, CUSTOM_CHECKS_OFFSET, custom_checks.run_once, custom_checks.enabled),
         Job(SLO_PASS, SLO_PERIOD, SLO_OFFSET, slos.run_once, slos.enabled),
         Job('route-holds', ROUTE_HOLDS_PERIOD, ROUTE_HOLDS_OFFSET, routes.release, lambda: routes.enabled),
+        Job('held-notices', HELD_NOTICES_PERIOD, HELD_NOTICES_OFFSET, held_notices.run_once, held_notices.enabled),
         Job(teamsposts.RUN, teamsposts.PERIOD, teamsposts.OFFSET, teams_posts.run_once, lambda: routes.enabled),
         Job(tagreport.RUN, tagreport.PERIOD, tagreport.OFFSET, tag_report.run_once, lambda: tag_report.scheduled),
         Job(warndigest.RUN, warndigest.PERIOD, warndigest.OFFSET, warn_digest.run_once, lambda: warn_digest.scheduled),
@@ -2069,6 +2182,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     app.state.plugin_state = plugin_state
     app.state.runtime = runtime
     app.state.routes = routes
+    app.state.held_notices = held_notices
+    app.state.register_held = register_held
     app.state.signon = signon
     app.state.sso_secret = sso_secret
     app.state.live = live
@@ -2086,6 +2201,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
     app.state.backlinks = backlinks
     app.state.jira_auto = jira_auto
     app.state.state_notes = notes
+    app.state.task_notice = task_notice
     app.state.enricher = enricher
     app.state.settle = settle
     app.state.pusher = pusher

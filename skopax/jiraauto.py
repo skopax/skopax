@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from pymongo.errors import PyMongoError
 
-from skopax import clock as zone_clock, information, jirafields, maintenance, severity, tickets
+from skopax import clock as zone_clock, information, jirafields, maintenance, severity, tickets, workhours
 from skopax.actors import SYSTEM
 from skopax.contract import Refused, SourceDown
 from skopax.engine import iso, parse_iso
@@ -39,6 +39,7 @@ SEV_OF = {'critical': severity.CRIT, 'high': severity.HIGH, 'warning': severity.
 RISE = ('reopenedAt', 'backAfterResolve')
 RETRY_STATUS = (429, 503)
 REFUSED_FROM, REFUSED_TO = 400, 500
+WORK_HOURS = 'work hours'
 
 
 class NotReady(Authored, Exception):
@@ -153,6 +154,7 @@ class JiraAuto:
         self._told = False
         self._pruned = ''
         self._stop = False
+        self._noted: dict[str, float] = {}
 
     @property
     def enabled(self) -> bool:
@@ -226,7 +228,7 @@ class JiraAuto:
             return False
         return sum(1 for r in tried if r.get('outcome') not in NOT_FAILURES) < MAX_FAILURES
 
-    def judge(self, card: dict, plan: Plan, since: float | None, now: float, backlog: bool = False) -> str | None:
+    def judge(self, card: dict, plan: Plan, since: float | None, now: float, backlog: bool = False, settings=None) -> str | None:
         if not information.is_card(card) or maintenance.is_parent(card) or card.get('sev') not in plan.sevs:
             return 'severity'
         if card.get('status') != 'open' or card.get('muted'):
@@ -241,15 +243,23 @@ class JiraAuto:
         entered = entered_at(card, plan.floor)
         if backlog:
             return 'new' if since is not None and entered >= since else None
-        if card.get('jiraAutoQueue'):
-            return None
-        if since is None or entered < since:
-            return 'old'
-        if now < entered + plan.wait_s:
-            return 'wait'
-        if plan.after and now < entered + plan.wait_s + INVESTIGATION_CAP_S and self.pending(card, entered):
-            return 'investigating'
-        return None
+        if not card.get('jiraAutoQueue'):
+            if since is None or entered < since:
+                return 'old'
+            if now < entered + plan.wait_s:
+                return 'wait'
+            if plan.after and now < entered + plan.wait_s + INVESTIGATION_CAP_S and self.pending(card, entered):
+                return 'investigating'
+        return WORK_HOURS if workhours.holds(card, now, self.settings() if settings is None else settings) else None
+
+    def waiting(self, cards: list[dict], now: float, settings) -> None:
+        until = workhours.next_start(now, settings) if cards else 0.0
+        noted = {}
+        for card in cards:
+            if self._noted.get(card['key']) != until:
+                workhours.note_held(self.store, card['key'], until)
+            noted[card['key']] = until
+        self._noted = noted
 
     def run_once(self, now: float) -> int:
         settings = self.settings()
@@ -279,7 +289,9 @@ class JiraAuto:
         self._parents = {}
         found = self.store.jira_auto_candidates(list(plan.sevs), iso(since), SCAN_LIMIT)
         self._parents = self.store.jira_auto_parents({c['parent'] for c in found if c.get('parent') and c.get('parent') != c.get('key')})
-        ready = [c for c in found if self.judge(c, plan, since, now) is None]
+        judged = [(c, self.judge(c, plan, since, now, settings=settings)) for c in found]
+        self.waiting([c for c, why in judged if why == WORK_HOURS], now, settings)
+        ready = [c for c, why in judged if why is None]
         ready.sort(key=lambda c: (entered_at(c, plan.floor), c.get('key') or ''))
         made = 0
         for card in ready[:MAX_PER_PASS]:

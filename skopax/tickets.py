@@ -9,7 +9,7 @@ from skopax.enrich import JiraRefused
 from skopax.investigator.prompt import card_link
 from skopax.jiralinks import ticket_pattern
 from skopax.messages import msg
-from skopax.store import Store
+from skopax.store import CODE_FLAGGED, Store
 
 log = logging.getLogger('skopax.tickets')
 TITLE_LIMIT = 200
@@ -38,6 +38,8 @@ def code_block(text: str, language: str | None) -> dict:
 
 
 def fixes(card: dict) -> list[dict]:
+    if card.get(CODE_FLAGGED):
+        return []
     out = []
     for c in card.get('code') or []:
         if not (isinstance(c, dict) and isinstance(c.get('current'), str) and c.get('suggestion') and str(c.get('url') or '').startswith('https://')):

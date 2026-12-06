@@ -39,6 +39,7 @@ CARDS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
         ('Questions', ('slack.ask-cap', 'slack.user-ask-cap', 'slack.ask-channels', 'slack.dm-chats', 'slack.thread-summary', 'slack.listen', 'slack.operator-cache-seconds')),
         ('Threads and reminders', ('slack.thread-hours', 'slack.remind-hours', 'slack.clear-note-minutes', 'slack.state-notes', 'slack.great-emoji')),
         ('Daily warnings', ('slack.warn-digest-at',)),
+        ('Work hours', ('notify.work-hours', 'notify.work-start', 'notify.work-end', 'notify.work-days')),
     ),
     'Self-review': (
         ('Daily review', ('self-review.model', 'self-review.dm', 'self-review.hour')),

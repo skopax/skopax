@@ -8,7 +8,7 @@ from typing import Callable
 from pymongo import ASCENDING, ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
-from skopax import brand
+from skopax import brand, clock as zone_clock, workhours
 from skopax.assign import slug
 from skopax.cardlink import card_url
 from skopax.errkind import kind as error_kind
@@ -38,6 +38,11 @@ INBOX = '/#t=slack'
 WHY_LIMIT = 200
 ANSWER_OFF_OWNER = 'core-answer-mail-off'
 ANSWER_OFF_VERSION = 1
+CLOSING_KINDS = {'auto': 'auto-resolved', 'stopped': 'stopped'}
+NEWEST = ('notice', 'user', 'kind', 'server')
+SEND, HOLD, DROP = 'send', 'hold', 'drop'
+HOLD_TRIES = 2
+UNTIL_DAYS = 3660
 CHOSE_ON = {'$or': [{'mailNotices.on': True}, {'mailNotices.on': {'$ne': False}, 'lastLogin': {'$ne': None}, 'opened': {'$ne': False}}]}
 
 
@@ -68,6 +73,55 @@ def wants(doc: dict | None, kind: str) -> bool:
         return False
     held = choice(doc)
     return held['on'] and (kind == SUMMARY or kind in held['kinds'])
+
+
+def closing_kind(kind: str, server: bool) -> str:
+    return CLOSING_KINDS.get(kind) or ('resolved' if kind == 'resolved' and server else '')
+
+
+def closing_soon(card: dict) -> bool:
+    return card.get('status') == 'cleared' and bool((card.get('followUp') or {}).get('closeAt'))
+
+
+def gone(card: dict | None, kind: str = '') -> bool:
+    return card is None or not (closing_soon(card) if kind == 'closing' else card.get('status') == 'open') or card.get('triage') == 'handled' or bool(card.get('muted')) or bool(card.get('parent') and card.get('parent') != card.get('key'))
+
+
+def open_seconds(start: float, end: float, settings) -> float:
+    if end <= start:
+        return 0.0
+    days = workhours.work_days(settings)
+    begin, close = workhours.window(settings)
+    day, last = zone_clock.local(start).date(), zone_clock.local(end).date()
+    total = 0.0
+    while day <= last:
+        if workhours.WEEK[day.weekday()] in days:
+            total += max(0.0, min(end, workhours.instant(day, close)) - max(start, workhours.instant(day, begin)))
+        day += dt.timedelta(days=1)
+    return total
+
+
+def open_until(start: float, seconds: float, settings) -> float:
+    days = workhours.work_days(settings)
+    begin, close = workhours.window(settings)
+    day, at = zone_clock.local(start).date(), start
+    for _ in range(UNTIL_DAYS):
+        if seconds <= 0:
+            return at
+        if workhours.WEEK[day.weekday()] in days:
+            at, end = max(start, workhours.instant(day, begin)), workhours.instant(day, close)
+            if end > at:
+                if seconds <= end - at:
+                    return at + seconds
+                seconds -= end - at
+                at = end
+        day += dt.timedelta(days=1)
+    return at
+
+
+def age(job: dict, now: float, settings) -> float:
+    start = job.get('releasedAt') or job['created']
+    return float(job.get('spentS') or 0) + (open_seconds(start, now, settings) if workhours.on(settings) else now - start)
 
 
 def head_of(kind: str) -> str:
@@ -134,8 +188,10 @@ def plain_mail(title: str, head: str, lines: list[str], link: str | None, button
 
 
 class NoticeMail:
-    def __init__(self, store: Store, mailer: Callable[[], Mailer | None], base_url: str | Callable[[], str] = '', clock: Callable[[], float] = time.time, owner: str = ''):
+    def __init__(self, store: Store, mailer: Callable[[], Mailer | None], base_url: str | Callable[[], str] = '', clock: Callable[[], float] = time.time, owner: str = '',
+                 settings: Callable[[], object] | None = None):
         self.store = store
+        self.settings = settings or (lambda: None)
         self.mailer = mailer
         self.base_url = base_url
         self.clock = clock
@@ -177,14 +233,62 @@ class NoticeMail:
             loose = {r['user'] for r in rows if not r.get('to') and not r.get('named')}
             enabled = [doc['_id'] for doc in self.users.find({'disabled': {'$ne': True}}, {'_id': 1})] if loose else []
             shared = {u for u in loose if sum(slug(e) == u for e in enabled) > 1}
-            jobs = [{'_id': new_id(), 'notice': r['_id'], 'user': r['user'], 'email': address, 'kind': r['kind'], 'state': 'queued', 'due': now, 'created': now, 'tries': 0, 'at': stamp(now)}
+            settings = self.settings()
+            hours = workhours.on(settings)
+            jobs = [{'_id': new_id(), 'notice': r['_id'], 'user': r['user'], 'email': address, 'kind': r['kind'], 'state': 'queued', 'due': now, 'created': now, 'tries': 0, 'at': stamp(now),
+                     **(self.marks(r) if hours else {})}
                     for r in rows for address in self.recipient(r, found, shared)]
+            if hours and not workhours.open_now(now, settings):
+                jobs = self.sorted_out(jobs, now, settings)
             if jobs:
                 self.outbox.insert_many(jobs)
             return len(jobs)
         except Exception as e:
             log.warning('notification mails not queued: %s', error_kind(e))
             return 0
+
+    @staticmethod
+    def marks(row: dict) -> dict:
+        return {'key': row.get('key') or '', 'server': row.get('cause') in workhours.SERVER_ACTORS, **({'own': True} if row.get('own') else {})}
+
+    def verdict(self, job: dict, card: dict | None, now: float, settings) -> str:
+        by = job['user'] if job.get('own') else None
+        if workhours.drops(closing_kind(job['kind'], bool(job.get('server'))), card, now, settings, by, job['user']):
+            return DROP
+        return HOLD if workhours.holds(card, now, settings, by, job['user']) else SEND
+
+    def sorted_out(self, jobs: list[dict], now: float, settings) -> list[dict]:
+        cards: dict[str, dict | None] = {}
+        due = workhours.next_start(now, settings)
+        going: list[dict] = []
+        for job in jobs:
+            key = job.get('key') or ''
+            if key not in cards:
+                cards[key] = self.card(key)
+            verdict = self.verdict(job, cards[key], now, settings)
+            if verdict == SEND:
+                going.append(job)
+            elif verdict == HOLD:
+                self.hold(job, now, due)
+            else:
+                log.info('a %s notification mail about %s was dropped: it closes the card outside work hours', job['kind'], key)
+        return going
+
+    def hold(self, job: dict, now: float, due: float) -> None:
+        newest = {k: job[k] for k in NEWEST}
+        held = f"held|{job['email']}|{job['key']}|{due:.0f}"
+        fresh = {k: v for k, v in job.items() if k not in NEWEST and k != '_id'} | {'due': due, 'heldAt': now, 'at': stamp(due)}
+        for _ in range(HOLD_TRIES):
+            if self.outbox.update_one({'email': job['email'], 'key': job['key'], 'state': 'queued', 'heldAt': {'$exists': True}}, {'$set': newest}).matched_count:
+                break
+            try:
+                self.outbox.update_one({'_id': held, 'state': 'queued'}, {'$set': newest, '$setOnInsert': fresh}, upsert=True)
+                break
+            except DuplicateKeyError:
+                continue
+        else:
+            self.outbox.insert_one(job | fresh)
+        workhours.note_held(self.store, job['key'], due)
 
     def recipient(self, row: dict, found: list[dict], shared: set[str]) -> list[str]:
         if row.get('named'):
@@ -210,6 +314,7 @@ class NoticeMail:
         refused: list[tuple[dict, MailRefused]] = []
         try:
             self.summarise(self.clock())
+            self.release_held(self.clock())
             for _ in range(BATCH):
                 job = self.claim()
                 if job is None:
@@ -227,6 +332,50 @@ class NoticeMail:
         except PyMongoError as e:
             log.warning('refused notification mails not dropped yet, the outbox could not be written: %s', error_kind(e))
         return done
+
+    def release_held(self, now: float) -> None:
+        if not workhours.on(self.settings()):
+            self.outbox.update_many({'state': 'queued', 'heldAt': {'$exists': True}, 'due': {'$gt': now}}, {'$set': {'due': now}})
+
+    def free(self, job: dict, now: float) -> bool:
+        settings = self.settings()
+        held = 'heldAt' in job
+        if not held and workhours.open_now(now, settings):
+            return True
+        card = self.card(job.get('key'))
+        verdict = self.verdict(job, card, now, settings)
+        if verdict == DROP or (verdict == SEND and held and (gone(card, job['kind']) or self.told(job))):
+            self.finish(job, 'skipped')
+            return False
+        if verdict == HOLD:
+            self.hold_again(job, now, settings)
+            return False
+        if held:
+            job['releasedAt'] = now
+            self.outbox.update_one({'_id': job['_id'], 'claimedAt': job['claimedAt']}, {'$set': {'releasedAt': job['releasedAt'], 'at': self.kept(job, now, settings)}, '$unset': {'heldAt': ''}})
+            del job['heldAt']
+        return True
+
+    def kept(self, job: dict, now: float, settings) -> dt.datetime:
+        if not workhours.on(settings):
+            return stamp(now)
+        return stamp(open_until(now, GIVE_UP_S - age(job, now, settings), settings))
+
+    def told(self, job: dict) -> bool:
+        twin = {'email': job['email'], 'key': job['key'], '_id': {'$ne': job['_id']}}
+        earlier = {'state': {'$in': ['queued', 'sending']}, '_id': {'$lt': job['_id']}, '$or': [{'heldAt': {'$exists': True}}, {'releasedAt': {'$exists': True}}]}
+        return self.outbox.find_one(twin | {'$or': [{'state': 'sent', 'sentAt': {'$gte': job['heldAt']}}, earlier]}, {'_id': 1}) is not None
+
+    def hold_again(self, job: dict, now: float, settings) -> None:
+        due = workhours.next_start(now, settings)
+        if not job.get('heldAt') and self.outbox.find_one({'email': job['email'], 'key': job['key'], 'state': 'queued', 'heldAt': {'$exists': True}, '_id': {'$ne': job['_id']}}, {'_id': 1}):
+            self.finish(job, 'skipped')
+            return
+        spent = float(job.get('spentS') or 0) if 'heldAt' in job else age(job, now, settings)
+        keep = stamp(open_until(due, GIVE_UP_S - spent, settings))
+        self.outbox.update_one({'_id': job['_id'], 'claimedAt': job['claimedAt']},
+                               {'$set': {'state': 'queued', 'due': due, 'heldAt': job.get('heldAt', now), 'at': keep, 'spentS': spent}, '$unset': {'releasedAt': ''}})
+        workhours.note_held(self.store, job['key'], due)
 
     def renew(self, refused: list[tuple[dict, MailRefused]], now: float) -> None:
         for job, _ in refused:
@@ -279,7 +428,9 @@ class NoticeMail:
             return 0
 
     def deliver(self, mailer: Mailer, job: dict, now: float, refused: list) -> int | None:
-        if now - job['created'] >= GIVE_UP_S:
+        if not self.free(job, now):
+            return 0
+        if age(job, now, self.settings()) >= GIVE_UP_S:
             self.finish(job, 'expired')
             log.warning('a %s notification mail to %s was dropped after 24 h of tries', job['kind'], masked(job['email']))
             return 0
@@ -316,6 +467,8 @@ class NoticeMail:
             log.warning('notification mails paused, the mail server refuses them all: %s', scrub(e.text, job['email']))
             return None
         self.finish(job, 'sent', sentAt=now)
+        if job.get('key'):
+            self.outbox.update_many({'email': job['email'], 'key': job['key'], 'state': 'queued', 'heldAt': {'$lte': now}, '_id': {'$ne': job['_id']}}, {'$set': {'state': 'skipped'}})
         return 1
 
     def give_back(self, job: dict, now: float) -> None:
@@ -325,11 +478,12 @@ class NoticeMail:
     def retry(self, job: dict, now: float, e: MailDown | MailRefused) -> None:
         tries = int(job.get('tries') or 0) + 1
         due = now + BACKOFF_S[min(tries, len(BACKOFF_S)) - 1]
-        if due - job['created'] >= GIVE_UP_S:
+        settings = self.settings()
+        if age(job, due, settings) >= GIVE_UP_S:
             self.finish(job, 'expired', tries=tries)
             log.warning('a %s notification mail to %s was dropped after 24 h of tries: %s', job['kind'], masked(job['email']), scrub(e.text, job['email']))
             return
-        self.finish(job, 'queued', tries=tries, due=due)
+        self.finish(job, 'queued', tries=tries, due=due, **({'at': self.kept(job, due, settings)} if workhours.on(settings) else {}))
 
     def compose(self, job: dict) -> tuple[str | None, str, str]:
         base = self.base()

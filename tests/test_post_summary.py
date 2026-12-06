@@ -65,9 +65,10 @@ def speak():
 
 def test_an_echo_post_with_no_body_gets_the_headline_and_summary_of_the_draft_in_one_update(store: Store):
     # given
-    posts = seed(store)
+    store.save(state(anomaly(KEY, num=16)), None)
     store.pod_slack_draft(KEY, 'The campaign link points to a removed page.', POD_BY, headline='Broken campaign link')
-    posts.api.calls.clear()
+    posted(store, KEY, TS)
+    posts = copy(store)
 
     # when
     sent = run(posts)
@@ -339,8 +340,10 @@ def test_a_later_redraw_keeps_the_filled_body(store: Store):
 
 def test_the_summary_is_escaped_and_cut_to_the_draft_limit(store: Store):
     # given
-    posts = seed(store)
+    store.save(state(anomaly(KEY, num=16)), None)
     store.pod_slack_draft(KEY, 'a <b> & ' + 'x' * 3000, POD_BY, headline='<!channel> *loud* & clear')
+    posted(store, KEY, TS)
+    posts = copy(store)
 
     # when
     sent = run(posts)
@@ -353,9 +356,12 @@ def test_the_summary_is_escaped_and_cut_to_the_draft_limit(store: Store):
 
 def test_a_human_note_or_a_held_draft_does_not_fill_the_body(store: Store):
     # given
-    posts = seed(store)
+    store.save(state(anomaly(KEY, num=16)), None)
     store.note(KEY, NOTE, by='alice@example.com')
     store.pod_slack_draft(KEY, 'Planted words.', POD_BY, hold='planted text in the web answer (ignore)')
+    posted(store, KEY, TS)
+    posts = copy(store)
+    assert store.anomaly(KEY)['slackDraft']['text'] == 'Planted words.'
 
     # when
     sent = run(posts)
@@ -366,8 +372,11 @@ def test_a_human_note_or_a_held_draft_does_not_fill_the_body(store: Store):
 
 def test_a_server_draft_does_not_fill_the_body(store: Store):
     # given
-    posts = seed(store)
+    store.save(state(anomaly(KEY, num=16)), None)
     store.pod_slack_draft(KEY, 'checkout-service errors at 12, usually 3.', 'server')
+    posted(store, KEY, TS)
+    posts = copy(store)
+    assert store.anomaly(KEY)['slackDraft']['by'] == 'server'
 
     # when
     sent = run(posts)

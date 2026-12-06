@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Mapping
 from urllib.parse import urlsplit
 
-from skopax import brand, logs
+from skopax import brand, logs, tags, workhours
 from skopax.messages import msg
 from skopax.users import ROLES
 from skopax.ai import PROVIDERS as AI_PROVIDERS
@@ -285,6 +285,10 @@ class Settings:
     info_auto_close_days: int = 3
     info_auto_close_days_set: bool = False
     business_days: bool = True
+    work_hours: bool = False
+    work_start: str = workhours.WORK_START
+    work_end: str = workhours.WORK_END
+    work_days: tuple[str, ...] = workhours.WORK_DAYS
     allow_private_ai: bool = False
     vertex_token_dir: str = '/var/run/secrets/tokens'
     semantic_search_on: bool = False
@@ -652,6 +656,29 @@ MODEL_KEYS = {'investigate.model': ('INVESTIGATE_MODEL', 'investigate_model'), '
               'investigate.guard-second-model': ('INVESTIGATE_GUARD_SECOND_MODEL', 'investigate_guard_second_model')}
 
 
+def work_window(start: str, end: str) -> tuple[str, str]:
+    if not workhours.time_ok(start):
+        log.warning('notify.work-start %r is not a time as HH:MM from 00:00 to %s; %s is used', start, tags.REPORT_LAST, workhours.WORK_START)
+        start = workhours.WORK_START
+    if not workhours.time_ok(end):
+        log.warning('notify.work-end %r is not a time as HH:MM from 00:00 to %s; %s is used', end, tags.REPORT_LAST, workhours.WORK_END)
+        end = workhours.WORK_END
+    if workhours.minutes(end) <= workhours.minutes(start):
+        log.warning('notify.work-end %s is not after notify.work-start %s; %s to %s is used', end, start, workhours.WORK_START, workhours.WORK_END)
+        return workhours.WORK_START, workhours.WORK_END
+    return start, end
+
+
+def work_days_of(raw: str) -> tuple[str, ...]:
+    given = workhours.days_of(raw)
+    if unknown := workhours.unknown_days(given):
+        log.warning('notify.work-days skips %s: the days are %s', ', '.join(unknown), ', '.join(workhours.WEEK))
+    days = workhours.loaded_days(raw)
+    if days != tuple(d for d in given if d in workhours.WEEK):
+        log.warning('notify.work-days names no day; %s is used', ', '.join(days))
+    return days
+
+
 def load_settings(fetch: Callable[[], dict[str, str]] | None = None, env: Mapping[str, str] | None = None) -> Settings:
     env = os.environ if env is None else env
     config = fetch() if fetch else {}
@@ -724,6 +751,8 @@ def load_settings(fetch: Callable[[], dict[str, str]] | None = None, env: Mappin
     if info_raw and INFO_DAYS_TOLD not in TOLD:
         TOLD.add(INFO_DAYS_TOLD)
         log.warning('core.info-auto-close-days is deprecated and ignored: information items are never closed, they end when their signal stops')
+
+    work_start, work_end = work_window(get('notify.work-start', 'SKOPAX_WORK_START', workhours.WORK_START).strip(), get('notify.work-end', 'SKOPAX_WORK_END', workhours.WORK_END).strip())
 
     workspace_label = get('core.workspace-label', 'SKOPAX_WORKSPACE_LABEL', '').strip()
     old_label = '' if workspace_label else get('core.env-label', 'SKOPAX_ENV_LABEL', '').strip()
@@ -939,6 +968,10 @@ def load_settings(fetch: Callable[[], dict[str, str]] | None = None, env: Mappin
         info_auto_close_days=info_days,
         info_auto_close_days_set=info_set,
         business_days=get('core.business-days', 'SKOPAX_BUSINESS_DAYS', 'true').strip().lower() == 'true',
+        work_hours=get('notify.work-hours', 'SKOPAX_WORK_HOURS', 'false').strip().lower() == 'true',
+        work_start=work_start,
+        work_end=work_end,
+        work_days=work_days_of(get('notify.work-days', 'SKOPAX_WORK_DAYS', ','.join(workhours.WORK_DAYS))),
         allow_private_ai=get('core.allow-private-ai', 'SKOPAX_ALLOW_PRIVATE_AI', 'false').strip().lower() == 'true',
         vertex_token_dir=get('core.vertex-token-dir', 'SKOPAX_VERTEX_TOKEN_DIR', '/var/run/secrets/tokens').strip() or '/var/run/secrets/tokens',
         semantic_search_on=get('core.semantic-search', 'SKOPAX_FEATURE_SEMANTIC_SEARCH', 'false').strip().lower() == 'true',

@@ -2,17 +2,19 @@ import base64
 import binascii
 import contextlib
 import datetime as dt
+import hashlib
 import logging
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from urllib.parse import quote
 
 import bson
 from bson import Binary
 from pymongo.errors import PyMongoError
 
-from skopax import clock, information, partmail
+from skopax import clock, information, partmail, workhours
 from skopax.actors import SYSTEM
 from skopax.cardlink import card_url
 from skopax.contract import CLEAR_OUTCOMES, Check, Cleared, Digest, InstanceInfo, Plugin, Sweep
@@ -51,6 +53,35 @@ CLEARED_MAX = 200
 CLEAR_NOTE_MAX = 500
 CLEAR_NOTE = 'clearNote'
 OPEN_TRIAGE = (None, 'dived')
+HELD = 'sweepout'
+POST_ID_LEN = 16
+
+
+@dataclass(frozen=True)
+class Origin:
+    plugin: str
+    name: str
+    check: str
+    instance: str
+
+    @property
+    def where(self) -> str:
+        return f'{self.plugin}/{self.check}/{self.instance}'
+
+    def fields(self) -> dict:
+        return {'plugin': self.plugin, 'name': self.name, 'check': self.check, 'instance': self.instance}
+
+
+def origin_of(plugin: Plugin, check: Check, info: InstanceInfo | None) -> Origin:
+    return Origin(plugin.id, plugin.name, check.id, PLUGIN_NO_INSTANCE if info is None else info.name)
+
+
+def origin_from(payload: dict) -> Origin:
+    return Origin(*(str(payload.get(f) or '') for f in ('plugin', 'name', 'check', 'instance')))
+
+
+def digest_from(payload: dict) -> Digest:
+    return Digest(str(payload.get('title') or ''), tuple(str(x) for x in payload.get('lines') or ()), tuple(str(x) for x in payload.get('tags') or ()))
 
 
 class Malformed(Exception):
@@ -250,10 +281,16 @@ def posted(card: dict) -> bool:
     return bool(at and at >= (card.get('firstSeen') or ''))
 
 
+def unposted(card: dict | None, state: dict, now: float) -> bool:
+    return card is not None and information.is_card(card) and not quiet(card, state, now) and not posted(card) and not draft_current(card)
+
+
 class Outputs:
     def __init__(self, store, slack, attacher, base_url: str, cap: Callable[[], int], clock: Callable[[], float] = time.time, auto: Callable[[], bool] = lambda: True,
-                 posting: Callable[[list[str]], AbstractContextManager] = lambda keys: contextlib.nullcontext(), mail: partmail.PartMail | None = None):
+                 posting: Callable[[list[str]], AbstractContextManager] = lambda keys: contextlib.nullcontext(), mail: partmail.PartMail | None = None,
+                 settings: Callable[[], object] = lambda: None):
         self.store = store
+        self.settings = settings
         self.mail = mail
         self.unknown_told: set[tuple[str, str]] = set()
         self.posting = posting
@@ -323,12 +360,49 @@ class Outputs:
                 self.store.save_plugin_memo(plugin.id, None if info is None else info.name, key, value)
             except PyMongoError as e:
                 log.warning('a memo of pass %s was not stored: %s', check.id, kind(e))
+        origin = origin_of(plugin, check, info)
         if sweep.posts and self.slack.enabled:
-            self._posts(plugin, check, sweep.posts, keymap, pictures, now, owns)
+            self._posts(origin, sweep.posts, keymap, pictures, now, owns)
         if sweep.digest is not None and self.slack.enabled and self.auto():
-            self._digest(plugin, check, info, sweep.digest)
+            self._digest(origin, sweep.digest, now)
         if sweep.digest is not None and sweep.digest.tags and self.mail is not None:
-            self._mail_digest(plugin, check, info, sweep.digest)
+            self._mail_digest(origin, sweep.digest, now)
+
+    def closed(self, now: float) -> bool:
+        return not workhours.open_now(now, self.settings())
+
+    def hold(self, origin: Origin, part: str, payload: dict, now: float, keys: list[str] | None = None) -> None:
+        until = workhours.next_start(now, self.settings())
+        self.store.hold_notice(HELD, origin.where, until, origin.fields() | payload, part=part)
+        for key in keys or []:
+            workhours.note_held(self.store, key, until)
+
+    def release(self, row: dict) -> str:
+        payload = row.get('payload') or {}
+        origin, now, kind_ = origin_from(payload), self.clock(), payload.get('kind')
+        if kind_ == 'digest':
+            return self._digest(origin, digest_from(payload), now) if self.slack.enabled and self.auto() else workhours.GONE
+        if kind_ == 'mail':
+            return self._mail_digest(origin, digest_from(payload), now) if self.mail is not None else workhours.GONE
+        if kind_ in ('post', 'reply') and self.slack.enabled:
+            return self._release_post(origin, payload, now)
+        return workhours.GONE
+
+    def _release_post(self, origin: Origin, payload: dict, now: float) -> str:
+        state = self.store.load()
+        cards = {a['key']: a for a in state.get('anomalies') or [] if isinstance(a, dict) and isinstance(a.get('key'), str)}
+        item = {'title': str(payload.get('title') or ''), 'lines': list(payload.get('lines') or []), 'replies': list(payload.get('replies') or [])}
+        keys = [k for k in payload.get('keys') or [] if unposted(cards.get(k), state, now)]
+        sent = self._top(origin, item, keys, cards, {}, now) if keys else None
+        if keys and sent is None:
+            return workhours.LATER
+        room: dict[str, int] = {}
+        lost = {'reply': 0, 'thread': 0}
+        replies = [r for r in item['replies'] if payload.get('kind') == 'reply' or r.get('key') in keys]
+        said = [self._reply(r, keys if sent else [], sent, cards, state, {}, list(payload.get('pictures') or []), now, lambda card: True, room, lost, origin) for r in replies]
+        if workhours.LATER in said and sent is None:
+            return workhours.LATER
+        return workhours.SENT if sent is not None or workhours.SENT in said else workhours.GONE
 
     def digest_rows(self, digest: Digest) -> list[str]:
         out: list[str] = []
@@ -346,37 +420,41 @@ class Outputs:
             rows.append(msg('slack.digest.more', count=len(digest.lines) - shown))
         return rows
 
-    def _mail_digest(self, plugin: Plugin, check: Check, info: InstanceInfo | None, digest: Digest) -> None:
+    def _mail_digest(self, origin: Origin, digest: Digest, now: float) -> str:
         sender = self.mail.sender()
         if sender is None:
-            return
+            return workhours.GONE
         known = self.mail.labels()
         unknown = [t for t in digest.tags if t not in known]
-        if unknown and (plugin.id, check.id) not in self.unknown_told:
-            self.unknown_told.add((plugin.id, check.id))
-            log.warning('the digest of pass %s names card tags that do not exist, they are left out: %s', check.id, ', '.join(t[:LABEL_MAX] for t in unknown[:10]))
+        if unknown and (origin.plugin, origin.check) not in self.unknown_told:
+            self.unknown_told.add((origin.plugin, origin.check))
+            log.warning('the digest of pass %s names card tags that do not exist, they are left out: %s', origin.check, ', '.join(t[:LABEL_MAX] for t in unknown[:10]))
         people = self.mail.people(t for t in digest.tags if t in known)
         if not people:
-            return
-        target = f"{CHECK_DIGEST_MAIL}:{plugin.id}/{check.id}/{PLUGIN_NO_INSTANCE if info is None else info.name}"
-        label = cut_words(flat(digest.title), LABEL_MAX) or plugin.name
+            return workhours.GONE
+        if self.closed(now):
+            self.hold(origin, 'mail', {'kind': 'mail', 'title': digest.title, 'lines': list(digest.lines), 'tags': list(digest.tags)}, now)
+            return workhours.LATER
+        target = f'{CHECK_DIGEST_MAIL}:{origin.where}'
+        label = cut_words(flat(digest.title), LABEL_MAX) or origin.name
         try:
             last = self.store.action_tried_at(CHECK_DIGEST_MAIL, target)
         except PyMongoError as e:
-            log.warning('the digest mail of pass %s was not sent, its last mail could not be read: %s', check.id, kind(e))
-            return
+            log.warning('the digest mail of pass %s was not sent, its last mail could not be read: %s', origin.check, kind(e))
+            return workhours.LATER
         if last and self.clock() - parse_iso(last) < DIGEST_GAP_S:
-            log.info('the digest mail of pass %s waits: one went out at %s, at most one per %d s', check.id, last, DIGEST_GAP_S)
-            return
-        title = cut_words(flat(digest.title), TITLE_MAX) or plugin.name
-        composed = partmail.compose(partmail.product_subject(title), plugin.name, title, [partmail.Section('', None, tuple(partmail.Row(r) for r in self.digest_rows(digest)))],
+            log.info('the digest mail of pass %s waits: one went out at %s, at most one per %d s', origin.check, last, DIGEST_GAP_S)
+            return workhours.GONE
+        title = cut_words(flat(digest.title), TITLE_MAX) or origin.name
+        composed = partmail.compose(partmail.product_subject(title), origin.name, title, [partmail.Section('', None, tuple(partmail.Row(r) for r in self.digest_rows(digest)))],
                                     board=open_link(self.base))
-        sent = self.mail.send(sender, [(email, composed) for email in people], f'{check.id} digest')
+        sent = self.mail.send(sender, [(email, composed) for email in people], f'{origin.check} digest')
         said = f"mailed to {counted(sent, 'person', 'people')} of {len(people)} \u00b7 {counted(len(digest.lines), 'line', 'lines')}"
-        self.store.add_action({'type': CHECK_DIGEST_MAIL, 'target': target, 'label': label, 'requestedBy': SERVER_BY, 'plugin': plugin.id}, 'done' if sent else 'failed', said)
+        self.store.add_action({'type': CHECK_DIGEST_MAIL, 'target': target, 'label': label, 'requestedBy': SERVER_BY, 'plugin': origin.plugin}, 'done' if sent else 'failed', said)
+        return workhours.SENT if sent else workhours.GONE
 
-    def digest_text(self, plugin: Plugin, digest: Digest) -> str:
-        out = [esc(cut_words(flat(digest.title), TITLE_MAX) or plugin.name)]
+    def digest_text(self, name: str, digest: Digest) -> str:
+        out = [esc(cut_words(flat(digest.title), TITLE_MAX) or name)]
         shown = 0
         for line in digest.lines:
             row = f'{BULLET} {esc(cut_words(line, LINE_MAX))}'
@@ -390,45 +468,58 @@ class Outputs:
             out.append(f"{BULLET} {esc(msg('slack.digest.more', count=len(digest.lines) - shown))}")
         return '\n'.join(out)
 
-    def _digest(self, plugin: Plugin, check: Check, info: InstanceInfo | None, digest: Digest) -> None:
-        target = f"{CHECK_DIGEST}:{plugin.id}/{check.id}/{PLUGIN_NO_INSTANCE if info is None else info.name}"
-        label = cut_words(flat(digest.title), LABEL_MAX) or plugin.name
+    def _digest(self, origin: Origin, digest: Digest, now: float) -> str:
+        if self.closed(now):
+            self.hold(origin, 'digest', {'kind': 'digest', 'title': digest.title, 'lines': list(digest.lines), 'tags': list(digest.tags)}, now)
+            return workhours.LATER
+        target = f'{CHECK_DIGEST}:{origin.where}'
+        label = cut_words(flat(digest.title), LABEL_MAX) or origin.name
         try:
             last = self.store.action_done_at(CHECK_DIGEST, target)
         except PyMongoError as e:
-            log.warning('the digest of pass %s was not sent, its last post could not be read: %s', check.id, kind(e))
-            return
+            log.warning('the digest of pass %s was not sent, its last post could not be read: %s', origin.check, kind(e))
+            return workhours.LATER
         if last and self.clock() - parse_iso(last) < DIGEST_GAP_S:
-            log.info('the digest of pass %s waits: one went out at %s, at most one per %d s', check.id, last, DIGEST_GAP_S)
-            return
+            log.info('the digest of pass %s waits: one went out at %s, at most one per %d s', origin.check, last, DIGEST_GAP_S)
+            return workhours.GONE
         try:
-            sent = self.slack.linked(self.slack.post({'text': self.digest_text(plugin, digest)}))
+            sent = self.slack.linked(self.slack.post({'text': self.digest_text(origin.name, digest)}))
         except SlackError as e:
-            log.warning('the digest of pass %s was not sent: %s', check.id, kind(e))
-            self.store.add_action({'type': CHECK_DIGEST, 'target': target, 'label': label, 'requestedBy': SERVER_BY, 'plugin': plugin.id}, 'failed', f'not sent: {kind(e)}')
-            return
-        self.store.add_action({'type': CHECK_DIGEST, 'target': target, 'label': label, 'requestedBy': SERVER_BY, 'plugin': plugin.id, 'slack': sent}, 'done',
+            log.warning('the digest of pass %s was not sent: %s', origin.check, kind(e))
+            self.store.add_action({'type': CHECK_DIGEST, 'target': target, 'label': label, 'requestedBy': SERVER_BY, 'plugin': origin.plugin}, 'failed', f'not sent: {kind(e)}')
+            return workhours.LATER
+        self.store.add_action({'type': CHECK_DIGEST, 'target': target, 'label': label, 'requestedBy': SERVER_BY, 'plugin': origin.plugin, 'slack': sent}, 'done',
                               f"posted to {self.slack.channel} \u00b7 {counted(len(digest.lines), 'line', 'lines')}")
+        return workhours.SENT
 
-    def _posts(self, plugin: Plugin, check: Check, posts: list[dict], keymap: dict[str, str], pictures: list[dict | None], now: float, owns: Callable[[dict], bool]) -> None:
+    def _posts(self, origin: Origin, posts: list[dict], keymap: dict[str, str], pictures: list[dict | None], now: float, owns: Callable[[dict], bool]) -> None:
         state = self.store.load()
         cards = {a['key']: a for a in state.get('anomalies') or [] if isinstance(a, dict) and isinstance(a.get('key'), str)}
         room: dict[str, int] = {}
         lost = {'reply': 0, 'thread': 0}
-
-        def open_(key: str) -> bool:
-            card = cards.get(key)
-            return card is not None and owns(card) and information.is_card(card) and not quiet(card, state, now) and not posted(card) and not draft_current(card)
-
+        settings = self.settings()
         for item in posts:
-            keys = [k for k in dict.fromkeys(keymap.get(k, k) for k in item['keys']) if open_(k)]
-            sent = self._top(plugin, item, keys, cards, keymap, now) if keys else None
+            keys = [k for k in dict.fromkeys(keymap.get(k, k) for k in item['keys']) if k in cards and owns(cards[k]) and unposted(cards[k], state, now)]
+            later = [k for k in keys if workhours.holds(cards[k], now, settings)]
+            keys = [k for k in keys if k not in later]
+            if later:
+                self._hold_post(origin, item, later, keymap, pictures, now)
+            sent = self._top(origin, item, keys, cards, keymap, now) if keys else None
             for r in item['replies']:
-                self._reply(r, keys if sent else [], sent, cards, state, keymap, pictures, now, owns, room, lost)
+                if keymap.get(r['key'], r['key']) not in later:
+                    self._reply(r, keys if sent else [], sent, cards, state, keymap, pictures, now, owns, room, lost, origin)
         if lost['reply'] or lost['thread']:
             parts = [f"{counted(lost['reply'], 'picture', 'pictures')} over the {REPLY_PICTURES} per reply"] if lost['reply'] else []
             parts += [f"{counted(lost['thread'], 'picture', 'pictures')} over the {THREAD_PICTURES} per thread"] if lost['thread'] else []
-            log.warning('%s', msg('sweeps.outputs_dropped', check=check.id, what=', '.join(parts)))
+            log.warning('%s', msg('sweeps.outputs_dropped', check=origin.check, what=', '.join(parts)))
+
+    def _hold_post(self, origin: Origin, item: dict, keys: list[str], keymap: dict[str, str], pictures: list[dict | None], now: float) -> None:
+        lines = [{'key': keymap.get(line['key'], line['key']), 'text': line['text']} for line in item['lines'] if keymap.get(line['key'], line['key']) in keys]
+        replies = [{'key': keymap.get(r['key'], r['key']), 'text': r['text'], 'shots': list(r['shots'])} for r in item['replies'] if keymap.get(r['key'], r['key']) in keys]
+        used = {i for r in replies for i in r['shots']}
+        kept = [p if i in used else None for i, p in enumerate(pictures)]
+        part = 'post:' + hashlib.sha256(','.join(sorted(keys)).encode()).hexdigest()[:POST_ID_LEN]
+        self.hold(origin, part, {'kind': 'post', 'title': item['title'], 'keys': list(keys), 'lines': lines, 'replies': replies, 'pictures': kept}, now, keys)
 
     def render(self, item: dict, keys: list[str], cards: dict[str, dict], keymap: dict[str, str]) -> str:
         out = [esc(cut_words(flat(item['title']), TITLE_MAX))] if flat(item['title']) else []
@@ -449,14 +540,14 @@ class Outputs:
             out.append(f"{BULLET} {esc(msg('slack.digest.more', count=len(keys) - shown))}")
         return '\n'.join(out)
 
-    def _top(self, plugin: Plugin, item: dict, keys: list[str], cards: dict[str, dict], keymap: dict[str, str], now: float) -> dict | None:
-        label = cut_words(flat(item['title']), LABEL_MAX) or plugin.name
+    def _top(self, origin: Origin, item: dict, keys: list[str], cards: dict[str, dict], keymap: dict[str, str], now: float) -> dict | None:
+        label = cut_words(flat(item['title']), LABEL_MAX) or origin.name
         with self.posting(keys):
             try:
                 sent = self.slack.linked(self.slack.post({'text': self.render(item, keys, cards, keymap)}))
             except SlackError as e:
-                log.warning('the digest post of %s failed: %s', plugin.id, kind(e))
-                self.store.add_action({'type': DIGEST, 'target': f'{DIGEST}:{plugin.id}', 'label': label, 'requestedBy': SERVER_BY, 'plugin': plugin.id}, 'failed', f'not sent: {kind(e)}')
+                log.warning('the digest post of %s failed: %s', origin.plugin, kind(e))
+                self.store.add_action({'type': DIGEST, 'target': f'{DIGEST}:{origin.plugin}', 'label': label, 'requestedBy': SERVER_BY, 'plugin': origin.plugin}, 'failed', f'not sent: {kind(e)}')
                 return None
             mark = {**sent, 'at': iso(now), 'by': SERVER_BY, 'digest': True}
             marked = 0
@@ -465,26 +556,26 @@ class Outputs:
                     self.store.slack_posted(key, mark)
                     marked += 1
                 except (NotFound, Conflict, PyMongoError) as e:
-                    log.warning('the digest post of %s went out but %s was not marked posted: %s', plugin.id, key, kind(e))
+                    log.warning('the digest post of %s went out but %s was not marked posted: %s', origin.plugin, key, kind(e))
                 cards[key]['slackPost'] = mark
-        self.store.add_action({'type': DIGEST, 'target': f"{DIGEST}:{sent.get('ts')}", 'label': label, 'requestedBy': SERVER_BY, 'plugin': plugin.id, 'slack': sent}, 'done',
+        self.store.add_action({'type': DIGEST, 'target': f"{DIGEST}:{sent.get('ts')}", 'label': label, 'requestedBy': SERVER_BY, 'plugin': origin.plugin, 'slack': sent}, 'done',
                               f"posted to {self.slack.channel} \u00b7 {counted(marked, 'card', 'cards')}")
         return sent
 
     def _reply(self, r: dict, keys: list[str], sent: dict | None, cards: dict[str, dict], state: dict, keymap: dict[str, str], pictures: list[dict | None], now: float,
-               owns: Callable[[dict], bool], room: dict[str, int], lost: dict[str, int]) -> None:
+               owns: Callable[[dict], bool], room: dict[str, int], lost: dict[str, int], origin: Origin) -> str:
         key = keymap.get(r['key'], r['key'])
         card = cards.get(key)
         if card is None or not owns(card) or quiet(card, state, now):
-            return
+            return workhours.GONE
         if sent is not None and key in keys:
             channel, ts = sent.get('channel'), sent.get('ts')
         elif posted(card):
             channel, ts = (card.get('slackPost') or {}).get('channel'), (card.get('slackPost') or {}).get('ts')
         else:
-            return
+            return workhours.GONE
         if not channel or not ts:
-            return
+            return workhours.GONE
         given = [pictures[i]['entry'] for i in r['shots'] if i < len(pictures) and pictures[i] is not None]
         shots = [s for s in (given or card.get(SHOTS) or []) if isinstance(s, dict) and s.get('id')]
         left = max(0, THREAD_PICTURES - room.get(ts, 0))
@@ -492,14 +583,30 @@ class Outputs:
         lost['thread'] += max(0, min(len(shots), REPLY_PICTURES) - left)
         shots = shots[:min(REPLY_PICTURES, left)]
         if not shots:
-            return
+            return workhours.GONE
+        if workhours.holds(card, now, self.settings()):
+            self.hold(origin, f'reply:{key}', {'kind': 'reply', 'title': '', 'keys': [], 'lines': [], 'replies': [{'key': key, 'text': r['text'], 'shots': list(range(len(shots)))}],
+                                               'pictures': [{'key': key, 'entry': s} for s in shots]}, now, [key])
+            return workhours.LATER
+        row_id = f'{HELD}:{origin.where}:reply:{key}'
+        try:
+            older = self.store.notice_rev(row_id)
+        except PyMongoError as e:
+            log.warning('the held digest reply for %s was not read: %s', key, kind(e))
+            older = None
         try:
             self.attacher.post({'channel': channel, 'thread_ts': ts, 'text': esc(cut_words(flat(r['text']), LINE_MAX))}, shots, key)
         except SlackError as e:
             log.warning('a digest reply for %s was not posted: %s', key, kind(e))
-            return
+            return workhours.LATER
+        try:
+            if older is not None:
+                self.store.drop_notice(row_id, rev=older)
+        except PyMongoError as e:
+            log.warning('the held digest reply for %s was not dropped after the reply went out: %s', key, kind(e))
         room[ts] = room.get(ts, 0) + len(shots)
         try:
             self.store.slack_thread_updated(key, ts, iso(now))
         except PyMongoError as e:
             log.warning('the digest reply for %s went out but was not recorded: %s', key, kind(e))
+        return workhours.SENT

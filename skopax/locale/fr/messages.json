@@ -1,6 +1,13 @@
 {
 "assign.dm.links": "\n<{link}|Ouvrir la carte> · <{chat}|Chat>",
  "assign.auto": "Attribuée automatiquement à {name} (tag {tag}) · {key}",
+ "workhours.held": "Retenue jusqu’à {time} (hors des heures de travail)",
+ "workhours.released": "{n} notifications retenues hors des heures de travail ont été envoyées",
+ "workhours.released_one": "1 notification retenue hors des heures de travail a été envoyée",
+ "workhours.time_invalid": "{field} doit être une heure au format HH:MM de 00:00 à {last}, par exemple 09:00",
+ "workhours.end_before_start": "Fin des heures de travail ({end}) doit être après Début des heures de travail ({start})",
+ "workhours.days_unknown": "{field} : {entry} n’est pas un jour ; utilisez {days}, séparés par des virgules",
+ "workhours.days_empty": "{field} doit compter au moins un jour, par exemple mon,tue,wed,thu,fri",
 "assign.dm.mine": "Vous vous êtes assigné cette carte {product} : *{title}*",
 "assign.dm.other": "{who} vous a assigné une carte {product} : *{title}*",
 "autosend.base.d1": " (il y a 1 j {d1}",

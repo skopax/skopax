@@ -1,13 +1,17 @@
 import logging
 import re
+import time
+from collections.abc import Callable
 
+from skopax import workhours
 from skopax.cardlink import card_url, chat_url
 from skopax.config import Setting
+from skopax.engine import mute_for
 from skopax.errkind import Authored, kind as error_kind
 from skopax.messages import fold, msg
 from skopax.slack import Slack, SlackError, esc, same_person
-from skopax.statenotes import who_of
-from skopax.store import Store, iso, utc_now
+from skopax.statenotes import was_closed, who_of
+from skopax.store import NotFound, Store, iso, utc_now
 
 log = logging.getLogger('skopax.assign')
 
@@ -16,7 +20,8 @@ WHAT_LIMIT = 200
 LOCAL_CHARS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._%+-')
 HOST_CHARS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-')
 TLD_CHARS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz')
-SENT, SAME, NONE, OFF, FAILED = 'sent', 'same', 'none', 'off', 'failed'
+SENT, SAME, NONE, OFF, FAILED, HELD = 'sent', 'same', 'none', 'off', 'failed', 'held'
+HELD_PATH = 'assign'
 
 
 def plain_email(text: str) -> bool:
@@ -64,8 +69,9 @@ class Once:
 class Assigner:
     dm = Setting('assign_dm')
 
-    def __init__(self, store: Store, slack: Slack, settings, base: str, notes=None, notices=None, posts=None, by_name=None):
+    def __init__(self, store: Store, slack: Slack, settings, base: str, notes=None, notices=None, posts=None, by_name=None, clock: Callable[[], float] = time.time):
         self.store = store
+        self.clock = clock
         self.by_name = by_name
         self.notes = notes
         self.posts = posts
@@ -80,11 +86,58 @@ class Assigner:
         handle, domain = slug(name), by.split('@')[1] if '@' in by else ''
         return f'{handle}@{domain}' if handle and domain else None
 
+    def mine(self, name: str, email: str | None, by: str) -> bool:
+        if email:
+            return email.strip().lower() == by.strip().lower()
+        to = self.address(name, email, by)
+        return slug(name) == slug(by) or bool(to and to.lower() == by.lower())
+
+    def recipient(self, name: str, email: str | None, by: str) -> str:
+        return by if self.mine(name, email, by) else self.address(name, email, by) or name
+
     def tell(self, card: dict, name: str, email: str | None, by: str, named=None) -> str:
         if not self.dm or not self.slack.enabled:
             return OFF
+        now = self.clock()
+        if workhours.holds(card, now, self.settings, by, self.recipient(name, email, by)):
+            return self._hold(card, name, email, by, now)
+        return self._dm(card, name, email, by, named)
+
+    def _hold(self, card: dict, name: str, email: str | None, by: str, now: float) -> str:
+        until = workhours.next_start(now, self.settings)
+        try:
+            at = (card.get('assigned') if isinstance(card.get('assigned'), dict) else {}).get('at')
+            self.store.hold_notice(HELD_PATH, card['key'], until, {'name': name, 'email': email, 'by': by, 'at': at}, part=name)
+        except Exception as e:
+            log.warning('assignee message for %s was not held for the work hours: %s', card['key'], error_kind(e))
+            return FAILED
+        try:
+            self.store.drop_other_notices(HELD_PATH, card['key'], name)
+        except Exception as e:
+            log.warning('earlier held assignee messages for %s were not dropped: %s', card['key'], error_kind(e))
+        workhours.note_held(self.store, card['key'], until)
+        return HELD
+
+    def release(self, row: dict) -> str:
+        try:
+            card = self.store.anomaly(row['key'])
+        except NotFound:
+            return workhours.GONE
+        name = clean(card.get('owner'))
+        held = card.get('assigned') if isinstance(card.get('assigned'), dict) else {}
+        mute = mute_for(self.store.load(), row['key'], self.clock())
+        said = row.get('payload') or {}
+        if not name or not held or slug(name) != slug(row.get('part')) or held.get('at') != said.get('at') or self.mine(name, str(held.get('email') or '').strip() or None, str(held.get('by') or '')) or mute or was_closed(card, mute) or card.get('muted'):
+            return workhours.GONE
+        by = str(held.get('by') or said.get('by') or '')
+        told = self._dm(card, name, str(held.get('email') or '').strip() or None, by)
+        return workhours.SENT if told == SENT else workhours.LATER if told == FAILED else workhours.GONE
+
+    def _dm(self, card: dict, name: str, email: str | None, by: str, named=None) -> str:
+        if not self.dm or not self.slack.enabled:
+            return OFF
         to = self.address(name, email, by)
-        mine = slug(name) == slug(by) or bool(to and to.lower() == by.lower())
+        mine = self.mine(name, email, by)
         try:
             user = self.slack.user_by_email(to) if to else None
             matched = False
@@ -153,7 +206,7 @@ class Assigner:
         if self.notes is None:
             return False
         try:
-            return self.notes.assigned(key, name, by, self.address(name, email, by) if name else None, bool(email), named)
+            return self.notes.assigned(key, name, by, self.address(name, email, by) if name else None, bool(email), named, to=self.recipient(name, email, by) if name else by)
         except Exception as e:
             log.warning('assignee note for %s not sent to its thread: %s', key, error_kind(e))
             return False

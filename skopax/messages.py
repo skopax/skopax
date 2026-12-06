@@ -13,7 +13,7 @@ log = logging.getLogger('skopax.messages')
 
 ENGLISH = 'en'
 LANG_TAG = re.compile(r'[a-z]{2,3}(-[A-Za-z0-9]{2,8})?')
-OUTBOUND = frozenset({'proposals', 'slack', 'slackevents', 'slackhealth', 'reminder', 'clear', 'autosend', 'notes', 'tickets', 'jiraauto', 'postdeploy', 'review', 'push', 'gate', 'assign', 'routes', 'pagescan', 'tagreport', 'warndigest', 'costalert', 'slo', 'mail', 'embed', 'search'})
+OUTBOUND = frozenset({'proposals', 'slack', 'slackevents', 'slackhealth', 'reminder', 'clear', 'autosend', 'notes', 'tickets', 'jiraauto', 'postdeploy', 'review', 'push', 'gate', 'assign', 'routes', 'pagescan', 'tagreport', 'warndigest', 'costalert', 'slo', 'mail', 'embed', 'search', 'workhours'})
 OUTBOUND_KEYS = frozenset({'engine.window.hour', 'engine.window.hours', 'engine.window.day', 'engine.window.days', 'engine.maintenance.grouped', 'engine.maintenance.closed', 'engine.maintenance.forgotten',
                            'engine.maintenance.kept_firing', 'engine.maintenance.counts', 'engine.maintenance.note', 'engine.maintenance.refused',
                            'engine.burst.grouped', 'engine.burst.formed', 'engine.burst.released', 'engine.burst.recovered', 'engine.burst.long', 'engine.burst.rose', 'engine.burst.taken', 'engine.burst.reopened', 'engine.burst.promoted'})
@@ -292,6 +292,13 @@ MESSAGES: dict[str, str] = {
     'assign.dm.other': '{who} assigned you a {product} card: *{title}*',
     'assign.dm.links': '\n<{link}|Open card> \u00b7 <{chat}|Chat>',
     'assign.auto': 'Auto-assigned to {name} (tag {tag}) \u00b7 {key}',
+    'workhours.held': 'Held until {time} (outside work hours)',
+    'workhours.released': '{n} notifications held outside work hours were sent',
+    'workhours.released_one': '1 notification held outside work hours was sent',
+    'workhours.time_invalid': '{field} must be a time as HH:MM from 00:00 to {last}, such as 09:00',
+    'workhours.end_before_start': 'Work hours end ({end}) must be after Work hours start ({start})',
+    'workhours.days_unknown': '{field}: {entry} is not a day; use {days}, separated by commas',
+    'workhours.days_empty': '{field} needs at least one day, such as mon,tue,wed,thu,fri',
     'routes.title': '{product} \u00b7 {label}',
     'routes.title_fixed': '{product} \u00b7 {label} \u00b7 stopped firing',
     'routes.title_one': '{product} \u00b7 1 card',
