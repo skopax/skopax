@@ -47,11 +47,13 @@ EMBED_F_KEYS = frozenset(('svc', 'plugin', 'instance', 'space', 'slack', 'level'
 EMBED_F_STRING_MAX = 120
 EMBED_F_LIST_MAX = 4
 EMBED_CLAIM_STALE_S = 600
+NOTICE_CLAIM_STALE_S = 300
 EMBED_MAX_DIMS = 4096
 EMBED_KEEP_DAYS = 7
 CARD_ACTION_TYPES = ('dive', 'take', 'resolve', 'mute', 'unmute', 'reopen', 'link', 'severity', 'known', 'group', 'ticket')
 POST_STAMPS = ('reminder', 'clearNote', 'update', 'stateNote', 'head', 'drawn')
 ECHO_KEEP = 20
+ECHO_RELEASES = 16
 MUTED_PRESET = history.MUTED_PRESET
 BACK_AT = 'resolvedBackAt'
 PROBE_ID = 'probe'
@@ -238,6 +240,7 @@ def clean_ref(ref: object) -> dict | None:
 
 
 TEAMS_FLAGS = ('teamsDue', 'teamsSeq', 'teamsDueAt')
+CODE_FLAGGED = 'codeFlagged'
 TEAMS_OWN = ('teamsPosts', *TEAMS_FLAGS)
 
 
@@ -253,7 +256,7 @@ def _without_ids(doc: dict) -> dict:
 
 
 TEAMS_STATE = ('status', 'triage', 'triagedAt', 'owner', 'ownerName', 'assigned', 'resolution', 'muted', 'autoResolvedAt', 'clearedAt')
-TEAMS_SCAN = {f: 1 for f in ('key', 'num', 'firstSeen', 'teamsPosts', *TEAMS_FLAGS, *TEAMS_STATE, 'triagedBy', 'business', 'tags', 'parent')}
+TEAMS_SCAN = {f: 1 for f in ('key', 'num', 'sev', 'firstSeen', 'teamsPosts', *TEAMS_FLAGS, *TEAMS_STATE, 'triagedBy', 'business', 'tags', 'parent')}
 
 
 def has_ref(doc: dict) -> bool:
@@ -290,7 +293,7 @@ def auto_send(draft: dict, now: dt.datetime) -> dict:
 
 
 def _auto_stamp(auto: dict) -> str:
-    return max(str(auto.get(f) or '') for f in ('claimedAt', 'holdAt', 'failedAt'))
+    return max(str(auto.get(f) or '') for f in ('claimedAt', 'holdAt', 'failedAt', 'heldAt', 'releasedAt'))
 
 
 THREAD_FIELDS = ('threadSummary', 'threadSummaryDay', 'threadSeenTs', 'threadSeenAt')
@@ -320,7 +323,7 @@ def keep_slack_state(incoming: dict, stored: dict) -> dict:
         out.pop('teamsPosts', None)
     if 'routeEcho' in stored:
         out['routeEcho'] = stored['routeEcho']
-    for f in TEAMS_FLAGS:
+    for f in TEAMS_FLAGS + (CODE_FLAGGED,):
         if f in stored:
             out[f] = stored[f]
         else:
@@ -593,6 +596,7 @@ class Store:
         self.embed_queue = db['embed_queue']
         self.log_templates = db['log_templates']
         self.guard_samples = db['guard_samples']
+        self.held_notices = db['held_notices']
 
     def ensure_indexes(self) -> None:
         self.runs.create_index('at', expireAfterSeconds=RUN_KEEP_DAYS * 86400)
@@ -649,6 +653,7 @@ class Store:
         ttl_index(self.embed_queue, 'at', EMBED_KEEP_DAYS * 86400)
         ttl_index(self.log_templates, 'expireAt', 0)
         self.log_templates.create_index([('lastSeen', DESCENDING), ('_id', DESCENDING)])
+        self.held_notices.create_index([('path', ASCENDING), ('due', ASCENDING)])
 
     def ping(self) -> bool:
         try:
@@ -1176,7 +1181,7 @@ class Store:
     def _write_state(self, state: dict, rev: int, mark: str, loaded: dict | None) -> tuple[list[dict], dict[str, dict], list[dict]]:
         items = state.get('anomalies') or []
         keys = [a['key'] for a in items]
-        stored = {d['_id']: d for d in self.anomalies.find({'_id': {'$in': keys}}, {**history.STORED_FIELDS, **TEAMS_SCAN})}
+        stored = {d['_id']: d for d in self.anomalies.find({'_id': {'$in': keys}}, {**history.STORED_FIELDS, **TEAMS_SCAN, CODE_FLAGGED: 1})}
         before = {a['key']: a for a in (loaded or {}).get('anomalies') or []}
         if loaded is None:
             gone = list(self.anomalies.find({'_id': {'$nin': keys}}, history.STORED_FIELDS))
@@ -1282,6 +1287,11 @@ class Store:
                 update['$set']['recommendFlagged'] = True
             else:
                 update.setdefault('$unset', {})['recommendFlagged'] = ''
+        if code is not None:
+            if code and flagged:
+                update['$set'][CODE_FLAGGED] = True
+            else:
+                update.setdefault('$unset', {})[CODE_FLAGGED] = ''
         with self._locked():
             rev, _ = self._claim(None)
             self.anomalies.update_one({'_id': doc['_id']}, update)
@@ -2190,14 +2200,20 @@ class Store:
             self.anomalies.update_one({'_id': doc['_id']}, draft_update(draft, auto))
             return rev, draft, auto
 
-    def pod_slack_draft(self, key: str, text: str, by: str, screenshots: list[dict] | None = None, hold: str | None = None, headline: str | None = None, since: str | None = None) -> dict:
+    def pod_slack_draft(self, key: str, text: str, by: str, screenshots: list[dict] | None = None, hold: str | None = None, headline: str | None = None, since: str | None = None) -> dict | None:
         doc = self._anomaly(key)
         now = utc_now()
         draft = {'text': text, 'by': by, 'at': iso(now), **({'screenshots': screenshots} if screenshots else {}), **({'notAutoSent': hold} if hold else {}), **({'headline': headline} if headline else {}), **({'since': since} if since else {})}
         auto = None if hold else auto_send(draft, now)
+        before = doc.get('autoSend') or {}
+        query = {'_id': doc['_id'], 'slackPost.ts': {'$exists': False}}
+        if auto and before.get('heldUntil') and not before.get('releasedAt') and not before.get('claimedAt'):
+            auto |= {f: before[f] for f in ('heldUntil', 'heldAt') if before.get(f)}
+            query |= {'autoSend.heldUntil': before['heldUntil'], 'autoSend.releasedAt': {'$exists': False}, **AUTO_PENDING}
         with self._locked():
             self._claim(None)
-            self.anomalies.update_one({'_id': doc['_id']}, draft_update(draft, auto))
+            if not self.anomalies.update_one(query, draft_update(draft, auto)).matched_count:
+                return None
             return {'slackDraft': draft, 'autoSend': auto}
 
     def fallback_slack_draft(self, key: str, text: str, by: str, fired_at: str, now: dt.datetime, skip_triage: tuple[str, ...], at_once: bool = False) -> dict | None:
@@ -2420,6 +2436,53 @@ class Store:
     def route_retries_before(self, at: str) -> None:
         self.route_tries.delete_many({'at': {'$lt': at}})
 
+    def hold_notice(self, path: str, key: str, due: float, payload: dict | None = None, part: str = '') -> None:
+        row_id = f'{path}:{key}:{part}'
+        update = {'$min': {'due': float(due)}, '$set': {'path': path, 'key': key, 'part': part, 'payload': dict(payload or {})}, '$inc': {'rev': 1}, '$setOnInsert': {'at': iso(utc_now())}}
+        try:
+            self.held_notices.update_one({'_id': row_id}, update, upsert=True)
+        except DuplicateKeyError:
+            self.held_notices.update_one({'_id': row_id}, update, upsert=True)
+
+    def hold_notice_items(self, path: str, key: str, due: float, field: str, items: list[str], part: str = '') -> None:
+        row_id = f'{path}:{key}:{part}'
+        update = {'$min': {'due': float(due)}, '$set': {'path': path, 'key': key, 'part': part}, '$addToSet': {f'payload.{field}': {'$each': list(items)}}, '$inc': {'rev': 1},
+                  '$setOnInsert': {'at': iso(utc_now())}}
+        try:
+            self.held_notices.update_one({'_id': row_id}, update, upsert=True)
+        except DuplicateKeyError:
+            self.held_notices.update_one({'_id': row_id}, update, upsert=True)
+
+    def drop_other_notices(self, path: str, key: str, part: str) -> int:
+        return self.held_notices.delete_many({'path': path, 'key': key, 'part': {'$ne': part}}).deleted_count
+
+    def claim_notices(self, path: str, now: float, by: str, limit: int, upto: float | None = None) -> list[dict]:
+        free = {'$or': [{'claimedAt': {'$exists': False}}, {'claimedAt': None}, {'claimedAt': {'$lt': now - NOTICE_CLAIM_STALE_S}}]}
+        ready = {'$or': [{'retryAt': {'$exists': False}}, {'retryAt': None}, {'retryAt': {'$lte': now}}]}
+        query = {'path': path, 'due': {'$lte': now if upto is None else upto}, '$and': [free, ready]}
+        taken = []
+        for _ in range(max(0, int(limit))):
+            doc = self.held_notices.find_one_and_update(query, {'$set': {'claimedAt': now, 'claimedBy': by}}, sort=[('due', ASCENDING), ('_id', ASCENDING)], return_document=ReturnDocument.AFTER)
+            if doc is None:
+                break
+            taken.append(doc)
+        return taken
+
+    def free_notice(self, id: str, by: str, retry_at: float | None = None, failed: bool = True) -> bool:
+        update = {'$unset': {'claimedAt': '', 'claimedBy': ''}} | ({'$set': {'retryAt': float(retry_at)}} if retry_at is not None else {}) | ({'$inc': {'fails': 1}} if retry_at is not None and failed else {})
+        return self.held_notices.update_one({'_id': id, 'claimedBy': by}, update).matched_count == 1
+
+    def has_notices(self) -> bool:
+        return self.held_notices.find_one({}, {'_id': 1}) is not None
+
+    def notice_rev(self, id: str) -> int | None:
+        doc = self.held_notices.find_one({'_id': id}, {'rev': 1})
+        return None if doc is None else doc.get('rev')
+
+    def drop_notice(self, id: str, by: str | None = None, rev: int | None = None) -> bool:
+        query = {'_id': id} | ({'claimedBy': by} if by is not None else {}) | ({'rev': rev} if rev is not None else {})
+        return self.held_notices.delete_one(query).deleted_count == 1
+
     def route_since(self) -> dict[str, dict]:
         return {d['_id']: d for d in self.route_marks.find({})}
 
@@ -2622,6 +2685,13 @@ class Store:
         doc = self.anomalies.find_one_and_update({'_id': key}, {'$inc': {'routeEcho.fails': 1}, '$set': {'routeEcho.failedAt': now, 'routeEcho.failKind': kind}}, return_document=ReturnDocument.AFTER)
         return int(((doc or {}).get('routeEcho') or {}).get('fails') or 0)
 
+    def route_echo_held(self, key: str, until: float) -> bool:
+        return bool(self.anomalies.update_one({'_id': key, 'routeEcho.heldUntil': {'$ne': float(until)}}, {'$set': {'routeEcho.heldUntil': float(until)}}).modified_count)
+
+    def route_echo_opened(self, key: str, now: float) -> bool:
+        update = {'$unset': {'routeEcho.heldUntil': ''}, '$push': {'routeEcho.released': {'$each': [float(now)], '$slice': -ECHO_RELEASES}}}
+        return bool(self.anomalies.update_one({'_id': key, 'routeEcho.heldUntil': {'$exists': True}}, update).modified_count)
+
     def route_echo_claim(self, key: str, holder: str, now: float, lease: float) -> bool:
         free = {'$or': [{'routeEcho.posting.until': {'$exists': False}}, {'routeEcho.posting.until': {'$lte': now}}]}
         return self.anomalies.update_one({'_id': key, **free}, {'$set': {'routeEcho.posting': {'by': holder, 'until': now + lease}}}).matched_count == 1
@@ -2706,13 +2776,41 @@ class Store:
             return done
 
     def requeue_anomaly_post(self, key: str, now: str) -> bool:
-        draft = (self.anomalies.find_one({'_id': key}, {'slackDraft': 1}) or {}).get('slackDraft') or {}
+        doc = self.anomalies.find_one({'_id': key}, {'slackDraft': 1, 'autoSend': 1}) or {}
+        draft, before = doc.get('slackDraft') or {}, doc.get('autoSend') or {}
         if not draft.get('at') or not draft.get('text'):
             return False
         query = {'_id': key, 'slackDraft.at': draft['at'], 'slackPost.ts': {'$exists': False}, 'autoSend.claimedAt': {'$exists': False}}
         auto = {'at': now, 'draftAt': draft['at'], 'draftHash': draft_hash(draft['text']), 'force': True}
+        if before.get('heldUntil') and not before.get('releasedAt'):
+            auto |= {f: before[f] for f in ('heldUntil', 'heldAt') if before.get(f)}
         with self._locked():
             done = bool(self.anomalies.update_one(query, {'$set': {'autoSend': auto}}).modified_count)
+            if done:
+                self._bump()
+            return done
+
+    def hold_auto_send(self, key: str, until: str) -> bool:
+        query = {'_id': key, 'slackDraft': {'$exists': True}, 'autoSend.draftAt': {'$exists': True}, 'autoSend.heldUntil': {'$ne': until}, **AUTO_PENDING}
+        with self._locked():
+            done = bool(self.anomalies.update_one(query, {'$set': {'autoSend.heldUntil': until, 'autoSend.heldAt': iso(utc_now())}, '$unset': {'autoSend.releasedAt': ''}}).modified_count)
+            if done:
+                self._bump()
+            return done
+
+    def redraw_held_draft(self, key: str, draft: dict, text: str) -> dict | None:
+        query = {'_id': key, 'slackDraft.at': draft['at'], 'slackDraft.text': draft['text'], 'autoSend.draftAt': draft['at'],
+                 'autoSend.heldUntil': {'$exists': True}, 'autoSend.releasedAt': {'$exists': False}, **AUTO_PENDING}
+        with self._locked():
+            if not self.anomalies.update_one(query, {'$set': {'slackDraft.text': text, 'autoSend.draftHash': draft_hash(text)}}).modified_count:
+                return None
+            self._bump()
+            return draft | {'text': text}
+
+    def release_auto_send(self, key: str, now: str) -> bool:
+        query = {'_id': key, 'autoSend.heldUntil': {'$exists': True}, 'autoSend.releasedAt': {'$exists': False}, **AUTO_PENDING}
+        with self._locked():
+            done = bool(self.anomalies.update_one(query, {'$set': {'autoSend.releasedAt': now}}).modified_count)
             if done:
                 self._bump()
             return done
@@ -2724,8 +2822,11 @@ class Store:
                 post_at, draft_at = (doc.get('slackPost') or {}).get('at') or '', (doc.get('slackDraft') or {}).get('at') or ''
                 if post_at and draft_at and post_at >= draft_at:
                     continue
-                claimed = doc['autoSend']['claimedAt']
-                if draft_at and draft_at < young:
+                auto = doc['autoSend']
+                if auto.get('heldUntil') and not auto.get('releasedAt'):
+                    continue
+                claimed = auto['claimedAt']
+                if draft_at and max(draft_at, str(auto.get('releasedAt') or '')) < young:
                     coll.update_one({'_id': doc['_id'], 'autoSend.claimedAt': claimed}, {'$set': {'autoSend.failedAt': now, 'autoSend.error': STALE_CLAIM_ERROR}})
                     continue
                 released += coll.update_one({'_id': doc['_id'], 'autoSend.claimedAt': claimed}, {'$set': {'autoSend.at': now}, '$unset': {'autoSend.claimedAt': ''}}).modified_count

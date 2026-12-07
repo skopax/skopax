@@ -3,7 +3,8 @@ import re
 import time
 from typing import Callable
 
-from skopax import causes, drafts
+from skopax import causes, drafts, workhours
+from skopax.actors import SYSTEM
 from skopax.contract import CLEAR_OUTCOMES
 from skopax.engine import iso, mute_for, parse_iso
 from skopax.errkind import kind as error_kind
@@ -78,8 +79,9 @@ def due(card: dict, by_key: dict, state: dict, now: float, settle_s: float) -> b
 
 
 class ClearNotes:
-    def __init__(self, store: Store, slack: Slack, minutes: float, clock: Callable[[], float] = time.time, title_prefix: str = ''):
+    def __init__(self, store: Store, slack: Slack, minutes: float, clock: Callable[[], float] = time.time, title_prefix: str = '', settings: Callable[[], object] = lambda: None):
         self.store = store
+        self.settings = settings
         self.slack = slack
         self.minutes = minutes
         self.clock = clock
@@ -94,7 +96,19 @@ class ClearNotes:
         state = self.store.load()
         cards = state.get('anomalies') or []
         by_key = {c['key']: c for c in cards}
-        return [c['key'] for c in cards if due(c, by_key, state, now, self.minutes * 60) and self._note(c, now)]
+        s = self.settings()
+        return [c['key'] for c in cards if due(c, by_key, state, now, self.minutes * 60) and not self._dropped(c, now, s) and self._note(c, now)]
+
+    def _dropped(self, card: dict, now: float, settings) -> bool:
+        if not workhours.drops('cleared', card, now, settings, SYSTEM):
+            return False
+        key, post = card['key'], card['slackPost']
+        try:
+            self.store.slack_clear_noted(key, post['ts'], {'at': iso(now), 'clearedAt': card['clearedAt'], 'dropped': True})
+        except Exception as e:
+            log.warning('the clear note for %s was not marked as dropped outside work hours: %s', key, error_kind(e))
+        log.info('clear note for %s dropped outside work hours', key)
+        return True
 
     def _note(self, card: dict, now: float) -> bool:
         key, post = card['key'], card['slackPost']

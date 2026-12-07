@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-from skopax import incident, information, severity, tags
+from skopax import incident, information, severity, tags, workhours
 from skopax.assign import plain_email
 from skopax.bounded import HOOK_TIMEOUT_S, Bound, TimedOut
 from skopax.cardposts import summary_body
@@ -65,6 +65,7 @@ SLACK_URL = re.compile(r'<(https?://[^|>\s]+)>')
 SLACK_BOLD = re.compile(r'(?<![\w*])\*([^*\n]+)\*(?![\w*])')
 WAIT_MINUTES = 30
 INVESTIGATING = 'waiting for the investigation'
+WORK_HOURS = 'work hours'
 SINCE_SLACK_S = 2 * PASS_S
 HELD_MARGIN_S = 3600
 
@@ -586,11 +587,12 @@ class Routes:
             except Exception as e:
                 log.warning('route echo of %s to Slack skipped: %s', key, kind(e))
 
-    def _expired(self, entry: dict, now: float) -> bool:
+    def _expired(self, entry: dict, now: float, released: list[float]) -> bool:
         try:
-            return now - parse_iso(str(entry.get('at') or '')) > ECHO_TTL_S
+            at = parse_iso(str(entry.get('at') or ''))
         except (TypeError, ValueError):
             return True
+        return now - min((r for r in released if r >= at), default=at) > ECHO_TTL_S
 
     def _echo_failed(self, key: str, ids: list[str], e: BaseException, kind_: str = 'post') -> None:
         fails = self.store.route_echo_fail(key, self.clock(), kind_)
@@ -627,7 +629,16 @@ class Routes:
         card = self.store.anomaly(key)
         state = card.get('routeEcho') or {}
         entries = [p for p in state.get('pending') or [] if isinstance(p, dict) and p.get('id')]
-        stale = [p['id'] for p in entries if self._expired(p, now)]
+        if entries and workhours.holds(card, now, self.settings):
+            until = workhours.next_start(now, self.settings)
+            if self.store.route_echo_held(key, until):
+                workhours.note_held(self.store, key, until)
+            return
+        released = [float(r) for r in state.get('released') or [] if isinstance(r, (int, float))]
+        if 'heldUntil' in state:
+            self.store.route_echo_opened(key, now)
+            released.append(now)
+        stale = [p['id'] for p in entries if self._expired(p, now, released)]
         if stale:
             log.info('route echo of %s for %s was not told to Slack within a day', key, ', '.join(stale))
             self.store.route_echo_drop(key, stale)
@@ -884,10 +895,52 @@ class Routes:
         if gave_up:
             log.warning('route %s gave up on %s after %d tries: %s', route_id, key, tries, reason)
 
-    def _waits(self, records: dict, route_id: str, link: str | None, key: str, now: float, reason: str = BUSY) -> None:
+    def _waits(self, records: dict, route_id: str, link: str | None, key: str, now: float, reason: str = BUSY, due: float | None = None, mark: dict | None = None) -> None:
         row = records.get((route_id, key))
         tries = int(row.get('tries') or 0) if row and row.get('link') == link else 0
-        self._save(records, {'route': route_id, 'key': key, 'link': link, 'tries': tries, 'due': now, 'reason': reason, 'at': epoch_iso(now), 'gaveUp': False})
+        self._save(records, {'route': route_id, 'key': key, 'link': link, 'tries': tries, 'due': now if due is None else due, 'reason': reason, 'at': epoch_iso(now), 'gaveUp': False}
+                   | (mark or {}))
+
+    def wait_for_work(self, records: dict, route_id: str, link: str | None, card: dict, now: float, stopped: bool = False) -> bool:
+        if not workhours.holds(card, now, self.settings):
+            return False
+        until = workhours.next_start(now, self.settings)
+        self._waits(records, route_id, link, card['key'], now, WORK_HOURS, until, {'stopped': True} if stopped else None)
+        try:
+            workhours.note_held(self.store, card['key'], until)
+        except Exception as e:
+            log.warning('the hold of route post %s outside work hours was not noted: %s', card['key'], kind(e))
+        return True
+
+    def resting(self, row: dict, now: float) -> bool:
+        try:
+            due = float(row.get('due') or 0)
+        except (TypeError, ValueError):
+            due = 0.0
+        return due > now and (row.get('reason') != WORK_HOURS or workhours.on(self.settings))
+
+    def kept_back(self, records: dict, route_id: str, link: str | None, card: dict, now: float) -> bool:
+        row = records.get((route_id, card['key']))
+        if row is not None and row.get('reason') == WORK_HOURS and row.get('link') == link:
+            return self.resting(row, now) and workhours.holds(card, now, self.settings)
+        return held(records, route_id, link, card['key'], now)
+
+    def releasing(self, row: dict, link: str | None, now: float) -> bool:
+        return row.get('reason') == WORK_HOURS and not (row.get('link') == link and self.resting(row, now))
+
+    def allowed(self, records: dict, links: dict[str, str | None], limit: int, now: float) -> dict[str, set[str]]:
+        found: dict[str, list[dict]] = {route_id: [] for route_id in links}
+        for (route_id, _), row in records.items():
+            if route_id in found and self.releasing(row, links[route_id], now):
+                found[route_id].append(row)
+        return {route_id: {r['key'] for r in sorted(rows, key=lambda r: (str(r.get('at') or ''), str(r.get('key'))))[:limit]} for route_id, rows in found.items()}
+
+    def capped(self, allowed: dict[str, set[str]], route_id: str, link: str | None, row: dict, key: str, now: float) -> bool:
+        return self.releasing(row, link, now) and key not in allowed.get(route_id, set())
+
+    @staticmethod
+    def carried(row: dict) -> bool:
+        return row.get('reason') == WORK_HOURS and row.get('stopped') is True
 
     def _done(self, records: dict | None, route_ids: list[str], key: str) -> None:
         if records is not None and not any((r, key) in records for r in route_ids):
@@ -1203,10 +1256,18 @@ class Routes:
             def named(a: dict, among: list[str]) -> str:
                 return ', '.join(teams_of(a, among)) or label
 
+            allowed = self.allowed(records, {r.id + suffix: r.link for r in group for suffix in ('', FIXED)}, workhours.RELEASE_PER_PASS, now)
             if self.setting(plugin, 'fixed-posts'):
                 done, cleared, claims = self.together(group, cards, by, now, lambda r, a: loud(a) and r.fixed_due(a, now, by_key) and self.closed_after_told(a, r)
-                                                      and not held(records, r.id + FIXED, r.link, a['key'], now), self.claim_fixed, True)
+                                                      and not self.kept_back(records, r.id + FIXED, r.link, a, now)
+                                                      and not self.capped(allowed, r.id + FIXED, r.link, records.get((r.id + FIXED, a['key'])) or {}, a['key'], now)
+                                                      and not self.wait_for_work(records, r.id + FIXED, r.link, a, now), self.claim_fixed, True)
                 sent.update(self.one_by_one(group, done, cleared, claims, lambda a: self.fixed_message(a, named(a, team_tags)), by, records, now, FIXED))
+                for r in group:
+                    for a in cards:
+                        row = records.get((r.id + FIXED, a['key'])) or {}
+                        if row.get('reason') == WORK_HOURS and not (loud(a) and r.fixed_due(a, now, by_key) and self.closed_after_told(a, r)):
+                            self._done(records, [r.id + FIXED], a['key'])
             pool: dict = {}
             batch: dict[str, list[dict]] = {}
             deferred: list[tuple[Route, dict, dict]] = []
@@ -1216,11 +1277,15 @@ class Routes:
                 row = records.get((r.id, a['key'])) or {}
                 retrying = bool(row) and not row.get('gaveUp') and row.get('reason') != INVESTIGATING
                 awaited = r.business and bool(row) and not row.get('gaveUp') and row.get('reason') == INVESTIGATING
-                if kept and self.stopped(a):
-                    return loud(a) and r.due(a | {'status': 'open'}, by_key) and not self.recent(group, r, a, now, days)
-                if not (loud(a) and r.due(a, by_key) and (kept or retrying or awaited or self.fresh(since, r, a)) and not self.recent(group, r, a, now, days) and not held(records, r.id, r.link, a['key'], now)):
+                if (kept or (not r.business and self.carried(row))) and self.stopped(a):
+                    return (loud(a) and r.due(a | {'status': 'open'}, by_key) and not self.recent(group, r, a, now, days) and not self.kept_back(records, r.id, r.link, a, now)
+                            and not self.capped(allowed, r.id, r.link, row, a['key'], now) and not self.wait_for_work(records, r.id, r.link, a, now, True))
+                if not (loud(a) and r.due(a, by_key) and (kept or retrying or awaited or self.fresh(since, r, a)) and not self.recent(group, r, a, now, days)
+                        and not self.kept_back(records, r.id, r.link, a, now) and not self.capped(allowed, r.id, r.link, row, a['key'], now)):
                     return False
                 if r.business:
+                    if self.wait_for_work(records, r.id, r.link, a, now):
+                        return False
                     if self.fold(r, a, now, pool, by):
                         return False
                     if self.refiring(r, a, now, pool):
@@ -1233,7 +1298,7 @@ class Routes:
                     batch.setdefault(r.id, []).append(a)
                     return True
                 if self.ready(a, now):
-                    return True
+                    return not self.wait_for_work(records, r.id, r.link, a, now)
                 if not kept and not retrying:
                     self._waits(records, r.id, r.link, a['key'], now, INVESTIGATING)
                 return False
@@ -1244,7 +1309,7 @@ class Routes:
                     row = records.get((r.id, a['key'])) or {}
                     if row.get('reason') == INVESTIGATING and (not self.young(row, now) or a.get('muted') or a.get('triage') == 'handled' or a.get('status') not in ('open', 'cleared') or a.get('expired')):
                         self._done(records, [r.id], a['key'])
-                    elif row and row.get('reason') != INVESTIGATING and not row.get('gaveUp') and not r.due(a, by_key):
+                    elif row and row.get('reason') != INVESTIGATING and not row.get('gaveUp') and not r.due(a | {'status': 'open'} if self.carried(row) and self.stopped(a) else a, by_key):
                         self._done(records, [r.id], a['key'])
             def build(plain: set[str]):
                 return lambda a: (self.business_message(a, named(a, team_tags), mention, self.kids(a, cards), teams_of(a, team_tags)) if a['key'] in plain
@@ -1272,7 +1337,7 @@ class Routes:
         since = None if isinstance(since, Unread) else since
         for route in chosen:
             refs = None
-            cards = [a for a in items if not a.get('muted') and route.takes(a) and not held(records, route.id, route.link, a['key'], now)] if routes is None else list(items)
+            cards = [a for a in items if not a.get('muted') and route.takes(a) and not self.kept_back(records, route.id, route.link, a, now)] if routes is None else list(items)
             if routes is None:
                 cards = [a for a in cards if self.fresh(since, route, a)]
             if routes is None and not route.business:
@@ -1280,6 +1345,8 @@ class Routes:
                 for key in later:
                     self._waits(records, route.id, route.link, key, now, INVESTIGATING)
                 cards = [a for a in cards if a['key'] not in later]
+            if routes is None:
+                cards = [a for a in cards if not self.wait_for_work(records, route.id, route.link, a, now)]
             if route.business:
                 among = ordered(route.tags)
                 answers, refs = [], {}
@@ -1351,9 +1418,14 @@ class Routes:
     def _again(self, live: list[Route], by: str, now: float, records: dict, since: dict[str, float] | None = None) -> dict[str, list[str]]:
         known = {r.id: r for r in live if not r.tagged}
         waiting: dict[str, list[dict]] = {}
+        allowed = self.allowed(records, {route_id: route.link for route_id, route in known.items()}, MAX_CARDS, now)
         for (route_id, key), row in list(records.items()):
             route = known.get(route_id)
-            if route is None or (row.get('link') == route.link and (row.get('gaveUp') or float(row.get('due') or 0) > now)):
+            work = row.get('reason') == WORK_HOURS
+            if route is None or (row.get('link') == route.link and (row.get('gaveUp') or (self.resting(row, now) and not work))):
+                continue
+            resting = work and row.get('link') == route.link and self.resting(row, now)
+            if self.capped(allowed, route_id, route.link, row, key, now):
                 continue
             try:
                 card = self.store.anomaly(key)
@@ -1366,16 +1438,20 @@ class Routes:
                 if getattr(e, 'status', None) == 404:
                     self._done(records, [route_id], key)
                 continue
+            if resting and workhours.holds(card, now, self.settings):
+                continue
             waited = row.get('reason') == INVESTIGATING
             if waited and not self.young(row, now) and isinstance(since, Unread):
                 continue
-            stopped = waited and self.stopped(card)
+            stopped = (waited or self.carried(row)) and self.stopped(card)
             if ((card.get('status') != 'open' and not stopped) or card.get('muted') or card.get('triage') == 'handled' or grouped(card, None) or off_routes(card)
                     or not route.takes(card) or (waited and not self.young(row, now) and not self.fresh(since, route, card))
                     or self.told_since(card, route, str(row.get('at') or ''))):
                 self._done(records, [route_id], key)
                 continue
             if not stopped and not self.ready(card, now):
+                continue
+            if self.wait_for_work(records, route_id, route.link, card, now, stopped):
                 continue
             post = self._stamp(route, by, now)
             if not self.claim_since(card, route, str(row.get('at') or ''), post):
@@ -1427,8 +1503,9 @@ class Routes:
 
     def release(self, now: float) -> int:
         try:
-            ids = {r.id for r in self.routes()}
-            if not any(rid in ids and self.row_open(row, now) for (rid, _), row in self._records(now).items()):
+            live = self.routes()
+            ids, keyed = {r.id for r in live}, {r.id for r in live if not r.tagged}
+            if not any(self.serves(rid, row, ids) and (self.row_open(row, now) or (row.get('reason') == WORK_HOURS and rid in keyed)) for (rid, _), row in self._records(now).items()):
                 return 0
         except Exception as e:
             log.warning('held route cards were not looked for: %s', kind(e))
@@ -1443,15 +1520,21 @@ class Routes:
             return False
         if row.get('reason') == INVESTIGATING:
             return True
+        if row.get('reason') == WORK_HOURS:
+            return not self.resting(row, now)
         try:
             return float(row.get('due') or 0) <= now
         except (TypeError, ValueError):
             return False
 
+    @staticmethod
+    def serves(route_id: str, row: dict, ids: set[str]) -> bool:
+        return route_id in ids or (row.get('reason') == WORK_HOURS and base_id(route_id) in ids)
+
     def held_rows(self, live: list[Route], changed: list[dict], records: dict, now: float) -> list[dict]:
         ids, seen, out = {r.id for r in live if r.tagged}, {a.get('key') for a in changed}, []
         for (route_id, key), row in list(records.items()):
-            if route_id not in ids or key in seen or not self.row_open(row, now):
+            if not self.serves(route_id, row, ids) or key in seen or not self.row_open(row, now):
                 continue
             try:
                 out.append(self.store.anomaly(key))

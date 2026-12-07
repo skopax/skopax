@@ -2,7 +2,8 @@ import logging
 import time
 from typing import Callable
 
-from skopax import causes, information, maintenance, severity
+from skopax import causes, information, maintenance, severity, workhours
+from skopax.actors import SYSTEM
 from skopax.cardlink import card_url
 from skopax.clearnotes import recurs
 from skopax.engine import iso, mute_for, parse_iso
@@ -87,7 +88,9 @@ def age_text(hours: float) -> str:
 
 class Reminders:
     def __init__(self, store: Store, slack: Slack, hours: float, base_url: str, clock: Callable[[], float] = time.time,
-                 mention: Callable[[str], str | None] | None = None, name_of: Callable[[str], str] | None = None, by_name: Callable[[str], str | None] | None = None):
+                 mention: Callable[[str], str | None] | None = None, name_of: Callable[[str], str] | None = None, by_name: Callable[[str], str | None] | None = None,
+                 settings: Callable[[], object] = lambda: None):
+        self.settings = settings
         self.mention = mention
         self.name_of = name_of
         self.by_name = by_name
@@ -108,7 +111,8 @@ class Reminders:
         cards = state.get('anomalies') or []
         by_key = {c['key']: c for c in cards}
         self.by_key = by_key
-        due = [c for c in cards if waiting(c, by_key, state, now) and now - last_nudge(c) >= self.hours * 3600]
+        s = self.settings()
+        due = [c for c in cards if waiting(c, by_key, state, now) and now - last_nudge(c) >= self.hours * 3600 and not workhours.holds(c, now, s, SYSTEM)]
         threads: dict[tuple, list[dict]] = {}
         for card in due:
             threads.setdefault((card['slackPost']['channel'], card['slackPost']['ts']), []).append(card)

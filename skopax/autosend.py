@@ -6,7 +6,7 @@ from typing import Callable
 
 from pymongo.errors import PyMongoError
 
-from skopax import clock, information, maintenance, severity
+from skopax import clock, information, maintenance, severity, workhours
 from skopax.engine import ALREADY_ACTIVE, SEV_RANK, Applied, draft_current, fmt, iso as epoch_iso, parse_iso
 from skopax.errkind import Authored, kind as error_kind
 from skopax.investigator.select import EVENT_WINDOW_S, announced_twin, merged, event_times, own_findings
@@ -32,6 +32,8 @@ SWEEP_AGE = dt.timedelta(hours=1)
 STALE_CLAIM = dt.timedelta(minutes=15)
 SWEEP_STALE = dt.timedelta(minutes=10)
 OLD = 'old'
+POD_TRIAGE = 'pod'
+LAST_LINES = ('autosend.post_now.warn_last', 'autosend.crit_now.last')
 SWEEP_MARK = 'slack-direct-sweep'
 
 
@@ -64,11 +66,25 @@ def on_its_way(x: dict) -> bool:
     return bool((x.get('slackDraft') or {}).get('text')) and not sent(x) and bool(auto.get('at')) and not auto.get('holdBy') and not final_failure(x)
 
 
+def held(x: dict) -> bool:
+    auto = x.get('autoSend') or {}
+    return bool(auto.get('heldUntil')) and not auto.get('releasedAt')
+
+
+def moved_on(x: dict) -> bool:
+    held_at = str((x.get('autoSend') or {}).get('heldAt') or '')
+    return bool(held_at) and str(x.get('triagedAt') or '') > held_at
+
+
+def since(x: dict) -> str:
+    return max(str((x.get('slackDraft') or {}).get('at') or ''), str((x.get('autoSend') or {}).get('releasedAt') or ''))
+
+
 def too_old(x: dict) -> bool:
     auto = x.get('autoSend') or {}
-    if auto.get('force') or auto.get('retries'):
+    if auto.get('force') or auto.get('retries') or held(x):
         return False
-    return str((x.get('slackDraft') or {}).get('at') or '') < iso(utc_now() - SWEEP_AGE)
+    return since(x) < iso(utc_now() - SWEEP_AGE)
 
 
 def kept(x: dict) -> bool:
@@ -79,6 +95,12 @@ def waiting(x: dict) -> bool:
     return on_its_way(x)
 
 
+def hold(store: Store, key: str, now: float, settings) -> None:
+    until = workhours.next_start(now, settings)
+    if store.hold_auto_send(key, epoch_iso(until)):
+        workhours.note_held(store, key, until)
+
+
 def said_at_once(store: Store, key: str) -> None:
     store.add_activity('slack', SERVER_BY, f'Card posted to Slack at once with its numbers \u00b7 {key}', key=key)
     log.info('card %s posted to Slack at once', key)
@@ -86,8 +108,11 @@ def said_at_once(store: Store, key: str) -> None:
 
 class AutoSend:
     def __init__(self, store: Store, send_anomaly: Callable[[str], dict], send_report: Callable[[str], dict], interval: float = INTERVAL_SECONDS, on: Callable[[], bool] = lambda: True,
-                 ready: Callable[[], bool] = lambda: True):
+                 ready: Callable[[], bool] = lambda: True, settings: Callable[[], object] = lambda: None):
         self.store = store
+        self.settings = settings
+        self.released = 0
+        self.freed = 0
         self.send_anomaly = send_anomaly
         self.send_report = send_report
         self.interval = interval
@@ -119,10 +144,23 @@ class AutoSend:
         if draft and too_old(a):
             self.drop_old('card', key, now)
             return 0
-        if not draft or not self.live(a, bool((a.get('autoSend') or {}).get('force'))):
+        if not draft or not self.alive(a):
             log.info('Slack post dropped on %s: the card or its text moved on', key)
             self.store.stop_anomaly_auto_send(key)
             return 0
+        at, settings = parse_iso(now), self.settings()
+        if workhours.holds(a, at, settings):
+            hold(self.store, key, at, settings)
+            return 0
+        freed = False
+        if held(a):
+            if self.released >= workhours.RELEASE_PER_PASS:
+                return 0
+            draft = self.redraw(a, draft)
+            freed = self.store.release_auto_send(key, now)
+            if not freed:
+                return 0
+            self.released += 1
         if self.store.claim_anomaly_auto_send(key, draft, now) is None:
             return 0
         try:
@@ -131,6 +169,7 @@ class AutoSend:
             log.warning('Slack post on %s failed: %s', key, error_kind(e))
             self.store.anomaly_auto_send_failed(key, failure_of(e))
             return 0
+        self.freed += freed
         fallback = a.get('slackFallback') or {}
         if fallback.get('atOnce') and fallback.get('at') == draft.get('at') and not (a.get('autoSend') or {}).get('retries'):
             said_at_once(self.store, key)
@@ -138,6 +177,24 @@ class AutoSend:
         log.info('Slack post sent on %s', key)
         self.store.add_activity('slack', 'auto', f'Slack post sent \u00b7 {key}', key=key)
         return 1
+
+    def alive(self, a: dict) -> bool:
+        auto = a.get('autoSend') or {}
+        if auto.get('heldUntil'):
+            asked = bool(auto.get('force')) and a.get('triagedBy') == POD_TRIAGE
+            return self.live(a, True) and not (a.get('triage') == 'handled' and moved_on(a) and not asked)
+        return self.live(a, bool(auto.get('force')))
+
+    def redraw(self, a: dict, draft: dict) -> dict:
+        fallback = a.get('slackFallback') or {}
+        if draft.get('by') != SERVER_BY or fallback.get('at') != draft.get('at'):
+            return draft
+        lined = any(draft['text'].endswith(msg(k)) for k in LAST_LINES)
+        ran = investigated(self.store.recent_investigations('live', draft['at']), a['key'], draft['at'])
+        text = fallback_text(a, fallback.get('firedAt') or draft['at'], last_line(a) if lined and not ran else None)
+        if text == draft['text']:
+            return draft
+        return self.store.redraw_held_draft(a['key'], draft, text) or draft
 
     def _report(self, r: dict, now: str) -> int:
         report_id, draft = r.get('id'), armed_for(r)
@@ -198,9 +255,12 @@ class AutoSend:
         if not self.ready():
             return 0
         self.told_off = False
+        self.released = self.freed = 0
         if self.store.release_stale_post_claims(iso(utc_now() - STALE_CLAIM), now, iso(utc_now() - SWEEP_AGE)):
             log.warning('Slack posts claimed more than %d min ago were not sent; they go back to the queue', STALE_CLAIM.seconds // 60)
         count = sum(self._anomaly(a, now) for a in self.store.due_anomaly_auto_sends(now))
+        if self.freed:
+            self.store.add_activity(workhours.KIND, workhours.WHO, msg('workhours.released_one' if self.freed == 1 else 'workhours.released', n=self.freed))
         return count + sum(self._report(r, now) for r in self.store.due_report_auto_sends(now))
 
     def sweep(self) -> int:
@@ -217,9 +277,9 @@ class AutoSend:
             for x in docs:
                 draft, auto = x.get('slackDraft') or {}, x.get('autoSend') or {}
                 doc_id = x['id'] if kind == 'report' else x['key']
-                if sent(x) or auto.get('claimedAt') or draft.get('notAutoSent') or (kind == 'report' and draft.get('by') == NUMBERS_BY and str(draft.get('at') or '') >= young):
+                if sent(x) or auto.get('claimedAt') or draft.get('notAutoSent') or held(x) or (kind == 'report' and draft.get('by') == NUMBERS_BY and str(draft.get('at') or '') >= young):
                     continue
-                fresh = armed_for(x) and not auto.get('holdBy') and str(draft.get('at') or '') >= young and (kind == 'report' or self.live(x))
+                fresh = armed_for(x) and not auto.get('holdBy') and since(x) >= young and (kind == 'report' or self.live(x))
                 if fresh and not on:
                     self.skip(kind, doc_id, iso(now))
                     continue
@@ -270,6 +330,10 @@ def fallback_text(a: dict, fired_at: str, last_key: str | None = 'autosend.fallb
     since = clock.date(since_at)
     text = msg('autosend.fallback.body', what=what, now=shown(a.get('now'), unit), base=base, since=since, zone=clock.label(since_at), last=msg(last_key) if last_key else '')
     return text if last_key else text.rstrip()
+
+
+def last_line(a: dict) -> str:
+    return 'autosend.crit_now.last' if a.get('sev') == FALLBACK_SEV else 'autosend.post_now.warn_last'
 
 
 def investigated(runs: list[dict], key: str, fired_at: str) -> bool:
@@ -339,16 +403,18 @@ def severities(cards: list[dict]) -> str:
 
 
 class PostNow:
-    def __init__(self, store: Store, send: Callable[[str], object], floor: Callable[[], str], investigating: Callable[[], bool] = lambda: True):
+    def __init__(self, store: Store, send: Callable[[str], object], floor: Callable[[], str], investigating: Callable[[], bool] = lambda: True,
+                 settings: Callable[[], object] = lambda: None):
         self.store = store
         self.send = send
         self.floor = floor
         self.investigating = investigating
+        self.settings = settings
 
     def last_line(self, a: dict, investigating: bool) -> str | None:
         if not investigating:
             return None
-        return 'autosend.crit_now.last' if a.get('sev') == FALLBACK_SEV else 'autosend.post_now.warn_last'
+        return last_line(a)
 
     def due(self, pushed: list[dict], cards: list[dict], now: float, floor: str | None = None) -> list[dict]:
         floor = floor or self.floor()
@@ -382,10 +448,15 @@ class PostNow:
             log.info('%d cards opened together (%s), not posted at once', len(due), severities(due))
             return []
         posted = []
+        settings = self.settings()
         for a in due:
             fired_at = a.get('pushedAt') or a.get('firstSeen') or epoch_iso(now)
             last = self.last_line(a, investigating)
-            saved = self.store.fallback_slack_draft(a['key'], fallback_text(a, fired_at, last), SERVER_BY, fired_at, dt.datetime.fromtimestamp(now, dt.timezone.utc), STOPPED_TRIAGE, at_once=True)
+            wait = workhours.holds(a, now, settings)
+            saved = self.store.fallback_slack_draft(a['key'], fallback_text(a, fired_at, last), SERVER_BY, fired_at, dt.datetime.fromtimestamp(now, dt.timezone.utc), STOPPED_TRIAGE, at_once=not wait)
+            if saved is not None and wait:
+                hold(self.store, a['key'], now, settings)
+                continue
             if saved is None or self.store.claim_anomaly_auto_send(a['key'], saved['slackDraft'], iso(utc_now())) is None:
                 continue
             try:

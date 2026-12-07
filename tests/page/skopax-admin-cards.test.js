@@ -23,13 +23,13 @@ function items() {
   ];
 }
 
-async function boot(hash) {
+async function boot(hash, extra) {
   const errors = [], calls = [];
   const vc = new VirtualConsole();
   vc.on('jsdomError', (e) => errors.push(String(e.message || e)));
   const state = {rev: 1, updatedAt: iso(0), sweptIso: iso(1), nextIso: new Date(Date.now() + 3600000).toISOString(), sources: {prom: 'ok'}, summary: {level: 'ok', headline: 'x', points: [], at: iso(1)},
     anomalies: [], services: [], history: [], logTop: [], routes: [], cloudflare: {checks: [], edge: [], certs: []}, pmm: [], deploys: []};
-  let list = items();
+  let list = items().concat(extra || []);
   const hist = [];
   const dom = new JSDOM(pageHtml(TEMPLATE).replace('/*__SKOPAX_DATA__*/', JSON.stringify(state)), {
     url: 'https://skopax.example.com/' + hash, runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
@@ -80,6 +80,30 @@ async function eachSectionSplitsIntoTitledCardsInTableOrder() {
   assert.deepStrictEqual(errors, []);
   w.close();
   return 'a Settings page splits into titled cards in the order the server gives';
+}
+
+async function theWorkHoursSettingsShowInTheirOwnCardOnTheSlackPage() {
+  //given
+  const hours = [
+    item('notify.work-hours', 'Slack', 'Only Critical outside work hours', 'bool', 'false', {card: 'Work hours', order: 400}),
+    item('notify.work-start', 'Slack', 'Work hours start', 'text', '09:00', {card: 'Work hours', order: 401, limit: 200}),
+    item('notify.work-end', 'Slack', 'Work hours end', 'text', '18:00', {card: 'Work hours', order: 402, limit: 200}),
+    item('notify.work-days', 'Slack', 'Work days', 'list', 'mon, tue, wed, thu, fri', {card: 'Work hours', order: 403, limit: 200}),
+  ];
+  const {w, doc, errors} = await boot('#t=settings/slack-slack', hours);
+  const card = doc.querySelector('#set-body .adm-card[data-card="Work hours"]');
+  const row = (key) => card.querySelector('.adm-row[data-key="' + key + '"]');
+
+  //then
+  assert.ok(card, 'the Slack page has a Work hours card');
+  assert.deepStrictEqual([...card.querySelectorAll('.adm-row')].map((r) => r.dataset.key), ['notify.work-hours', 'notify.work-start', 'notify.work-end', 'notify.work-days']);
+  assert.ok(!row('notify.work-hours').querySelector('input.adm-in[type="checkbox"][role="switch"]').checked, 'the switch is off by default');
+  assert.strictEqual(row('notify.work-start').querySelector('.adm-in').value, '09:00');
+  assert.strictEqual(row('notify.work-end').querySelector('.adm-in').value, '18:00');
+  assert.strictEqual(row('notify.work-days').querySelector('.adm-in').value, 'mon, tue, wed, thu, fri');
+  assert.deepStrictEqual(errors, []);
+  w.close();
+  return 'the work hours settings show in their own card on the Slack page';
 }
 
 async function rowsShowUnitsSwitchesAChangedDotAndOneMetaColumn() {
@@ -181,6 +205,6 @@ async function aHistoryLineRevertsTheRowInItsCard() {
 }
 
 (async () => {
-  for (const t of [eachSectionSplitsIntoTitledCardsInTableOrder, rowsShowUnitsSwitchesAChangedDotAndOneMetaColumn, aSwitchSavesLikeAnyOtherRowAndSurvivesARepaint,
+  for (const t of [eachSectionSplitsIntoTitledCardsInTableOrder, theWorkHoursSettingsShowInTheirOwnCardOnTheSlackPage, rowsShowUnitsSwitchesAChangedDotAndOneMetaColumn, aSwitchSavesLikeAnyOtherRowAndSurvivesARepaint,
     theInvestigatorTabGroupsItsRowsIntoCards, aHistoryLineRevertsTheRowInItsCard]) console.log('PASS ' + await t());
 })().catch((e) => { console.log('FAIL ' + e.message); console.error(e); process.exit(1); });

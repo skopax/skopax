@@ -4,11 +4,11 @@ import time
 from typing import Callable, Collection
 from urllib.parse import quote
 
-from skopax import brand, history, information
+from skopax import brand, history, information, workhours
 from skopax.actions import DEFAULT_MUTE_HOURS
 from skopax.errkind import kind as error_kind
 from skopax.engine import mute_for, window_text
-from skopax.jiralinks import site_of
+from skopax.jiralinks import SWEEP_BY, site_of
 from skopax.actors import POD_BY, SYSTEM, investigator_label, is_token, token_label
 from skopax.messages import msg
 from skopax.redact import redact
@@ -25,6 +25,8 @@ SLACK_LINK = re.compile(r'<[^|<>]+\|([^<>]+)>')
 REASON_LIMIT = 200
 RESOLUTION_KINDS = ('fixed', 'handled', 'duplicate')
 VIA_KINDS = ('page', 'chat', 'slack', SYSTEM)
+HELD = 'state-note'
+KEEPS_CLOSED = ('handled', 'known', 'muted')
 
 
 def via_label(via) -> str:
@@ -146,11 +148,26 @@ def merged(card: dict, by_key: dict) -> bool:
     return bool(host and host is not card and information.is_card(host) and (host.get('status') == 'open' or card.get('status') == 'cleared'))
 
 
+def mark_of(kind: str, card: dict, mute: dict | None):
+    if kind == 'assigned':
+        held = card.get('assigned') if isinstance(card.get('assigned'), dict) else {}
+        return [card.get('owner') or None, held.get('at')]
+    found = marked(kind, card, mute)
+    return found[0] if isinstance(found, tuple) else found
+
+
+def still(kind: str, card: dict, mute: dict | None, mark) -> bool:
+    if mark_of(kind, card, mute) != mark or (kind == 'reopened' and mark != 'open'):
+        return False
+    return kind in KEEPS_CLOSED or not (was_closed(card, mute) or card.get('muted') or (mute and mute.get('kind') != 'known'))
+
+
 class StateNotes:
     def __init__(self, store: Store, slack: Slack, flag: bool = True, clock: Callable[[], float] = time.time, jira_site: str | Callable[[], str] = '',
                  mention: Callable[[str], str | None] = lambda email: None, name_of: Callable[[str], str] = lambda email: '',
-                 by_name: Callable[[str], str | None] = lambda name: None):
+                 by_name: Callable[[str], str | None] = lambda name: None, settings: Callable[[], object] = lambda: None):
         self.store = store
+        self.settings = settings
         self.mention = mention
         self.by_name = by_name
         self.name_of = name_of
@@ -181,6 +198,7 @@ class StateNotes:
         if before is None:
             return
         kind = NOTED[action['type']]
+        by = action.get('requestedBy') or action.get('owner')
         who = who_of(action.get('owner') or action.get('requestedBy'))
         try:
             cards = self._cards(action['key'], kind)
@@ -191,39 +209,38 @@ class StateNotes:
             now = marked(kind, card, mute)
             if kind == 'reopened':
                 if before.get(card['key']) == 'closed' and reopened_now(card, mute):
-                    self._send(card, kind, self._text(kind, card, who, action), who)
+                    self._send(card, kind, self._text(kind, card, who, action), who, by=by, to=by)
                 continue
             if now is not None and card['key'] in before and before[card['key']] != now:
-                self._send(card, kind, self._text(kind, card, who, action), who)
+                self._send(card, kind, self._text(kind, card, who, action), who, by=by, to=by, closing='resolved' if kind == 'handled' else '', hours=action.get('hours'))
 
-    def triaged(self, key: str, before: dict, who: str = SYSTEM) -> None:
+    def triaged(self, key: str, before: dict, who: str = SYSTEM, closing: bool = False) -> None:
         card = self._card(key)
         if card is None:
             return
         for kind in TRIAGE_KINDS:
             now = marked(kind, card, None)
             if now is not None and now != marked(kind, before, None):
-                self._send(card, kind, resolved_text(shown(who), resolution=card.get('resolution'), jira_url=self.jira_url) if kind == 'handled' else progress_text(shown(who), card.get('ticket'), self.jira_url), who)
+                self._send(card, kind, resolved_text(shown(who), resolution=card.get('resolution'), jira_url=self.jira_url) if kind == 'handled' else progress_text(shown(who), card.get('ticket'), self.jira_url), who,
+                           by=who, to=who, closing='resolved' if closing and kind == 'handled' else '')
 
     def auto_resolved(self, keys: list[str], hours: int, since: str | None = None, events: Collection[str] = (), business: bool = False) -> None:
         for key in keys:
-            self._note(key, 'handled', auto_event_text(hours, business) if key in events else auto_text(hours, since, business))
+            self._note(key, 'handled', auto_event_text(hours, business) if key in events else auto_text(hours, since, business), closing='auto-resolved')
 
     def jira_closed(self, key: str, ticket: str, status: str) -> None:
-        self._note(key, 'handled', closed_text(ticket, status, self.jira_url))
+        self._note(key, 'handled', closed_text(ticket, status, self.jira_url), by=SWEEP_BY, closing='resolved')
 
-    def assigned(self, key: str, name: str | None, by: str, email: str | None = None, sure: bool = True, named=None) -> bool:
+    def assigned(self, key: str, name: str | None, by: str, email: str | None = None, sure: bool = True, named=None, to: str | None = None) -> bool:
         who = who_of(by)
         card = self._card(key)
         if card is None:
             return False
         if not name:
-            self._send(card, 'assigned', unassigned_text(who), who)
-            return True
+            return self._send(card, 'assigned', unassigned_text(who), who, by=by, to=by)
         shown_name = who_of(name)
         flat = assigned_text(shown_name, who)
-        self._send(card, 'assigned', assigned_text(shown_name, who, self._mention(name, email, sure, named)), who, flat)
-        return True
+        return self._send(card, 'assigned', assigned_text(shown_name, who, self._mention(name, email, sure, named)), who, flat, by=by, to=to)
 
     def _mention(self, name: str, email: str | None, sure: bool, named=None) -> str | None:
         if not email:
@@ -252,7 +269,7 @@ class StateNotes:
             return None
 
     def jira_linked(self, key: str, ticket: str, owner: str | None) -> None:
-        self._note(key, 'progress', progress_text(shown(owner or SYSTEM), ticket, self.jira_url), owner or SYSTEM)
+        self._note(key, 'progress', progress_text(shown(owner or SYSTEM), ticket, self.jira_url), owner or SYSTEM, by=SWEEP_BY)
 
     def _shared(self, card: dict) -> bool:
         try:
@@ -261,10 +278,10 @@ class StateNotes:
             log.warning('status note for %s: the thread could not be checked: %s', card['key'], error_kind(e))
             return False
 
-    def _note(self, key: str, kind: str, text: str, who: str = SYSTEM) -> None:
+    def _note(self, key: str, kind: str, text: str, who: str = SYSTEM, by: str = SYSTEM, closing: str = '') -> None:
         card = self._card(key)
         if card is not None:
-            self._send(card, kind, text, who)
+            self._send(card, kind, text, who, by=by, closing=closing)
 
     def _card(self, key: str) -> dict | None:
         if not self.enabled:
@@ -297,7 +314,66 @@ class StateNotes:
             return msg('notes.state.reopened', who=esc(who), card=esc(f"#{card['num']}" if card.get('num') else card_name(card)))
         return muted_text(who, action.get('hours') or DEFAULT_MUTE_HOURS)
 
-    def _send(self, card: dict, kind: str, text: str, who: str, flat: str | None = None) -> None:
+    def _send(self, card: dict, kind: str, text: str, who: str, flat: str | None = None, by: str = SYSTEM, to: str | None = None, closing: str = '', hours: float | None = None) -> bool:
+        now, settings = self.clock(), self.settings()
+        if closing and workhours.drops(closing, card, now, settings, by, to):
+            log.info('status note for %s dropped outside work hours: %s', card['key'], kind)
+            return False
+        if workhours.holds(card, now, settings, by, to):
+            self._hold(card, kind, who, hours, now, settings)
+            return False
+        if self._post(card, kind, text, who, flat):
+            self._forget(card['key'], kind)
+        return True
+
+    def _forget(self, key: str, kind: str) -> None:
+        try:
+            self.store.drop_notice(f'{HELD}:{key}:{kind}')
+        except Exception as e:
+            log.warning('a held %s status note for %s was not dropped after one went out: %s', kind, key, error_kind(e))
+
+    def _mute(self, key: str, now: float) -> dict | None:
+        return mute_for(self.store.load(), key, now)
+
+    def _hold(self, card: dict, kind: str, who: str, hours: float | None, now: float, settings) -> None:
+        key = card['key']
+        until = workhours.next_start(now, settings)
+        try:
+            self.store.hold_notice(HELD, key, until, {'kind': kind, 'who': who, 'hours': hours, 'mark': mark_of(kind, card, self._mute(key, now))}, part=kind)
+        except Exception as e:
+            log.warning('status note for %s was not held for the work hours: %s', key, error_kind(e))
+            return
+        workhours.note_held(self.store, key, until)
+        log.info('status note for %s held until the work hours: %s', key, kind)
+
+    def release(self, row: dict) -> str:
+        said = row.get('payload') or {}
+        kind = said.get('kind')
+        if not self.enabled or kind not in set(NOTED.values()) | {'assigned'}:
+            return workhours.GONE
+        state = self.store.load()
+        cards = state.get('anomalies') or []
+        by_key = {c['key']: c for c in cards}
+        card = by_key.get(row['key'])
+        if card is None or not posted(card) or merged(card, by_key) or not still(kind, card, mute_for(state, card['key'], self.clock()), said.get('mark')):
+            return workhours.GONE
+        who = said.get('who') or brand.product()
+        text, flat = self._render(kind, card, who, said)
+        return workhours.SENT if self._post(card, kind, text, who, flat) else workhours.LATER
+
+    def _render(self, kind: str, card: dict, who: str, said: dict) -> tuple[str, str | None]:
+        who = shown(who)
+        if kind != 'assigned':
+            return self._text(kind, card, who, {'hours': said.get('hours')}), None
+        owner = str(card.get('owner') or '')
+        if not owner:
+            return unassigned_text(who), None
+        held = card.get('assigned') if isinstance(card.get('assigned'), dict) else {}
+        email = str(held.get('email') or '').strip() or None
+        shown_name = who_of(owner)
+        return assigned_text(shown_name, who, self._mention(owner, email, bool(email))), assigned_text(shown_name, who)
+
+    def _post(self, card: dict, kind: str, text: str, who: str, flat: str | None = None) -> bool:
         key, post = card['key'], card['slackPost']
         flat = text if flat is None else flat
         if self._shared(card):
@@ -308,12 +384,13 @@ class StateNotes:
         except Exception as e:
             log.warning('status note for %s not sent: %s', key, error_kind(e))
             self.store.add_activity('slack', 'server', f'status note not sent \u00b7 {key} \u00b7 {reason_of(e)}', key=key)
-            return
+            return False
         sent = self.slack.linked(sent, post['ts'])
         note = {'state': kind, 'text': plain(flat), 'at': iso(utc_now()), 'by': who, 'ts': sent.get('ts'), **({'permalink': sent['permalink']} if sent.get('permalink') else {})}
         try:
             self.store.slack_state_noted(key, post['ts'], note)
         except Exception as e:
             log.warning('status note for %s went out but was not recorded on the card: %s', key, error_kind(e))
-            return
+            return True
         log.info('status note for %s: %s by %s', key, kind, who)
+        return True

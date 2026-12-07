@@ -3,7 +3,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from skopax import clock
+from skopax import clock, workhours
 from skopax.engine import AUTO_RESOLVED_BY, FIXED, NO_ACTION, iso, mute_for, parse_iso
 from skopax.errkind import kind as error_kind
 from skopax.messages import msg
@@ -30,6 +30,8 @@ FIXED_SAYS = ('resolved_fixed', 'resolved_handled', 'resolved_duplicate', 'auto'
 BASELINE = 'open'
 KIDS_KEEP = 50
 KIDS_SEED_S = 900
+DRAWN = ('drawn', 'drawFail')
+CLOSES = {'auto': 'auto-resolved', 'resolved_fixed': 'resolved', 'resolved_handled': 'resolved', 'resolved_duplicate': 'resolved', 'cleared': 'cleared'}
 
 
 @dataclass(frozen=True)
@@ -217,14 +219,26 @@ class TeamsPosts:
             return None
         return {**post, 'kids': want}
 
-    def pick(self, card: dict, post: dict, state: State, told: str | None, kids: list[tuple[dict, State]] | None) -> list[Move]:
+    def pick(self, card: dict, post: dict, state: State, told: str | None, kids: list[tuple[dict, State]] | None, now: float | None = None) -> list[Move]:
         out = [Move(card, state, told)] if state.sig != (told or BASELINE) else []
         known = {e['key']: e['sig'] for e in post.get('kids') or [] if isinstance(e, dict) and 'key' in e and 'sig' in e}
         for kid, kid_state in kids or []:
             before = known.get(kid['key'])
             if before is not None and before != kid_state.sig:
                 out.append(Move(kid, kid_state, before, kid['key']))
+        if now is not None and len(out) > 1 and self.after_hours(now):
+            out.sort(key=lambda m: self.waits(m, now))
         return out
+
+    def after_hours(self, now: float) -> bool:
+        settings = self.routes.settings
+        return workhours.on(settings) and not workhours.open_now(now, settings)
+
+    def quiet(self, move: Move, now: float) -> bool:
+        return move.state.kind in CLOSES and workhours.drops(CLOSES[move.state.kind], move.card, now, self.routes.settings)
+
+    def waits(self, move: Move, now: float) -> bool:
+        return move.state.kind not in CLOSES and workhours.holds(move.card, now, self.routes.settings)
 
     def told_put(self, move: Move, post: dict, now: float) -> dict:
         if move.kid is None:
@@ -243,6 +257,12 @@ class TeamsPosts:
         key = card['key']
         if post.get('ok') is not True or key not in (post.get('with') or [key]):
             return False, True
+        if 'sev' not in card and self.after_hours(now):
+            try:
+                card = card | {'sev': self.store.anomaly(key).get('sev')}
+            except Exception as e:
+                log.warning('the severity of %s was not read, so its Teams post waits: %s', key, error_kind(e))
+                return False, False
         shown = live.get(post.get('route'))
         track = kids if shown is not None and shown.business else None
         if track is not None:
@@ -253,11 +273,11 @@ class TeamsPosts:
         told = (post.get('told') or {}).get('sig')
         pend = post.get('pend') if isinstance(post.get('pend'), dict) else None
         want = shown is not None and self.routes.buttons_on(shown)
-        moves = self.pick(card, post, state, told, track)
+        moves = self.pick(card, post, state, told, track, now)
         if not moves:
             if pend is not None:
                 self.store.bot_post_swap(key, post, pend.get('n'), told, {}, ('pend',))
-            elif shown is not None and bool(post.get('btn')) != want:
+            elif shown is not None and (bool(post.get('btn')) != want or any(k in post for k in DRAWN)):
                 return self.refresh(card, post, shown, told, want, now)
             return False, True
         move = moves[0]
@@ -268,17 +288,22 @@ class TeamsPosts:
         if route is None:
             if not self.gone(post):
                 return False, False
-            self.store.bot_post_swap(key, post, pend.get('n') if pend else None, told, self.told_put(move, post, now), ('pend',))
+            self.store.bot_post_swap(key, post, pend.get('n') if pend else None, told, self.told_put(move, post, now), ('pend', *DRAWN))
             return False, last
         if self._paused.get(route.instance, 0) > now:
             return False, False
         sig = move.state.sig
         same = pend is not None and pend.get('sig') == sig and pend.get('kid') == move.kid
+        if self.waits(move, now):
+            if pend is not None and not self.store.bot_post_swap(key, post, pend.get('n'), told, {}, ('pend',)):
+                return False, False
+            return self.draw(card, post, route, moves, told, now)
+        quiet = self.quiet(move, now)
         since = str(pend.get('since')) if same else iso(now)
         if same and now - parse_iso(since) > GIVE_UP_S:
             return False, self.give_up(card, post, pend, move, now, 'it kept failing for a day') and last
         mine = {'n': (pend.get('n') if pend else 0) + 1, 'sig': sig, 'drew': bool(same and pend.get('drew')), 'tries': int(pend.get('tries') or 0) if same else 0,
-                'next': 0, 'lease': now + LEASE_S, 'by': self.holder, 'since': since} | ({'kid': move.kid} if move.kid else {})
+                'next': 0, 'lease': now + LEASE_S, 'by': self.holder, 'since': since} | ({'kid': move.kid} if move.kid else {}) | ({'quiet': True} if quiet or (same and pend.get('quiet')) else {})
         if not self.store.bot_post_swap(key, post, pend.get('n') if pend else None, told, {'pend': mine}):
             return False, False
         return True, self.tell(card, post, route, move, told, mine, now) and last
@@ -290,11 +315,11 @@ class TeamsPosts:
             return False, False
         message = self.routes.redraw_message(route, key, post.get('with') or [key], lambda c, primary: self.line_of(c, now), self.buttons_for(route, now, want))
         if message is None:
-            self.store.bot_post_swap(key, post, None, told, {'btn': want}, ('btnFail',))
+            self.store.bot_post_swap(key, post, None, told, {'btn': want}, ('btnFail', *DRAWN))
             return False, True
         answer = self.routes.hook(route, 'update', post['ref'], message)
         if answer.get('ok') is True:
-            self.store.bot_post_swap(key, post, None, told, {'btn': want}, ('btnFail',))
+            self.store.bot_post_swap(key, post, None, told, {'btn': want}, ('btnFail', *DRAWN))
             self.pause(GAP_S)
             return True, True
         if answer.get('status') == 429:
@@ -303,9 +328,35 @@ class TeamsPosts:
         since = str(failed.get('since')) if failed is not None else iso(now)
         if answer.get('retry') is False or now - parse_iso(since) > GIVE_UP_S:
             log.warning('the buttons of the Teams post of %s on %s were not brought up to date: %s', key, route.instance, str(answer.get('reason') or 'refused'))
-            self.store.bot_post_swap(key, post, None, told, {'btn': want}, ('btnFail',))
+            self.store.bot_post_swap(key, post, None, told, {'btn': want}, ('btnFail', *DRAWN))
             return False, True
         self.store.bot_post_swap(key, post, None, told, {'btnFail': {'since': since, 'next': now + RETRY_BASE_S * 5}})
+        return False, False
+
+    def draw(self, card: dict, post: dict, route, moves: list[Move], told: str | None, now: float) -> tuple[bool, bool]:
+        key = card['key']
+        sig = '/'.join(f"{m.kid or ''}:{m.told or BASELINE}>{m.state.sig}" for m in moves)
+        failed = post.get('drawFail') if isinstance(post.get('drawFail'), dict) and post['drawFail'].get('sig') == sig else None
+        if post.get('drawn') == sig or (failed is not None and float(failed.get('next') or 0) > now):
+            return False, False
+        want = self.routes.buttons_on(route)
+        message = self.routes.redraw_message(route, key, post.get('with') or [key], lambda c, primary: self.line_of(c, now), self.buttons_for(route, now, want))
+        if message is None:
+            return False, False
+        answer = self.routes.hook(route, 'update', post['ref'], message)
+        if answer.get('ok') is True:
+            self.store.bot_post_swap(key, post, None, told, {'drawn': sig, 'btn': want}, ('drawFail',))
+            self.pause(GAP_S)
+            return True, False
+        if answer.get('status') == 429:
+            wait = answer.get('wait')
+            self._paused[route.instance] = now + (min(max(int(wait), 1), RATE_PAUSE_CAP_S) if isinstance(wait, int) and not isinstance(wait, bool) else RATE_PAUSE_S)
+        since = str(failed.get('since')) if failed is not None else iso(now)
+        if answer.get('retry') is False or now - parse_iso(since) > GIVE_UP_S:
+            log.warning('the Teams post of %s on %s was not redrawn outside work hours: %s', key, route.instance, str(answer.get('reason') or 'refused'))
+            self.store.bot_post_swap(key, post, None, told, {'drawn': sig}, ('drawFail',))
+            return False, False
+        self.store.bot_post_swap(key, post, None, told, {'drawFail': {'sig': sig, 'since': since, 'next': now + RETRY_BASE_S * 5}})
         return False, False
 
     def buttons_for(self, route, now: float, want: bool):
@@ -316,7 +367,7 @@ class TeamsPosts:
         if mark not in self._warned:
             self._warned.add(mark)
             log.warning('the Teams post of %s on %s is not brought up to date: %s', card['key'], post.get('route'), why)
-        self.store.bot_post_swap(card['key'], post, pend.get('n') if pend else None, (post.get('told') or {}).get('sig'), self.told_put(move, post, now), ('pend',))
+        self.store.bot_post_swap(card['key'], post, pend.get('n') if pend else None, (post.get('told') or {}).get('sig'), self.told_put(move, post, now), ('pend', *DRAWN))
         return True
 
     def failed(self, card: dict, post: dict, route, move: Move, mine: dict, answer: dict, now: float) -> bool:
@@ -347,19 +398,22 @@ class TeamsPosts:
             if not self.store.bot_post_swap(key, post, mine['n'] - 1, told, {'pend': mine}):
                 return False
             self.pause(GAP_S)
+        if mine.get('quiet'):
+            self.store.bot_post_swap(key, post, mine['n'], told, self.told_put(move, post, now) | {'btn': want}, ('pend', 'btnFail', *DRAWN))
+            return True
         verdict = self.fixed_says(route, card, post, state, now) if move.kid is None else None
         if verdict is not None:
             if verdict > now:
                 self.store.bot_post_swap(key, post, mine['n'], told, {'pend': {**mine, 'n': mine['n'] + 1, 'lease': 0, 'next': verdict}})
                 return False
             if verdict == 0:
-                self.store.bot_post_swap(key, post, mine['n'], told, self.told_put(move, post, now), ('pend',))
+                self.store.bot_post_swap(key, post, mine['n'], told, self.told_put(move, post, now), ('pend', *DRAWN))
                 return True
         stopped = stopped_buttons(self.store, route, card, self._m, now) if want and moved == 'cleared' and move.kid is None else None
         answer = self.routes.hook(route, 'reply', post['ref'], self.reply_text(moved, state, move.card), *([stopped] if stopped else []))
         if answer.get('ok') is not True:
             return self.failed(card, post, route, move, mine, answer, now)
-        self.store.bot_post_swap(key, post, mine['n'], told, self.told_put(move, post, now) | {'btn': want}, ('pend', 'btnFail'))
+        self.store.bot_post_swap(key, post, mine['n'], told, self.told_put(move, post, now) | {'btn': want}, ('pend', 'btnFail', *DRAWN))
         self.pause(GAP_S)
         return True
 

@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 from pymongo import DESCENDING, ReturnDocument
 
-from skopax import advisor, brand, clock as zone_clock, jirafields, logs, settingcards, tags
+from skopax import advisor, brand, clock as zone_clock, jirafields, logs, settingcards, tags, workhours
 from skopax.config import WARN_LOG_MAX_SEVS, ALERT_GLOB, ALERT_GLOBS_MAX, AI_PROVIDERS, DEFAULT_ROLES, JIRA_AUTO_SEVS, JIRA_BACKLINK_MODES, INVESTIGATE_MODES, ORG_ABOUT_MAX, SETTING_TEXT_MAX, SLACK_LISTEN_MODES, SLACK_POST_SEV, SLACK_POST_SEVS, SSO_CLAIM_MODES, retired_info, SSO_CLIENT_AUTH, ConfigurationError, Settings, load_settings, release_problem, resolve, TRACE_CONTENTS
 from skopax.config import EMBED_SOURCES, GUARD_MODES, GUARD_ON_HOLD, MODEL_KEYS, SSO_BUTTON_ICONS, SSO_BUTTON_TEXT_MAX, WORKSPACE_ICONS, read_token_headers, token_headers_reason
 from skopax.contract import Plugin
@@ -154,6 +154,10 @@ TIMEZONE_KEY = 'general.timezone'
 TAG_REPORT_KEY = 'tags.report-at'
 WARN_DIGEST_KEY = 'slack.warn-digest-at'
 DAILY_AT_KEYS = (TAG_REPORT_KEY, WARN_DIGEST_KEY)
+WORK_START_KEY = 'notify.work-start'
+WORK_END_KEY = 'notify.work-end'
+WORK_TIME_KEYS = (WORK_START_KEY, WORK_END_KEY)
+WORK_DAYS_KEY = 'notify.work-days'
 RELEASE_NAME_KEY = 'jira.release-name'
 AUTO_PROJECT_KEY = 'jira.auto-project'
 AUTO_PRIORITY_KEY = 'jira.auto-priority'
@@ -397,6 +401,11 @@ STATIC = (
       'both run Monday to Friday only, never on Saturday or Sunday, and send nothing on a day with no such card. The latest time is 23:55; empty turns it off', 'text'),
     T('routes.wait-minutes', 'routes_wait_minutes', SLACK, 'Routes wait for the investigation (min)', 'A route (Teams, Email) holds a card below Post immediately from until the investigator has finished it, '
       'then sends it with the finding; with no finished investigation after N minutes it sends the plain card. Business routes keep waiting for their business sentence', 'int', 5, 240),
+    T('notify.work-hours', 'work_hours', SLACK, 'Only Critical outside work hours', 'Outside work hours only Critical cards notify people: Slack posts, route posts, thread notes, direct messages and mail about a card below Critical are held '
+      'and go out at the next work start if the card still needs them, and closing notes are dropped. Work hours run from Work hours start to Work hours end on the Work days, in the install time zone', 'bool'),
+    T(WORK_START_KEY, 'work_start', SLACK, 'Work hours start', 'Time of day as HH:MM in the install time zone when work hours start on a work day', 'text'),
+    T(WORK_END_KEY, 'work_end', SLACK, 'Work hours end', 'Time of day as HH:MM in the install time zone when work hours end on a work day; it must be after Work hours start', 'text'),
+    T(WORK_DAYS_KEY, 'work_days', SLACK, 'Work days', 'Days with work hours, for example mon,tue,wed,thu,fri. Independent of Business days only', 'list'),
     T('routes.slack-echo', 'routes_slack_echo', SLACK, 'Echo route posts to Slack', 'Also posts a card a route (such as a Teams channel) takes to the Slack channel when Slack has not posted it yet, and says in its thread which route got it; a route can override this with its own Also post to Slack field', 'bool'),
     T(POST_SEV_KEY, 'slack_post_sev', SLACK, 'Post immediately from', 'Posts a card of this severity or higher to the main channel with its numbers when it is pushed (new, escalated or reopened; information is never posted); the investigator\'s findings follow as a reply in its thread. '
       'Many cards opening together are not posted at once, and the investigator, when it runs, groups them. Off leaves every card to the investigator\'s posts and to people', 'choice', choices=SLACK_POST_SEVS, choice_labels=POST_SEV_LABELS),
@@ -611,6 +620,8 @@ def parse(t: Tunable, raw, base: Settings, loading: bool = False):
                 zone_clock.check(text)
             except ValueError:
                 raise Invalid(f'{t.label} must be an IANA timezone name, such as UTC or Europe/Berlin') from None
+        if t.key in WORK_TIME_KEYS and not workhours.time_ok(text):
+            raise Invalid(msg('workhours.time_invalid', field=t.label, last=tags.REPORT_LAST))
         if t.key in DAILY_AT_KEYS and text and not tags.report_at_ok(text):
             raise Invalid(f'{t.label} must be a time as HH:MM from 00:00 to {tags.REPORT_LAST}, such as 10:00, or empty for off')
         if t.key == LINKS_KEY:
@@ -672,6 +683,13 @@ def parse(t: Tunable, raw, base: Settings, loading: bool = False):
             if (unknown := [p for p in entries if p.lower() not in EMBED_SOURCES]) and not loading:
                 raise Invalid(msg('embed.sources_invalid', entry=unknown[0][:SKIP_SHOWN], allowed=', '.join(EMBED_SOURCES)))
             entries = tuple(dict.fromkeys(p.lower() for p in entries if p.lower() in EMBED_SOURCES))
+        if t.key == WORK_DAYS_KEY:
+            entries = workhours.days_of(','.join(entries))
+            if not loading and (unknown := workhours.unknown_days(entries)):
+                raise Invalid(msg('workhours.days_unknown', field=t.label, entry=unknown[0][:SKIP_SHOWN], days=', '.join(workhours.WEEK)))
+            if not loading and not entries:
+                raise Invalid(msg('workhours.days_empty', field=t.label))
+            entries = tuple(d for d in entries if d in workhours.WEEK) or workhours.WORK_DAYS
         if t.key == ALERTS_WARN_KEY:
             if len(entries) > ALERT_GLOBS_MAX and not loading:
                 raise Invalid(msg('alerts.warn_too_many', limit=ALERT_GLOBS_MAX))
@@ -1276,6 +1294,12 @@ class Live:
     def billed_before(value: str, role: str, provider: str) -> str:
         return value if provider_of(value) in (provider, None) else default_model(provider, role)
 
+    def check_work_window(self, key: str, value: str) -> None:
+        now = self.current()
+        start, end = (value, now.work_end) if key == WORK_START_KEY else (now.work_start, value)
+        if workhours.time_ok(start) and workhours.time_ok(end) and workhours.minutes(end) <= workhours.minutes(start):
+            raise Invalid(msg('workhours.end_before_start', start=start, end=end))
+
     def set_post_sev(self, value: str | None, by: str, old: str | None) -> dict:
         stored_old = self.overrides.get(CRIT_NOW_KEY)
         if value is not None and old is None and not self.base.slack_post_sev_set and (stored_old or not self.base.slack_crit_now):
@@ -1380,6 +1404,8 @@ class Live:
             raise Invalid(msg('guard.needs_model'))
         if key == SEMANTIC_KEY and value == 'true' and not self.current().embed_url:
             raise Invalid(msg('embed.needs_url'))
+        if key in WORK_TIME_KEYS:
+            self.check_work_window(key, value if raw is not None else self.base_text(t))
         if key == GUARD_MODEL_KEY and not (value if raw is not None else self.base_text(t)) and any(getattr(self.current(), self.known()[k].field) for k in GUARD_SWITCHES):
             raise Invalid(msg('guard.checks_need_model'))
         if key == POST_SEV_KEY:

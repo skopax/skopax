@@ -3,7 +3,7 @@ import re
 import time
 from typing import Callable
 
-from skopax import clock, history, information, severity, summary
+from skopax import clock, history, information, severity, summary, workhours
 from skopax.actors import POD_BY, SYSTEM
 from skopax.businesstime import business_add, elapsed
 from skopax.engine import OWNED_WINDOWS, english_window, has_owner, iso, mute_for, parse_iso, pending_done, wait_start, window_for
@@ -325,13 +325,17 @@ class FollowUps:
     def _quiet_close(self, card: dict, now: float, s, zone) -> bool:
         key = card['key']
         reason = f"did not recur for {english_window(quiet_window(card, s) * OWNED_WINDOWS, zone is not None)} after it stopped"
-        close_at = business_add(now, s.investigate_follow_up_close_hours * HOUR_S, zone)
+        start = self._waits(card, now)
+        close_at = business_add(now if start is None else start, s.investigate_follow_up_close_hours * HOUR_S, zone)
         when = close_at_text(close_at, now)
         fields = {'closeAt': iso(close_at), 'closeKind': 'fixed', 'closeRef': (REF_HEAD[SETTLE] + reason)[:history.REF_LIMIT], 'announcedAt': iso(now), 'announced': None,
                   'basis': basis(card), 'cancelled': None, 'lastEvidence': reason, 'flavor': QUIET}
         if not self.store.follow_up_unclosed(key, fields):
             return False
         self.store.add_activity(ACTIVITY, POD_BY, f'Quiet close: closes as Fixed at {when} unless it fires again or a person acts \u00b7 {reason}'[:300], key=key)
+        if start is not None:
+            workhours.note_held(self.store, key, start)
+            return False
         self._tell(card, 'fixed', reason, close_at, now, iso(close_at), flavor=QUIET)
         return True
 
@@ -403,7 +407,8 @@ class FollowUps:
                 self._cancel(c, fu, why, now)
                 continue
             if not fu.get('announced'):
-                self._announce_again(c, fu, now)
+                if self._waits(c, now) is None:
+                    self._announce_again(c, fu, now)
                 continue
             at = stamp(fu['closeAt'])
             if at is None or now < at:
@@ -464,7 +469,8 @@ class FollowUps:
             self.store.follow_up_set(key, fields | {'untold': True})
             self.store.add_activity(ACTIVITY, POD_BY, f'Follow-up check: {CHECKED_CLOSE[kind]}, but nobody could be told (no Slack post, no assignee), so the auto-resolve rule decides \u00b7 {evidence}'[:300], key=key, runId=run_id)
             return 'recorded: nobody can be told about a close of this card (no Slack post, no assignee), so it is not announced and the auto-resolve rule decides'
-        close_at = business_add(now, s.investigate_follow_up_close_hours * HOUR_S, zone_of(s.business_days))
+        start = self._waits(card, now)
+        close_at = business_add(now if start is None else start, s.investigate_follow_up_close_hours * HOUR_S, zone_of(s.business_days))
         close_kind = CLOSE_KIND[kind]
         when = close_at_text(close_at, now)
         fields |= {'closeAt': iso(close_at), 'closeKind': close_kind, 'closeRef': (REF_HEAD.get(flavor, REF_HEAD[SETTLE]) + evidence)[:history.REF_LIMIT],
@@ -472,16 +478,23 @@ class FollowUps:
         self.store.follow_up_set(key, fields)
         name = CLOSE_NAME[close_kind]
         self.store.add_activity(ACTIVITY, POD_BY, f'Follow-up check: closes as {name} at {when} unless it fires again or a person acts \u00b7 {evidence}'[:300], key=key, runId=run_id)
+        if start is not None:
+            workhours.note_held(self.store, key, start)
+            return f'recorded: {key} closes as {name} at {when} unless it fires again or a person acts on it; it is outside work hours, so the close is announced at the next work start, {workhours.until_text(start)}'
         told = self._tell(card, close_kind, evidence, close_at, now, iso(close_at))
         return f'recorded: {key} closes as {name} at {when} unless it fires again or a person acts on it' + ('' if told else '; nobody could be told yet, so it waits and the server tries to announce it again')
 
-    def _audience(self, card: dict) -> bool:
+    def _thread(self, card: dict) -> bool:
         post = card.get('slackPost') if isinstance(card.get('slackPost'), dict) else {}
-        thread = self.slack is not None and bool(self.slack.enabled) and bool(post.get('ts')) and bool(post.get('channel')) and not post.get('threadOf')
-        return thread or bool(holder(card))
+        return self.slack is not None and bool(self.slack.enabled) and bool(post.get('ts')) and bool(post.get('channel')) and not post.get('threadOf')
+
+    def _audience(self, card: dict) -> bool:
+        return self._thread(card) or bool(holder(card))
 
     def _tell(self, card: dict, close_kind: str, evidence: str, close_at: float, now: float, close_iso: str, current: str | None = None, extra: dict | None = None, flavor: str | None = None) -> bool:
         key = card['key']
+        if self._waits(card, now) is not None:
+            return False
         posted = self._announce(card, close_kind, evidence, close_at, now, flavor)
         noticed = 0
         try:
@@ -494,6 +507,10 @@ class FollowUps:
             self.store.follow_up_if(key, current or close_iso, {f'{FIELD}.announced': {'at': iso(now), 'thread': bool(posted), 'notice': bool(noticed)}} | (extra or {}))
             return True
         return False
+
+    def _waits(self, card: dict, now: float) -> float | None:
+        s = self.settings()
+        return workhours.next_start(now, s) if workhours.holds(card, now, s, POD_BY) else None
 
     def _announce_again(self, card: dict, fu: dict, now: float) -> None:
         s = self.settings()
