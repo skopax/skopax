@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from skopax import tags
+from skopax import findings, tags
 from skopax.actors import POD_BY, SYSTEM
 from skopax.cardlink import card_url, chat_url
 from skopax.engine import draft_current, mute_for, parse_iso, window_text
@@ -151,7 +151,7 @@ def passes(text: str, check: Callable[[str], str | None]) -> bool:
 
 
 def recommended_line(card: dict, check: Callable[[str], str | None]) -> str:
-    if card.get('recommendBy') != 'pod' or card.get('recommendFlagged'):
+    if card.get('recommendBy') != 'pod' or card.get('recommendFlagged') or findings.earlier_assessment(card):
         return ''
     first = next((line.strip() for line in str(card.get('recommend') or '').splitlines() if line.strip()), '')
     return msg('slack.summary.recommended', text=cut_words(tame(first), SUMMARY_LINE_LIMIT)) if first and passes(first, check) else ''
@@ -179,7 +179,7 @@ def notified_line(card: dict, plugin_name: Callable[[str], str], now: float) -> 
 
 
 def note_parts(card: dict, check: Callable[[str], str | None]) -> tuple[str, str]:
-    if card.get('noteBy') != 'pod' or card.get('noteFlagged'):
+    if card.get('noteBy') != 'pod' or card.get('noteFlagged') or findings.earlier_note(card):
         return '', ''
     found = sentences(' '.join(str((card.get('note') or {}).get('text') or '').split()))
     picked = found[:1 + SUMMARY_SENTENCES] if len(found) > 1 else found

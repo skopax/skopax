@@ -19,7 +19,7 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from skopax import __version__, brand, followup, information, severity
+from skopax import __version__, brand, findings, followup, information, severity
 from skopax.actors import shown
 from skopax.assign import Invalid as AssignInvalid, slug
 from skopax.errkind import Authored, kind as error_kind
@@ -284,6 +284,10 @@ def stamp(value: Any) -> float:
         return 0.0
 
 
+def earlier_mark(at: str | None) -> str:
+    return f' (from an earlier firing, {clip(at, 40)})' if at else ''
+
+
 def card_ref(a: dict) -> str:
     return f"#{a['num']}" if a.get('num') is not None else str(a.get('key'))
 
@@ -466,13 +470,14 @@ class Tools:
             lines.append(f"now {v.get('now')}{unit} · yesterday {v.get('d1')}{unit} · last week {v.get('d7')}{unit}")
         if v.get('what'):
             lines.append(f"summary: {clip(v['what'], 800)}")
+        old_note, old_look = findings.earlier_note(card or v), findings.earlier_assessment(card or v)
         note = v.get('note')
         if note:
-            lines.append(f"investigator note: {clip(note.get('text') if isinstance(note, dict) else note, 2000)}")
+            lines.append(f"investigator note{earlier_mark(old_note)}: {clip(note.get('text') if isinstance(note, dict) else note, 2000)}")
         if v.get('suspects'):
-            lines.append('suspects: ' + '; '.join(clip(s, 200) for s in v['suspects']))
+            lines.append(f'suspects{earlier_mark(old_look)}: ' + '; '.join(clip(s, 200) for s in v['suspects']))
         if v.get('recommend'):
-            lines.append(f"next: {clip(v['recommend'], 800)}")
+            lines.append(f"next{earlier_mark(old_look)}: {clip(v['recommend'], 800)}")
         thread = (card or {}).get('threadSummary') if isinstance((card or {}).get('threadSummary'), dict) else {}
         bullets = [b for b in thread.get('bullets') or [] if isinstance(b, str) and b.strip()]
         if bullets:

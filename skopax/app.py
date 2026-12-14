@@ -207,7 +207,7 @@ WEB = Path(__file__).parent / 'web'
 TEMPLATE = WEB / 'template.html'
 CARD_FIELDS = ('num', 'key', 'svc', 'label', 'sub', 'sev', 'status', 'muted', 'triage', 'ticket', 'owner', 'ownerName', 'assigned', 'firstSeen', 'lastSeen', 'clearedAt', 'what', 'note', 'business',
                'tags', 'url', 'gone', 'now', 'd1', 'd7', 'unit', 'recommend', 'suspects', 'outcome', 'resolution', 'triagedBy', 'autoResolvedAt', 'clearNote',
-               'knownCause', 'alreadyActive', 'burst')
+               'knownCause', 'alreadyActive', 'burst', 'assessedAt', 'noteBy')
 PLACEHOLDER = '/*__SKOPAX_DATA__*/'
 PLUGIN_SLOT = '<script type="text/plain" id="plugin-scripts"></script>'
 PEOPLE_MIN = 2

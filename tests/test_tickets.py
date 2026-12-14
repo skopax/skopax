@@ -293,3 +293,52 @@ def test_phone_push_off_also_silences_the_task_notice_dm_to_the_push_users(store
     # then
     assert done['status'] == 'done' and f'{told} \u00b7' in done['result']
     assert [p['text'].split(' \u00b7 ')[0] for _, p in transport.calls if p.get('channel') == 'U0PUSH'] == (['OPS-121 created for checkout-service ERROR pattern by token:bootstrap'] if push_on else [])
+
+
+EARLIER = {'firstSeen': '2026-12-14T07:00:00Z', 'short': 'ERROR burst', 'suspects': ['one client retried'], 'recommend': 'ask the client team'}
+
+
+def earlier_lines(card: dict) -> list[str]:
+    from skopax import tickets
+    return text_of(tickets.description(anomaly(KEY, **card), '', 'https://skopax.example.com/#a=x'))
+
+
+def test_the_ticket_marks_old_suspects_next_step_and_findings_with_when_they_were_written():
+    # given
+    card = EARLIER | {'assessedAt': '2026-12-12T14:20:00Z', 'noteBy': 'pod', 'note': {'text': 'a retry loop', 'at': '2026-12-12T14:25:00Z'}}
+
+    # when
+    lines = earlier_lines(card)
+
+    # then
+    assert 'From an earlier firing, investigated 12 Dec 14:25 UTC. Findings: a retry loop' in lines
+    assert 'From an earlier firing, investigated 12 Dec 14:20 UTC. Suspects: one client retried' in lines
+    assert 'From an earlier firing, investigated 12 Dec 14:20 UTC. Recommended: ask the client team' in lines
+
+
+def test_the_ticket_marks_only_the_old_one_when_the_note_is_fresh_and_the_suspects_are_old_and_the_reverse():
+    # given
+    old_look = EARLIER | {'assessedAt': '2026-12-12T14:20:00Z', 'noteBy': 'pod', 'note': {'text': 'a retry loop', 'at': '2026-12-14T08:00:00Z'}}
+    old_note = EARLIER | {'assessedAt': '2026-12-14T08:00:00Z', 'noteBy': 'pod', 'note': {'text': 'a retry loop', 'at': '2026-12-12T14:25:00Z'}}
+
+    # when
+    first, second = earlier_lines(old_look), earlier_lines(old_note)
+
+    # then
+    assert 'Findings: a retry loop' in first and 'From an earlier firing, investigated 12 Dec 14:20 UTC. Suspects: one client retried' in first
+    assert 'From an earlier firing, investigated 12 Dec 14:25 UTC. Findings: a retry loop' in second and 'Suspects: one client retried' in second
+
+
+def test_a_ticket_for_a_card_without_an_assessed_time_or_with_an_unreadable_one_or_a_persons_note_has_no_mark():
+    # given
+    person = EARLIER | {'assessedAt': '2026-12-14T08:00:00Z', 'noteBy': 'person', 'note': {'text': 'I looked', 'at': '2026-12-12T14:25:00Z'}}
+    bare = EARLIER | {'note': {'text': 'a retry loop', 'at': '2026-12-12T14:25:00Z'}}
+    odd = EARLIER | {'assessedAt': 'soon', 'noteBy': 'pod', 'note': {'text': 'a retry loop', 'at': 'later'}}
+
+    # when
+    lines = [earlier_lines(c) for c in (person, bare, odd)]
+
+    # then
+    assert not any('earlier firing' in x for group in lines for x in group)
+    assert [x for group in lines for x in group if x.startswith(('Findings', 'Suspects'))] == ['Findings: I looked', 'Suspects: one client retried', 'Findings: a retry loop', 'Suspects: one client retried',
+                                                                                              'Findings: a retry loop', 'Suspects: one client retried']

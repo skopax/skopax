@@ -896,7 +896,7 @@ def test_an_alert_with_a_null_active_at_still_gives_its_card():
     cards = [x for x in found if x['sig'] == 'alert']
 
     # then
-    assert [c['alertName'] for c in cards] == ['HighLatency'] and 'firing: ' in cards[0]['what'] and 'since' not in cards[0]['what'] and 'startedAt' not in cards[0]
+    assert [c['alertName'] for c in cards] == ['HighLatency'] and 'Prometheus alert HighLatency: ' in cards[0]['what'] and 'active from' not in cards[0]['what'] and 'startedAt' not in cards[0]
 
 
 def test_an_alert_card_says_when_it_started_in_the_page_clock_not_as_a_raw_timestamp():
@@ -908,4 +908,4 @@ def test_an_alert_card_says_when_it_started_in_the_page_clock_not_as_a_raw_times
     cards = [x for x in found if x['sig'] == 'alert']
 
     # then
-    assert 'firing since 19 Oct 10:00 UTC:' in cards[0]['what'] and '2026-10-19' not in cards[0]['what'] and 'T10' not in cards[0]['what']
+    assert 'Prometheus alert HighLatency, active from 19 Oct 10:00 UTC:' in cards[0]['what'] and '2026-10-19' not in cards[0]['what'] and 'T10' not in cards[0]['what']

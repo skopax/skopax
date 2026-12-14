@@ -343,9 +343,10 @@ async function initActions() {
   function taskText(a) {
     var lines = [(a.sev || '?') + ' · ' + svcName(a) + ' · ' + a.label + ' · now ' + a.now + ' vs 1 d ' + a.d1 + ' / 7 d ' + a.d7 + ' · since ' + dayhm(a.firstSeen)];
     if (a.short) lines.push(a.short);
-    if (a.note && a.note.text) lines.push('Findings: ' + a.note.text);
-    if (a.suspects && a.suspects.length) lines.push('Suspects: ' + a.suspects.slice(0, 5).join('; '));
-    if (a.recommend) lines.push('Recommended: ' + a.recommend);
+    var oldNote = earlierNote(a), oldLook = earlierAssessment(a);
+    if (a.note && a.note.text) lines.push((oldNote ? earlierText(oldNote) + '. ' : '') + 'Findings: ' + a.note.text);
+    if (a.suspects && a.suspects.length) lines.push((oldLook ? earlierText(oldLook) + '. ' : '') + 'Suspects: ' + a.suspects.slice(0, 5).join('; '));
+    if (a.recommend) lines.push((oldLook ? earlierText(oldLook) + '. ' : '') + 'Recommended: ' + a.recommend);
     return lines.join('\n');
   }
   function taskOpts(id, kind, options, picked, label) {

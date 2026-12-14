@@ -470,7 +470,7 @@ function body(a, i) {
     return '<li><b>' + esc(p.name) + '</b> <span>' + esc(r.what) + ' · ' + t + ' <span class="d">' + esc(r.date) + '</span>' +
       (more.length ? ' <span class="d" title="' + esc(more.map(function (m) { return m.what + ' · ' + m.title + ' · ' + m.date; }).join('\n')) + '">+' + more.length + ' more</span>' : '') + '</span></li>';
   }).join('') + '</ul></details>' : '';
-  var note = a.note ? blockFold('dive', 'dive', '<h5>Investigation · ' + esc(dayhm(a.note.at)) + '</h5>', '<p data-no-tx>' + esc(a.note.text) + '</p>') : '';
+  var note = a.note ? blockFold('dive', 'dive', '<h5>Investigation · ' + esc(dayhm(a.note.at)) + '</h5>', earlierLine(earlierNote(a)) + '<p data-no-tx>' + esc(a.note.text) + '</p>') : '';
   var analysis = clearNoteHtml(a) + followHtml(a) + draftHtml(a, i) + codeHtml + pplHtml + note + invHtml(a);
   if (!analysis && !a.recommend && a.live !== false) analysis = '<section><h5>Analysis</h5><p class="muted">Not assessed yet. Investigate queues one.</p></section>';
   analysis += runsHtml(a, i);
@@ -524,12 +524,25 @@ function whatHtml(a) {
   if (bizSaid(a)) return '<section class="card-what"><h5>What happened</h5><p class="biz-said">' + esc(a.business.text) + '</p></section>';
   return a.what ? '<section class="card-what"><h5>What happened</h5><p class="what" data-no-tx>' + linkify(a.what) + '</p></section>' : '';
 }
+function olderThanFiring(then, a) {
+  if (typeof then !== 'string' || !a || typeof a.firstSeen !== 'string') return null;
+  var at = Date.parse(then), first = Date.parse(a.firstSeen);
+  return isNaN(at) || isNaN(first) || at >= first ? null : then;
+}
+function earlierAssessment(a) {
+  return a && ((a.suspects || []).length || a.recommend) ? olderThanFiring(a.assessedAt, a) : null;
+}
+function earlierNote(a) {
+  return a && a.noteBy === 'pod' && a.note && typeof a.note === 'object' && String(a.note.text || '').trim() ? olderThanFiring(a.note.at, a) : null;
+}
+function earlierText(then) { return 'From an earlier firing, investigated ' + dayhm(then); }
+function earlierLine(then) { return then ? '<div class="muted earlier">' + esc(earlierText(then)) + '</div>' : ''; }
 function todoHtml(a, isOpen) {
   var t = a.recommend ? a.recommend : bizTodo(a) ? a.business.text : isOpen && a.gone ? goneText(a) : '';
-  return t ? '<section class="card-todo"><h5>What to do</h5><p' + (bizTodo(a) ? ' class="biz-said"' : '') + '>' + esc(t) + '</p></section>' : '';
+  return t ? '<section class="card-todo"><h5>What to do</h5>' + (a.recommend ? earlierLine(earlierAssessment(a)) : '') + '<p' + (bizTodo(a) ? ' class="biz-said"' : '') + '>' + esc(t) + '</p></section>' : '';
 }
 function susHtml(a) {
-  return (a.suspects || []).length ? '<section class="sus"><h5>Suspects</h5><ol>' + a.suspects.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol></section>' : '';
+  return (a.suspects || []).length ? '<section class="sus"><h5>Suspects</h5>' + earlierLine(earlierAssessment(a)) + '<ol>' + a.suspects.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol></section>' : '';
 }
 function mergedOf(a) { return (KIDS[a.key] || []).length ? KIDS[a.key] : (Array.isArray(a.merged) ? a.merged.filter(function (c) { return c && c.key; }) : []); }
 var ST_INV = {investigating: 'investigating', dived: 'investigated'};

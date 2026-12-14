@@ -207,6 +207,7 @@
  "tickets.findings": "Bulgular: {text}",
  "tickets.suspects": "Şüpheliler: {list}",
  "tickets.recommended": "Önerilen: {text}",
+ "tickets.earlier": "Önceki bir tetiklenmeden, {at} tarihinde incelendi. {text}",
  "tickets.jira_off": "Bu serviste Jira kurulu de\u011fil: bir admin Ayarlar \u203a Entegrasyonlar alt\u0131ndan ekler",
  "postdeploy.head": "{date} deploy kontrolü: {count} servis ({span} {zone}), {clean} sorunsuz",
  "postdeploy.flagged": ", {n} işaretli: {list}",

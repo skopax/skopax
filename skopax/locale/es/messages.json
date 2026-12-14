@@ -305,6 +305,7 @@
  "tickets.jira_off": "Jira no est\u00e1 configurado en este servicio: un admin lo a\u00f1ade en Ajustes \u203a Integraciones",
  "tickets.link": "Enlace: ",
  "tickets.recommended": "Recomendado: {text}",
+ "tickets.earlier": "De un disparo anterior, investigado el {at}. {text}",
  "tickets.suspects": "Sospechosos: {list}",
  "clear.event": "🟡 Detenida tras el evento: *{name}* · en calma desde {at}, duró {took}. El investigador la vinculó a {what}; que la señal termine no corrige la causa, así que puede volver con el próximo. {tail}",
  "clear.plugin_event": "🟡 Detenida tras el evento: *{name}* · {plugin}: {note} · El investigador la vinculó a {what}; que la señal termine no corrige la causa, así que puede volver con el próximo. {tail}",

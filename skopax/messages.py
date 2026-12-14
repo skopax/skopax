@@ -408,6 +408,7 @@ MESSAGES: dict[str, str] = {
     'tickets.findings': 'Findings: {text}',
     'tickets.suspects': 'Suspects: {list}',
     'tickets.recommended': 'Recommended: {text}',
+    'tickets.earlier': 'From an earlier firing, investigated {at}. {text}',
     'jiraauto.created': '{issue} created automatically',
     'jiraauto.refused': 'Automatic Jira task not created: {reason}',
     'jiraauto.unsure': 'Automatic Jira task may or may not exist ({reason}); it is not tried again, so nobody gets a duplicate: check Jira for a task from this card',
