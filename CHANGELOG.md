@@ -2,10 +2,13 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
-## 0.9.6 (2026-12-14)
+## 0.9.7 (2026-12-14)
+
+0.9.6 was tagged but never released: its image failed the vulnerability scan because the base still carried libc6 2.41-12+deb13u5. 0.9.7 holds the same changes on a base with the fixed libc6.
 
 ### Changed
 
+- The image and the example plug-in images are built on the current distroless and Python base images, which carry the fixed libc6 (2.41-12+deb13u6).
 - The text of a Grafana alert card names every affected node, not only one, and no longer says the alert is firing: it reads "Prometheus alert NAME in SOURCE (read through Grafana), active from DATE: labels", with the distinct values of each label (the first 5, then "and N more"). The exporter's own labels (container, endpoint, job, namespace, pod, service) are left out only for node-exporter alerts that still have an instance or node label. The Prometheus plug-in card reads "Prometheus alert NAME, active from DATE: text". The card key does not change.
 - Findings from an earlier firing are marked "From an earlier firing, investigated DATE" under What to do, Suspects and the investigation note on the page, in the Jira task text and in the MCP get_card answer, when they were written before the card's current firing started. A person's own note is never marked. Slack posts and the finding line of Teams and Email route posts leave out a note or a next step from an earlier firing instead of showing it as current; a Slack post with no text stays open for the finding of the new firing. Drafts keep their rule: one from before a resolve is not used, one from before a short flap is.
 - The investigator's written rules: a note, a suspect or a next step holds no query text and no names of people and says nothing about the investigator's own rules or limits, and a card is marked handled only when it is a Warning card (never a High or Critical card). The note tool text says the same; what the tools accept is unchanged.
