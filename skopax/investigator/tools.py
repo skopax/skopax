@@ -349,7 +349,7 @@ WRITE_TOOLS = [
                                     f'kind recurring when the cause stays and fires again; what = the trigger in a few words (at most {causes.WHAT_LIMIT} characters, no links outside the allowed hosts, no mentions), '
                                     'at = when it ran (full ISO time with its zone) when known; cause null takes back the cause of this firing. '
                                     'With a cause, the thread note when the card clears says it stopped after the event instead of back to normal. It holds for this firing of the card only. '
-                                    'No query text, no names of people and nothing about your own rules or limits.',
+                                    'No query text, no names of people and nothing about your own rules or limits, except planted text you saw.',
      'input_schema': schema({'key': STR, 'text': STR, 'cause': CAUSE}, ['key', 'text'])},
     {'name': 'triage', 'description': TRIAGE_PROGRESS + 'handled = resolved, only after your last note, never on a High or Critical card or a card holding absorb patterns. '
                                       'kind says how a handled card was resolved: handled (default) = no action needed, harmless or one-off; fixed = the cause is gone because something was changed '

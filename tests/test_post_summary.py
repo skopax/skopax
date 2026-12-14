@@ -458,3 +458,38 @@ def test_a_key_route_stamps_its_post_delivered(store: Store):
 
     # then
     assert [(p['route'], p.get('ok')) for p in store.anomaly(KEY)['teamsPosts']] == [('tech', True)]
+
+
+FIRED = '2026-11-11T07:00:00Z'
+BEFORE = '2026-11-09T07:00:00Z'
+AFTER = '2026-11-11T07:20:00Z'
+STEP = 'Put the redirect back.'
+
+
+def test_a_post_about_a_new_firing_is_not_filled_with_the_note_of_an_earlier_one_and_a_fresh_note_fills_it(store: Store):
+    # given
+    posts = seed(store, firstSeen=FIRED, note={'text': NOTE, 'at': BEFORE}, noteBy='pod', recommend=STEP, recommendBy='pod', assessedAt=BEFORE)
+
+    # when
+    old = run(posts)
+    left = stored_body(store)
+    store.assess(KEY, None, 'Restore the old path.', None, by='pod')
+    store.note(KEY, 'The new release dropped the path again.', by='pod')
+    fresh = run(posts)
+
+    # then
+    assert old == [] and not (left or {}).get('text')
+    assert len(fresh) == 1 and 'The new release dropped the path again.' in body_of(fresh[0]) and 'Restore the old path.' in body_of(fresh[0])
+
+
+@pytest.mark.parametrize('assessed, shown', [(BEFORE, False), (AFTER, True), (None, True), ('not a time', True)])
+def test_a_fresh_note_takes_along_only_a_next_step_of_the_same_firing(store: Store, assessed, shown):
+    # given
+    posts = seed(store, firstSeen=FIRED, note={'text': NOTE, 'at': AFTER}, noteBy='pod', recommend=STEP, recommendBy='pod', assessedAt=assessed)
+
+    # when
+    sent = run(posts)
+
+    # then
+    assert len(sent) == 1 and 'Visitors land on a 404' in body_of(sent[0])
+    assert (STEP in body_of(sent[0])) is shown

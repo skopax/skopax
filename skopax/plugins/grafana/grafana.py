@@ -41,6 +41,9 @@ QUERY_RIGHT = 'datasources:query'
 MANAGED = 'Grafana-managed alerts'
 MANAGED_RIGHT = 'alert.rules:read'
 LABEL_VALUES = 5
+LABEL_NAME_LIMIT = 60
+LABEL_TEXT_LIMIT = 1500
+NODE_LABELS = ('instance', 'node')
 NODE_EXPORTER = re.compile(r'(?:^|[-_/])node[-_]exporter$')
 EXPORTER_LABELS = ('container', 'endpoint', 'job', 'namespace', 'pod', 'service')
 
@@ -282,10 +285,11 @@ def label_text(rows: list[tuple[dict, str | None]]) -> str:
             if k not in ('alertname', 'severity') and k not in left_out:
                 values.setdefault(k, set()).add(v)
     out = []
-    for k in sorted(values):
+    for k in sorted(values, key=lambda k: (k not in NODE_LABELS, k))[:MAX_LABELS]:
         found = sorted(values[k])
-        out.append(f'{k}=' + ', '.join(found[:LABEL_VALUES]) + (f' and {len(found) - LABEL_VALUES} more' if len(found) > LABEL_VALUES else ''))
-    return '; '.join(out)
+        out.append(f'{redact(k)[:LABEL_NAME_LIMIT]}=' + ', '.join(found[:LABEL_VALUES]) + (f' and {len(found) - LABEL_VALUES} more' if len(found) > LABEL_VALUES else ''))
+    text = '; '.join(out)
+    return text if len(text) <= LABEL_TEXT_LIMIT else text[:LABEL_TEXT_LIMIT] + '\u2026'
 
 
 def card_key(source: str, m: dict) -> str:

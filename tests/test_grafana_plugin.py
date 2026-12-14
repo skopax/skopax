@@ -12,7 +12,7 @@ from skopax.instances import Instances, PluginState
 from skopax.kit import access, alerts
 from skopax.messages import msg
 from skopax.plugins import grafana, prometheus
-from skopax.plugins.grafana.grafana import (ALERTS, FIRING, FOR_STATE, MAX_CARDS, MAX_DATASOURCES, SILENT, Grafana, alert_card, links_for as grafana_links, skip_list,
+from skopax.plugins.grafana.grafana import (ALERTS, FIRING, FOR_STATE, LABEL_TEXT_LIMIT, MAX_CARDS, MAX_DATASOURCES, MAX_LABELS, SILENT, Grafana, alert_card, links_for as grafana_links, skip_list,
                                             sweep as run_grafana)
 from skopax.plugins.prometheus import engine as prom_engine
 from skopax.plugintools import PluginTools
@@ -922,3 +922,27 @@ def test_a_card_that_covers_several_nodes_is_built_once_by_the_sweep_with_the_ea
     [card] = out.found
     assert card['sev'] == 'crit' and card['alertLabel'] == 'critical'
     assert f'active from {clock.date(NOW - 7200)} {clock.label(NOW - 7200)}' in card['what'] and 'instance=10.0.0.1:9100, 10.0.0.2:9100, 10.0.0.3:9100' in card['what']
+
+
+def test_many_series_with_different_labels_keep_the_card_text_short_and_masked():
+    # given
+    rows = [(series('DiskFull', 'firing', 'warning', namespace='shop', **{f'label_{i:02d}_{j:02d}': f'{i}{j}' + 'v' * 400 for j in range(14)})['metric'], None) for i in range(50)]
+    long_name = [({'alertname': 'DiskFull', 'severity': 'warning', 'k' * 5000: 'x'}, None)]
+
+    # when
+    many, named = alert_card('data-prometheus', rows), alert_card('data-prometheus', long_name)
+
+    # then
+    assert len(many['what']) < LABEL_TEXT_LIMIT + 200 and many['what'].count('=') <= MAX_LABELS
+    assert len(named['what']) < 300
+
+
+def test_the_node_is_named_first_when_a_card_has_more_labels_than_fit():
+    # given
+    rows = [(node_row(f'10.0.0.{i}:9100', **{f'a{i}{j:02d}': 'v' * 140 for j in range(5)}), None) for i in range(1, 7)]
+
+    # when
+    card = alert_card('data-prometheus', rows)
+
+    # then
+    assert ': instance=10.0.0.1:9100, 10.0.0.2:9100' in card['what'] and len(card['what']) < LABEL_TEXT_LIMIT + 200
