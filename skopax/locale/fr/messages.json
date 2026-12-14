@@ -305,6 +305,7 @@
 "tickets.jira_off": "Jira n'est pas configur\u00e9 sur ce service : un administrateur l'ajoute dans Param\u00e8tres \u203a Int\u00e9grations",
 "tickets.link": "Lien : ",
 "tickets.recommended": "Recommandé : {text}",
+"tickets.earlier": "D'un déclenchement précédent, analysé le {at}. {text}",
 "tickets.suspects": "Causes probables : {list}",
 "clear.event": "🟡 Arrêtée après l'événement : *{name}* · calme depuis {at}, a duré {took}. L'enquêteur l'a reliée à {what} ; la fin du signal ne corrige pas la cause, elle peut donc revenir au prochain. {tail}",
 "clear.plugin_event": "🟡 Arrêtée après l'événement : *{name}* · {plugin} : {note} · L'enquêteur l'a reliée à {what} ; la fin du signal ne corrige pas la cause, elle peut donc revenir au prochain. {tail}",

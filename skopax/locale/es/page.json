@@ -684,6 +684,8 @@
   "Investigation finished": "Investigación terminada",
   "Investigation · {0}": "Investigación · {0}",
   "Investigation · {0} {M} {1}": "Investigación · {0} {M} {1}",
+  "From an earlier firing, investigated {0}": "De un disparo anterior, investigado a las {0}",
+  "From an earlier firing, investigated {0} {M} {1}": "De un disparo anterior, investigado el {0} {M} a las {1}",
   "Investigator runs": "Ejecuciones del investigador",
   "Investigator settings": "Ajustes del investigador",
   "Investigator stopped": "Investigador detenido",

@@ -684,6 +684,8 @@
   "Investigation finished": "Enquête terminée",
   "Investigation · {0}": "Enquête · {0}",
   "Investigation · {0} {M} {1}": "Enquête · {0} {M} {1}",
+  "From an earlier firing, investigated {0}": "D'un déclenchement précédent, analysé à {0}",
+  "From an earlier firing, investigated {0} {M} {1}": "D'un déclenchement précédent, analysé le {0} {M} à {1}",
   "Investigator runs": "Exécutions de l'enquêteur",
   "Investigator settings": "Paramètres de l'enquêteur",
   "Investigator stopped": "Enquêteur arrêté",

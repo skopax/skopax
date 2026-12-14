@@ -12,7 +12,7 @@ from skopax.instances import Instances, PluginState
 from skopax.kit import access, alerts
 from skopax.messages import msg
 from skopax.plugins import grafana, prometheus
-from skopax.plugins.grafana.grafana import (ALERTS, FIRING, FOR_STATE, MAX_CARDS, MAX_DATASOURCES, SILENT, Grafana, links_for as grafana_links, skip_list,
+from skopax.plugins.grafana.grafana import (ALERTS, FIRING, FOR_STATE, MAX_CARDS, MAX_DATASOURCES, SILENT, Grafana, alert_card, links_for as grafana_links, skip_list,
                                             sweep as run_grafana)
 from skopax.plugins.prometheus import engine as prom_engine
 from skopax.plugintools import PluginTools
@@ -461,7 +461,7 @@ def test_the_grafana_check_reads_only_the_clusters_the_prometheus_passes_miss_an
     cards = {c['key']: c for c in out.found}
     first = cards['alert|KubeClientCertificateExpiration|cluster=data-prometheus,namespace=kube-system,job=apiserver']
     assert (first['sev'], first['src'], first['ranKey'], first['datasource']) == ('crit', 'grafana', 'grafana:data-prometheus', 'data-prometheus')
-    assert f'since {clock.date(NOW - 7200)} {clock.label(NOW - 7200)}' in first['what'] and first['short'].startswith('CRIT alert KubeClientCertificateExpiration in data-prometheus')
+    assert f'active from {clock.date(NOW - 7200)} {clock.label(NOW - 7200)}' in first['what'] and 'firing' not in first['what'] and first['short'].startswith('CRIT alert KubeClientCertificateExpiration in data-prometheus')
     assert cards['alert|cache_alarm|cluster=cloud-alarms']['sev'] == 'info' and not [k for k in cards if 'Watchdog' in k] and len(out.found) == 2
     [summary] = swept.sections['grafanaAlerts']
     assert summary['part'] == 'summary' and summary['at'] == iso(NOW) and summary['checked'] == ['data-prometheus', 'cloud-alarms']
@@ -687,7 +687,7 @@ def test_a_bad_active_since_value_is_left_out_and_the_datasource_still_answers(s
     by_name = {d['name']: d for d in out['datasources']}
     assert not err and [s.get('since') for s in by_name['data-prometheus']['series']] == [None, None, None]
     assert 'data-prometheus' not in {u['name'] for u in out['unreachable']}
-    assert swept.ok and swept.status == 'ok' and len(swept.found) == 3 and not any(' since ' in c['what'] for c in swept.found)
+    assert swept.ok and swept.status == 'ok' and len(swept.found) == 3 and not any('active from' in c['what'] for c in swept.found)
 
 
 def test_an_unknown_datasource_names_at_most_twenty_choices(store: Store):
@@ -850,3 +850,75 @@ def test_a_skipped_datasource_closes_its_access_card_and_an_access_card_has_no_r
     # then
     assert refused == {card} and statuses(store)[card] == 'cleared'
     assert grafana_links(access.card('grafana', 'Grafana', 'data-prometheus', 'datasources:query'), GRAFANA_URL) is None
+
+
+def node_row(instance: str, **labels) -> dict:
+    return series('NodeFilesystemSpaceFillingUp', 'firing', 'warning', container='node-exporter', endpoint='metrics', instance=instance, job='node-exporter',
+                  mountpoint='/', namespace='monitoring', pod=f'node-exporter-{instance[-1]}', service='node-exporter', **labels)['metric']
+
+
+def test_nodes_that_share_a_card_are_all_named():
+    # given
+    a, b = node_row('10.0.0.1:9100'), node_row('10.0.0.2:9100')
+
+    # when
+    first = alert_card('data-prometheus', [(a, None), (b, None)])
+    second = alert_card('data-prometheus', [(b, None), (a, None)])
+
+    # then
+    assert first['what'] == second['what'] and first['key'] == second['key']
+    assert 'instance=10.0.0.1:9100, 10.0.0.2:9100' in first['what'] and 'mountpoint=/' in first['what']
+    assert 'container=' not in first['what'] and 'pod=' not in first['what'] and 'job=' not in first['what'] and 'firing' not in first['what']
+    assert first['what'].startswith('Prometheus alert NodeFilesystemSpaceFillingUp in data-prometheus (read through Grafana): ')
+
+
+def test_more_than_five_nodes_are_counted():
+    # given
+    rows = [(node_row(f'10.0.0.{i}:9100'), None) for i in range(1, 8)]
+
+    # when
+    card = alert_card('data-prometheus', rows)
+
+    # then
+    assert 'instance=10.0.0.1:9100, 10.0.0.2:9100, 10.0.0.3:9100, 10.0.0.4:9100, 10.0.0.5:9100 and 2 more' in card['what']
+    assert '10.0.0.6:9100' not in card['what']
+
+
+def test_an_alert_about_a_pod_keeps_its_labels():
+    # given
+    m = series('KubePodCrashLooping', 'firing', 'critical', job='kube-state-metrics', namespace='shop', pod='checkout-service-1', container='app',
+               instance='10.0.0.9:8080')['metric']
+
+    # when
+    card = alert_card('data-prometheus', [(m, None)])
+
+    # then
+    assert 'pod=checkout-service-1' in card['what'] and 'container=app' in card['what'] and 'namespace=shop' in card['what'] and 'job=kube-state-metrics' in card['what']
+
+
+def test_a_node_exporter_alert_without_a_node_keeps_its_labels():
+    # given
+    m = {k: v for k, v in node_row('10.0.0.1:9100').items() if k != 'instance'}
+
+    # when
+    card = alert_card('data-prometheus', [(m, None)])
+
+    # then
+    assert 'container=node-exporter' in card['what'] and 'pod=' in card['what'] and 'job=node-exporter' in card['what']
+
+
+def test_a_card_that_covers_several_nodes_is_built_once_by_the_sweep_with_the_earliest_start_and_the_worst_severity():
+    # given
+    rows = [series('NodeFilesystemSpaceFillingUp', 'firing', sev, job='node-exporter', instance=f'10.0.0.{i}:9100', namespace='monitoring')
+            for i, sev in ((1, 'warning'), (2, 'critical'), (3, 'warning'))]
+    states = [{'metric': {k: v for k, v in r['metric'].items() if k != 'alertstate'} | {'__name__': 'ALERTS_FOR_STATE'}, 'value': [NOW, str(NOW - age)]}
+              for r, age in zip(rows, (3600, 7200, 600))]
+    http = FakeHttp(grafana_http({('d1', FIRING): rows, ('d1', FOR_STATE): states}, sources=[DATASOURCES[3]]))
+
+    # when
+    out = run_grafana(Grafana(GRAFANA_URL, TOKEN, http), (), (), NOW).result
+
+    # then
+    [card] = out.found
+    assert card['sev'] == 'crit' and card['alertLabel'] == 'critical'
+    assert f'active from {clock.date(NOW - 7200)} {clock.label(NOW - 7200)}' in card['what'] and 'instance=10.0.0.1:9100, 10.0.0.2:9100, 10.0.0.3:9100' in card['what']

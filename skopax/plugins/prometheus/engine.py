@@ -38,7 +38,7 @@ def active_since(value) -> str:
         return ''
     if at.tzinfo is None:
         at = at.replace(tzinfo=dt.timezone.utc)
-    return f' since {clock.date(at)} {clock.label(at)}'
+    return f', active from {clock.date(at)} {clock.label(at)}'
 
 
 def job_id(m):
@@ -275,7 +275,7 @@ def evaluate_prom(now, data, hard, alerts, deploys, image_by=None, floors: Mappi
         svc = lab.get('job') or lab.get('service') or lab.get('deployment') or lab.get('ingress') or lab.get('consumergroup') or lab.get('domain') or '-'
         ann = a.get('annotations', {})
         text = (ann.get('summary') or ann.get('description') or ann.get('message') or name).replace('\n', ' ')[:200]
-        x = anomaly('alert', 'alert', lab.get('namespace', '-'), svc, name, sev, 1, None, None, '', name, f'Prometheus alert {name} firing{active_since(a.get("activeAt"))}: {text}')
+        x = anomaly('alert', 'alert', lab.get('namespace', '-'), svc, name, sev, 1, None, None, '', name, f'Prometheus alert {name}{active_since(a.get("activeAt"))}: {text}')
         x['key'] = f'alert|{name}|{ident}'
         x['alertName'], x['alertLabel'] = name, str(lab.get('severity') or '').strip().lower()
         x['short'] = f'{sev.upper()} alert {name}' + (f' {svc}' if svc != '-' else '')

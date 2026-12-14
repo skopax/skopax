@@ -632,6 +632,8 @@
   "Investigated {0} {M} {1}": "İncelendi {0} {M} {1}",
   "Investigation · {0}": "İnceleme · {0}",
   "Investigation · {0} {M} {1}": "İnceleme · {0} {M} {1}",
+  "From an earlier firing, investigated {0}": "Önceki bir tetiklenmeden, {0} saatinde incelendi",
+  "From an earlier firing, investigated {0} {M} {1}": "Önceki bir tetiklenmeden, {0} {M} {1} saatinde incelendi",
   "Investigator runs": "Investigator run'ları",
   "Investigator stopped": "Investigator durduruldu",
   "Investigator: ask it a question, stop or resume it": "Investigator: soru sorun, durdurun ya da devam ettirin",

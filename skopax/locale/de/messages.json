@@ -305,6 +305,7 @@
  "tickets.jira_off": "Jira ist auf diesem Service nicht eingerichtet: ein Admin f\u00fcgt es unter Einstellungen \u203a Integrationen hinzu",
  "tickets.link": "Link: ",
  "tickets.recommended": "Empfohlen: {text}",
+ "tickets.earlier": "Aus einem früheren Auftreten, untersucht am {at}. {text}",
  "tickets.suspects": "Mögliche Ursachen: {list}",
  "clear.event": "🟡 Nach dem Ereignis beendet: *{name}* · ruhig seit {at}, Dauer {took}. Der Investigator hat es mit {what} in Verbindung gebracht; dass das Signal endet, behebt die Ursache nicht, es kann also beim nächsten Mal wiederkommen. {tail}",
  "clear.plugin_event": "🟡 Nach dem Ereignis beendet: *{name}* · {plugin}: {note} · Der Investigator hat es mit {what} in Verbindung gebracht; dass das Signal endet, behebt die Ursache nicht, es kann also beim nächsten Mal wiederkommen. {tail}",

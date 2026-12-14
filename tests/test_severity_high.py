@@ -49,7 +49,7 @@ def test_prometheus_and_grafana_alerts_with_a_high_label_open_high_cards():
     # when
     found = evaluate_prom(PROM_NOW, prom_data(), {k: [] for k in HARD}, alerts, [])[0]
     by_name = {a['sub']: a['sev'] for a in found if a['src'] == 'alert'}
-    graf = alert_card('prod', {'alertname': 'Errors', 'severity': 'high', 'job': 'checkout-service'}, None)
+    graf = alert_card('prod', [({'alertname': 'Errors', 'severity': 'high', 'job': 'checkout-service'}, None)])
 
     # then
     assert by_name == {'Down': 'crit', 'Errors': 'high', 'Slow': 'high', 'Disk': 'high', 'Note': 'info'}
@@ -376,7 +376,7 @@ def test_real_alert_cards_feed_the_kept_at_warning_list():
     # given
     labels = {'alertname': 'CephPoolGrowthForecast', 'severity': 'warning', 'namespace': 'shop', 'job': 'ceph'}
     prom = [a for a in evaluate_prom(PROM_NOW, prom_data(), {k: [] for k in HARD}, [{'state': 'firing', 'labels': labels, 'annotations': {}}], [])[0] if a['src'] == 'alert']
-    graf = [alert_card('prod', dict(labels), None)]
+    graf = [alert_card('prod', [(dict(labels), None)])]
 
     # when
     kept = kept_at_warning(prom + graf, ('*Forecast',))

@@ -2,7 +2,7 @@ import logging
 import re
 from collections.abc import Callable
 
-from skopax import brand, clock, jirafields
+from skopax import brand, clock, findings, jirafields
 from skopax.errkind import NoAccess, text_of
 from skopax.engine import parse_iso
 from skopax.enrich import JiraRefused
@@ -69,6 +69,10 @@ def typed_description(card: dict, text: str, link: str) -> dict:
     return {'type': 'doc', 'version': 1, 'content': parts + fixes(card) + tail(card, link)}
 
 
+def earlier(at: str | None, text: str) -> str:
+    return msg('tickets.earlier', at=f'{clock.date(parse_iso(at))} {clock.label(parse_iso(at))}', text=text) if at else text
+
+
 def description(card: dict, note: str, link: str) -> dict:
     parts = [paragraph(f"{card.get('sev') or '?'} · {card.get('svc') or '?'} · {card.get('label') or ''} · now {card.get('now')} vs 1 d {card.get('d1')} / 7 d {card.get('d7')} · since {clock.date(parse_iso(card['firstSeen'])) + ' ' + clock.label(parse_iso(card['firstSeen'])) if card.get('firstSeen') else '?'}")]
     if card.get('short'):
@@ -77,11 +81,12 @@ def description(card: dict, note: str, link: str) -> dict:
         parts.append(paragraph(note))
     stored = (card.get('note') or {}).get('text')
     if stored and stored != note:
-        parts.append(paragraph(msg('tickets.findings', text=stored)))
+        parts.append(paragraph(earlier(findings.earlier_note(card), msg('tickets.findings', text=stored))))
+    assessed = findings.earlier_assessment(card)
     if card.get('suspects'):
-        parts.append(paragraph(msg('tickets.suspects', list='; '.join(str(s) for s in card['suspects'][:SUSPECTS]))))
+        parts.append(paragraph(earlier(assessed, msg('tickets.suspects', list='; '.join(str(s) for s in card['suspects'][:SUSPECTS])))))
     if card.get('recommend'):
-        parts.append(paragraph(msg('tickets.recommended', text=card['recommend'])))
+        parts.append(paragraph(earlier(assessed, msg('tickets.recommended', text=card['recommend']))))
     return {'type': 'doc', 'version': 1, 'content': parts + fixes(card) + tail(card, link)}
 
 

@@ -1,4 +1,5 @@
 import concurrent.futures
+import re
 from urllib.parse import quote, urlencode
 
 from skopax import clock
@@ -39,6 +40,9 @@ LIST_RIGHT = 'datasources:read'
 QUERY_RIGHT = 'datasources:query'
 MANAGED = 'Grafana-managed alerts'
 MANAGED_RIGHT = 'alert.rules:read'
+LABEL_VALUES = 5
+NODE_EXPORTER = re.compile(r'(?:^|[-_/])node[-_]exporter$')
+EXPORTER_LABELS = ('container', 'endpoint', 'job', 'namespace', 'pod', 'service')
 
 
 class GrafanaError(Exception):
@@ -261,20 +265,46 @@ def firing_series(g: Grafana, d: dict) -> list[tuple[dict, str | None]]:
     return [(m, since.get(identity(m))) for m in rows]
 
 
-def since_text(since: str | None) -> str:
-    at = moment(since) if since else None
-    return '' if at is None else f' since {clock.date(at)} {clock.label(at)}'
+def active_text(rows: list[tuple[dict, str | None]]) -> str:
+    starts = [at for at in (moment(since) if since else None for _, since in rows) if at is not None]
+    return f', active from {clock.date(min(starts))} {clock.label(min(starts))}' if starts else ''
 
 
-def alert_card(source: str, m: dict, since: str | None) -> dict:
+def from_node_exporter(rows: list[tuple[dict, str | None]]) -> bool:
+    return all(any(NODE_EXPORTER.search(str(m.get(k) or '')) for k in ('job', 'container')) and (m.get('instance') or m.get('node')) for m, _ in rows)
+
+
+def label_text(rows: list[tuple[dict, str | None]]) -> str:
+    left_out = EXPORTER_LABELS if from_node_exporter(rows) else ()
+    values: dict[str, set[str]] = {}
+    for m, _ in rows:
+        for k, v in labels_of(m).items():
+            if k not in ('alertname', 'severity') and k not in left_out:
+                values.setdefault(k, set()).add(v)
+    out = []
+    for k in sorted(values):
+        found = sorted(values[k])
+        out.append(f'{k}=' + ', '.join(found[:LABEL_VALUES]) + (f' and {len(found) - LABEL_VALUES} more' if len(found) > LABEL_VALUES else ''))
+    return '; '.join(out)
+
+
+def card_key(source: str, m: dict) -> str:
+    ident = ','.join([f'cluster={source}'] + [f'{k}={m[k]}' for k in ALERT_KEEP if k in m])
+    return f'alert|{m.get("alertname") or "?"}|{ident}'
+
+
+def alert_card(source: str, rows: list[tuple[dict, str | None]]) -> dict:
+    m = rows[0][0]
+    for other, _ in rows[1:]:
+        if RANK[alert_sev(other.get('severity'))] > RANK[alert_sev(m.get('severity'))]:
+            m = other
     name = str(m.get('alertname') or '?')
     sev = alert_sev(m.get('severity'))
-    ident = ','.join([f'cluster={source}'] + [f'{k}={m[k]}' for k in ALERT_KEEP if k in m])
     svc = m.get('job') or m.get('service') or m.get('deployment') or m.get('ingress') or m.get('consumergroup') or m.get('domain') or '-'
-    labels = ', '.join(f'{k}={v}' for k, v in labels_of(m).items() if k not in ('alertname', 'severity'))
+    labels = label_text(rows)
     x = anomaly('grafana', 'alert', str(m.get('namespace') or '-'), str(svc), name, sev, 1, None, None, '', name[:NAME_LIMIT],
-                f'Prometheus alert {name} is firing in {source} (read through Grafana){since_text(since)}' + (f': {labels}' if labels else ''))
-    x.update(key=f'alert|{name}|{ident}', datasource=source, ranKey=f'{PASS}:{source}', alertName=name, alertLabel=str(m.get('severity') or '').strip().lower(),
+                f'Prometheus alert {name} in {source} (read through Grafana){active_text(rows)}' + (f': {labels}' if labels else ''))
+    x.update(key=card_key(source, m), datasource=source, ranKey=f'{PASS}:{source}', alertName=name, alertLabel=str(m.get('severity') or '').strip().lower(),
              short=f'{sev.upper()} alert {name[:NAME_LIMIT]} in {source}' + (f' {svc}' if svc != '-' else ''))
     return x
 
@@ -306,12 +336,10 @@ def sweep(g: Grafana, skip: tuple[str, ...], covered: tuple[str, ...], now: floa
             failed.append(name)
             continue
         names.append(name)
-        cards: dict[str, dict] = {}
+        grouped: dict[str, list[tuple[dict, str | None]]] = {}
         for m, since in rows:
-            card = alert_card(name, m, since)
-            kept = cards.get(card['key'])
-            if kept is None or RANK[card['sev']] > RANK[kept['sev']]:
-                cards[card['key']] = card
+            grouped.setdefault(card_key(name, m), []).append((m, since))
+        cards = {k: alert_card(name, group) for k, group in grouped.items()}
         if len(cards) > MAX_CARDS:
             capped.append(f'read {MAX_CARDS} of {len(cards)} alerts in {name}')
             found += sorted(cards.values(), key=lambda x: -RANK[x['sev']])[:MAX_CARDS]

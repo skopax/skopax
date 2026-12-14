@@ -249,6 +249,39 @@ def test_list_and_get_cards_read_like_the_page(store: Store):
     assert failed and 'no card #99' in missing
 
 
+def test_get_card_marks_the_note_suspects_and_next_step_from_an_earlier_firing(store: Store):
+    # given
+    old = '2026-10-10T08:00:00Z'
+    board(store, anomaly(CARD, sev='crit', num=14, firstSeen='2026-10-12T07:00:00Z', assessedAt=old, suspects=['one client retried'], recommend='ask the client team', noteBy='pod', note={'text': 'a retry loop', 'at': old}))
+
+    # when
+    with mcp_client(store) as c:
+        one, _ = call(c, token(), 'get_card', {'card': '#14'})
+
+    # then
+    assert f'investigator note (from an earlier firing, {old}): a retry loop' in one
+    assert f'suspects (from an earlier firing, {old}): one client retried' in one and f'next (from an earlier firing, {old}): ask the client team' in one
+
+
+def test_get_card_marks_only_the_old_part_and_never_a_persons_note_or_a_card_without_times(store: Store):
+    # given
+    old, new = '2026-10-10T08:00:00Z', '2026-10-12T08:00:00Z'
+    board(store, anomaly(CARD, sev='crit', num=14, firstSeen='2026-10-12T07:00:00Z', assessedAt=old, suspects=['one client retried'], noteBy='pod', note={'text': 'a retry loop', 'at': new}),
+          anomaly(OTHER_CARD, sev='warn', num=15, firstSeen='2026-10-12T07:00:00Z', assessedAt=new, suspects=['a'], noteBy='person', note={'text': 'I looked', 'at': old}),
+          anomaly('log|c|x|3', num=16, assessedAt='soon', suspects=['b'], noteBy='pod', note={'text': 'bare', 'at': old}))
+
+    # when
+    with mcp_client(store) as c:
+        first, _ = call(c, token(), 'get_card', {'card': '#14'})
+        second, _ = call(c, token(), 'get_card', {'card': '#15'})
+        third, _ = call(c, token(), 'get_card', {'card': '#16'})
+
+    # then
+    assert 'investigator note: a retry loop' in first and f'suspects (from an earlier firing, {old})' in first
+    assert 'investigator note: I looked' in second and 'suspects: a' in second and 'earlier firing' not in second
+    assert 'investigator note: bare' in third and 'suspects: b' in third and 'earlier firing' not in third
+
+
 def test_get_card_shows_the_follow_up_check(store: Store):
     # given
     board(store, *cards())
