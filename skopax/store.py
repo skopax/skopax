@@ -104,6 +104,7 @@ ACTIVITY_TEXT_LIMIT = 300
 DEPLOY_IMAGE = [('ns', ASCENDING), ('svc', ASCENDING), ('toImage', ASCENDING)]
 REDEPLOY_GAP_S = 2 * 3600
 TRIAGE_STATES = ('investigating', 'dived', 'progress', 'handled')
+CLAIM_BY = (None, '', 'pod', 'auto')
 LEASE_ID = 'investigator'
 STOP_ID = 'investigator-stop'
 PULSE_ID = 'investigator-pulse'
@@ -115,6 +116,7 @@ SELF_REVIEW_KEEP = 30
 INVESTIGATION_KEEP_DAYS = 365
 SLACK_SEEN_KEEP_DAYS = 7
 NAMING_MAX_MS = 2000
+PREFIX_MAX = 300
 CAME_BACK_OFFER = 'came-back-offer'
 CAME_BACK_OFFER_KEEP_DAYS = 30
 UNLISTED_ACTIONS = {'$nin': [CAME_BACK_OFFER]}
@@ -1439,22 +1441,44 @@ class Store:
             return rev
 
     def claim_card(self, key: str, run_id: str) -> bool:
+        stamp = {'runId': run_id, 'at': iso(utc_now())}
+        free = {'_id': key, 'triage': {'$in': [None, '']}}
+        dived = {'_id': key, 'triage': 'dived', 'triagedBy': {'$in': list(CLAIM_BY)}}
         with self._locked():
-            doc = self.anomalies.find_one_and_update({'_id': key, 'triage': None}, {'$set': {'triage': 'investigating', 'investigator': {'runId': run_id, 'at': iso(utc_now())}}})
-            if doc is None:
+            if self.anomalies.find_one_and_update(free, {'$set': {'triage': 'investigating', 'investigator': stamp}}) is not None:
+                self._bump()
+                return True
+            seen = self.anomalies.find_one(dived, {'pushedAt': 1})
+            if seen is None:
+                return False
+            pushed = seen.get('pushedAt')
+            if self.anomalies.find_one_and_update(dived | {'pushedAt': pushed}, {'$set': {'triage': 'investigating', 'investigator': stamp | {'before': 'dived', 'pushedAt': pushed}}}) is None:
                 return False
             self._bump()
             return True
 
+    def _unclaim(self, query: dict) -> int:
+        n = 0
+        for d in list(self.anomalies.find(query, {'investigator': 1, 'pushedAt': 1})):
+            record = d.get('investigator') or {}
+            guard = {'_id': d['_id'], 'triage': 'investigating', 'investigator.runId': record.get('runId'), 'pushedAt': d.get('pushedAt')}
+            if record.get('before') != 'dived':
+                update = {'$unset': {'triage': '', 'investigator': ''}}
+            elif d.get('pushedAt') == record.get('pushedAt'):
+                update = {'$set': {'triage': 'dived'}, '$unset': {'investigator': ''}}
+            else:
+                update = {'$unset': {'triage': '', 'triagedBy': '', 'resolution': '', 'investigator': ''}}
+            n += self.anomalies.update_one(guard, update).modified_count
+        return n
+
     def release_card(self, key: str, run_id: str) -> None:
         with self._locked():
-            if self.anomalies.update_one({'_id': key, 'triage': 'investigating', 'investigator.runId': run_id}, {'$unset': {'triage': '', 'investigator': ''}}).modified_count:
+            if self._unclaim({'_id': key, 'triage': 'investigating', 'investigator.runId': run_id}):
                 self._bump()
 
     def release_stale_claims(self, before: str) -> int:
-        query = {'triage': 'investigating', 'investigator.at': {'$lt': before}}
         with self._locked():
-            n = self.anomalies.update_many(query, {'$unset': {'triage': '', 'investigator': ''}}).modified_count
+            n = self._unclaim({'triage': 'investigating', 'investigator.at': {'$lt': before}})
             if n:
                 self._bump()
             return n
@@ -1469,7 +1493,7 @@ class Store:
             return []
         self.investigations.update_many({'_id': {'$in': [r['id'] for r in runs]}, 'outcome': 'running'}, {'$set': {'outcome': 'abandoned', 'endedAt': iso(utc_now()), 'error': error}})
         with self._locked():
-            if self.anomalies.update_many({'triage': 'investigating', 'investigator.runId': {'$in': [r['id'] for r in runs]}}, {'$unset': {'triage': '', 'investigator': ''}}).modified_count:
+            if self._unclaim({'triage': 'investigating', 'investigator.runId': {'$in': [r['id'] for r in runs]}}):
                 self._bump()
         for r in runs:
             if r.get('actionId'):
@@ -1889,7 +1913,7 @@ class Store:
         return [r | {'at': iso(r['at'] if r['at'].tzinfo else r['at'].replace(tzinfo=dt.timezone.utc))} for r in rows]
 
     def tool_usage_runs(self, since: str) -> list[dict]:
-        runs = list(self.investigations.find({'startedAt': {'$gte': since}}, TOOL_USAGE_FIELDS, sort=[('startedAt', DESCENDING)], limit=USAGE_RUN_LIMIT))
+        runs = list(self.investigations.find({'startedAt': {'$gte': since}, 'outcome': {'$ne': 'skipped'}}, TOOL_USAGE_FIELDS, sort=[('startedAt', DESCENDING)], limit=USAGE_RUN_LIMIT))
         for r in runs:
             if r.get('trigger') == 'chat':
                 r['toolCalls'] = [c | {'error': CHAT_ERROR} if c.get('error') else c for c in r.get('toolCalls') or []]
@@ -1969,7 +1993,10 @@ class Store:
 
     def review_runs(self, since: str) -> list[dict]:
         fields = {'trigger': 1, 'startedAt': 1, 'outcome': 1, 'usd': 1, 'keys': 1, 'toolCalls.name': 1, 'toolCalls.error': 1}
-        return [self._run(d) for d in self.investigations.find({'startedAt': {'$gte': since}}, fields, sort=[('startedAt', DESCENDING)], limit=USAGE_RUN_LIMIT)]
+        return [self._run(d) for d in self.investigations.find({'startedAt': {'$gte': since}, 'outcome': {'$ne': 'skipped'}}, fields, sort=[('startedAt', DESCENDING)], limit=USAGE_RUN_LIMIT)]
+
+    def count_skipped_runs(self, since: str) -> int:
+        return self.investigations.count_documents({'startedAt': {'$gte': since}, 'outcome': 'skipped'})
 
     def leases_now(self) -> dict[str, dict]:
         now = utc_now()
@@ -2285,6 +2312,30 @@ class Store:
 
     def posted_since(self, at: str) -> list[dict]:
         return [_without_ids(d) for d in self.anomalies.find({'status': 'open', 'teamsPosts': {'$elemMatch': {'at': {'$gte': at}}}})]
+
+    def keys_starting(self, prefix: str, limit: int) -> list[tuple[str, bool]]:
+        if len(prefix) > PREFIX_MAX or any(ord(c) < 32 or ord(c) == 127 for c in prefix):
+            return []
+        start = '^' + re.escape(prefix)
+        deadline = time.monotonic() + NAMING_MAX_MS / 1000
+        found: dict[str, bool] = {}
+
+        def left() -> int:
+            remaining = int((deadline - time.monotonic()) * 1000)
+            if remaining <= 0:
+                raise OperationFailure('the key lookup used up its time')
+            return remaining
+
+        for opened in (True, False):
+            query = {'_id': {'$regex': start}, 'status': 'open' if opened else {'$ne': 'open'}}
+            for d in self.anomalies.find(query, {'_id': 1}, limit=limit, max_time_ms=left()):
+                found.setdefault(d['_id'], opened)
+        while len(found) < limit:
+            d = next(iter(self.card_history.find({'key': {'$regex': start, '$nin': list(found)}}, {'key': 1}, limit=1, max_time_ms=left())), None)
+            if d is None:
+                break
+            found[d['key']] = False
+        return sorted(found.items(), key=lambda kv: not kv[1])[:limit]
 
     def last_past_card(self, key: str) -> dict | None:
         doc = next(iter(self.card_history.find({'key': key}).sort('firstSeen', DESCENDING).limit(1)), None)

@@ -1,7 +1,11 @@
 import datetime as dt
 
+import pytest
+
 from tests.conftest import anomaly, state
-from skopax.store import LEASE_ID, Store, iso, utc_now
+from skopax.engine import BY_SYSTEM, merge
+from skopax.store import CLAIM_BY, LEASE_ID, Store, iso, utc_now
+from tests.test_engine import NOW, ago, item, stored
 
 
 def test_pod_triage_marks_the_card_and_a_human_triage_clears_the_mark(store: Store):
@@ -231,3 +235,198 @@ def test_a_pod_note_marks_a_dived_card_a_human_note_clears_it_and_progress_is_le
     assert (pod['triage'], pod['triagedBy']) == ('dived', 'pod')
     assert human['triage'] == 'dived' and 'triagedBy' not in human
     assert progress['triage'] == 'progress' and 'triagedBy' not in progress
+
+
+def test_the_claim_states_are_the_untriaged_and_the_system_made_ones():
+    # then
+    assert CLAIM_BY == (None, '') + BY_SYSTEM
+
+
+@pytest.mark.parametrize('by', ['pod', 'auto', None, ''])
+def test_a_dived_card_nobody_took_is_claimed_and_put_back_as_dived_by_its_own_run(store: Store, by):
+    # given
+    store.save_state(state(anomaly('k|a', triage='dived', **({} if by is None else {'triagedBy': by}))), None)
+
+    # when
+    first, again = store.claim_card('k|a', 'r1'), store.claim_card('k|a', 'r2')
+    claimed = store.anomaly('k|a')
+    store.release_card('k|a', 'r2')
+    kept = store.anomaly('k|a')
+    store.release_card('k|a', 'r1')
+    back = store.anomaly('k|a')
+
+    # then
+    assert (first, again) == (True, False)
+    assert (claimed['triage'], claimed['investigator']['runId'], claimed['investigator']['before']) == ('investigating', 'r1', 'dived')
+    assert kept['triage'] == 'investigating'
+    assert back['triage'] == 'dived' and 'investigator' not in back and back.get('triagedBy') == by
+
+
+@pytest.mark.parametrize('card', [{'triage': 'dived', 'triagedBy': 'alice@example.com'}, {'triage': 'progress', 'ticket': 'OPS-123'}, {'triage': 'handled'}, {'triage': 'progress', 'triagedBy': 'pod'}, {'triage': 'investigating'}])
+def test_a_card_a_person_or_another_run_holds_is_never_claimed(store: Store, card):
+    # given
+    store.save_state(state(anomaly('k|a', **card)), None)
+
+    # when
+    taken = store.claim_card('k|a', 'r1')
+    after = store.anomaly('k|a')
+
+    # then
+    assert taken is False and after['triage'] == card['triage'] and 'investigator' not in after
+
+
+def test_stale_claims_and_a_dead_pods_runs_put_dived_cards_back_and_free_the_others(store: Store):
+    # given
+    store.save_state(state(anomaly('k|dived', triage='dived', triagedBy='pod'), anomaly('k|free'), anomaly('k|dead', triage='dived', triagedBy='pod'), anomaly('k|dead-free')), None)
+    for key, run in (('k|dived', 'r-1'), ('k|free', 'r-2'), ('k|dead', 'r-3'), ('k|dead-free', 'r-4')):
+        store.claim_card(key, run)
+    store.anomalies.update_many({'_id': {'$in': ['k|dived', 'k|free']}}, {'$set': {'investigator.at': '2026-10-21T08:00:00Z'}})
+    for run, key in (('r-3', 'k|dead'), ('r-4', 'k|dead-free')):
+        store.add_investigation({'id': run, 'keys': [key], 'startedAt': '2026-10-21T09:59:00Z', 'outcome': 'running', 'pod': 'pod-x'})
+
+    # when
+    stale = store.release_stale_claims('2026-10-21T09:00:00Z')
+    reaped = store.abandon_runs_of({'pod-x'}, 'the pod died mid-run')
+    cards = {a['key']: a for a in store.load()['anomalies']}
+
+    # then
+    assert stale == 2 and len(reaped) == 2
+    assert (cards['k|dived']['triage'], cards['k|dead']['triage']) == ('dived', 'dived')
+    assert all('triage' not in cards[k] for k in ('k|free', 'k|dead-free'))
+    assert all('investigator' not in c for c in cards.values())
+
+
+def test_a_run_that_noted_a_dived_card_keeps_the_note_state_on_release(store: Store):
+    # given
+    store.save_state(state(anomaly('k|a', triage='dived', triagedBy='pod')), None)
+    store.claim_card('k|a', 'r1')
+    store.triage('k|a', 'progress', ticket='OPS-123', by='pod')
+
+    # when
+    store.release_card('k|a', 'r1')
+
+    # then
+    assert store.anomaly('k|a')['triage'] == 'progress'
+
+
+def claimed_dived(store: Store, key: str = 'k|a', run: str = 'r1', **card) -> None:
+    store.save_state(state(anomaly(key, triage='dived', triagedBy='pod', pushedAt='2026-10-21T08:00:00Z', **card)), None)
+    store.claim_card(key, run)
+
+
+def push_again(store: Store, key: str = 'k|a') -> None:
+    store.anomalies.update_one({'_id': key}, {'$set': {'pushedAt': '2026-10-21T09:30:00Z', 'sev': 'crit'}})
+
+
+def stale(store: Store, key: str = 'k|a') -> None:
+    store.anomalies.update_one({'_id': key}, {'$set': {'investigator.at': '2026-10-21T08:30:00Z'}})
+
+
+def dead_pod(store: Store, key: str = 'k|a', run: str = 'r1') -> None:
+    store.add_investigation({'id': run, 'keys': [key], 'startedAt': '2026-10-21T09:59:00Z', 'outcome': 'running', 'pod': 'pod-x'})
+
+
+def freed(store: Store, how: str) -> dict:
+    if how == 'release':
+        store.release_card('k|a', 'r1')
+    elif how == 'stale':
+        stale(store)
+        store.release_stale_claims('2026-10-21T09:00:00Z')
+    else:
+        dead_pod(store)
+        store.abandon_runs_of({'pod-x'}, 'the pod died mid-run')
+    return store.anomaly('k|a')
+
+
+@pytest.mark.parametrize('how', ['release', 'stale', 'dead'])
+def test_a_card_the_engine_would_have_reset_while_it_was_claimed_is_not_put_back_as_dived(store: Store, how):
+    # given
+    claimed_dived(store)
+    push_again(store)
+
+    # when
+    card = freed(store, how)
+
+    # then
+    assert 'triage' not in card and 'triagedBy' not in card and 'resolution' not in card and 'investigator' not in card
+
+
+@pytest.mark.parametrize('how', ['release', 'stale', 'dead'])
+def test_a_claimed_card_with_no_new_push_goes_back_as_dived(store: Store, how):
+    # given
+    claimed_dived(store)
+
+    # when
+    card = freed(store, how)
+
+    # then
+    assert card['triage'] == 'dived' and card['triagedBy'] == 'pod' and 'investigator' not in card
+
+
+@pytest.mark.parametrize('how', ['release', 'stale', 'dead'])
+def test_a_person_who_takes_the_card_after_the_claim_keeps_it_through_every_release(store: Store, how):
+    # given
+    claimed_dived(store)
+    store.anomalies.update_one({'_id': 'k|a'}, {'$set': {'triage': 'progress', 'triagedBy': 'alice@example.com', 'ticket': 'OPS-123'}})
+    push_again(store)
+
+    # when
+    card = freed(store, how)
+
+    # then
+    assert (card['triage'], card['triagedBy'], card['ticket']) == ('progress', 'alice@example.com', 'OPS-123')
+
+
+def swept(store: Store, now: float, *found: dict) -> None:
+    seen = store.load()
+    merge(seen, list(found), {'cf': True}, now)
+    store.save(seen, None)
+
+
+@pytest.mark.parametrize('claimed', [True, False])
+@pytest.mark.parametrize('passes, after', [
+    ([(60, 'warn')], 'dived'),
+    ([(60, 'crit')], None),
+    ([(60, None), (120, 'warn')], 'dived'),
+    ([(60, None), (120, 'crit')], None),
+], ids=['still firing', 'escalated', 'back without a push', 'back with a push'])
+def test_a_released_card_ends_with_the_triage_the_engine_gives_one_that_was_not_claimed(store: Store, claimed, passes, after):
+    # given
+    store.save_state({**state(stored('k|a', triage='dived', triagedBy='pod', pushedAt=ago(600))), 'initialized': True}, None)
+    if claimed:
+        assert store.claim_card('k|a', 'r1')
+
+    # when
+    for seconds, sev in passes:
+        swept(store, NOW + seconds, *([item('k|a', sev=sev)] if sev else []))
+    store.release_card('k|a', 'r1')
+
+    # then
+    card = store.anomaly('k|a')
+    assert card['status'] == 'open' and card.get('triage') == after and card.get('triagedBy') == ('pod' if after else None) and not card.get('investigator')
+
+
+def test_the_claim_records_the_push_it_saw_and_loses_to_a_push_that_lands_first(store: Store):
+    # given
+    store.save_state(state(anomaly('k|a', triage='dived', triagedBy='pod', pushedAt='2026-10-21T08:00:00Z'), anomaly('k|none', triage='dived', triagedBy='pod')), None)
+
+    # when
+    store.claim_card('k|a', 'r1')
+    store.claim_card('k|none', 'r2')
+    seen = store.anomaly('k|a')['investigator']
+    none = store.anomaly('k|none')['investigator']
+
+    # then
+    assert seen['pushedAt'] == '2026-10-21T08:00:00Z' and seen['before'] == 'dived' and none['pushedAt'] is None
+
+
+def test_an_empty_string_triage_is_claimed_as_untriaged(store: Store):
+    # given
+    store.save_state(state(anomaly('k|a', triage='')), None)
+
+    # when
+    taken = store.claim_card('k|a', 'r1')
+    store.release_card('k|a', 'r1')
+
+    # then
+    assert taken is True and 'triage' not in store.anomaly('k|a')

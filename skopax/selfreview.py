@@ -19,6 +19,7 @@ from skopax.kit.elastic import LOG_DEFAULTS, level_filter, quoted
 from skopax.messages import msg
 from skopax.outward import outward
 from skopax.redact import TIMEOUT_MARK, redact
+from skopax.store import USAGE_RUN_LIMIT
 
 log = logging.getLogger(__name__)
 
@@ -30,7 +31,7 @@ MAX_TOKENS = 2200
 TIMEOUT = 120.0
 TEXT_LIMIT = 3000
 SAMPLE = 140
-ERROR_SAMPLE = 220
+ERROR_SAMPLE = 400
 ERROR_SAMPLES = 4
 KEY_LIMIT = 90
 TOP = 8
@@ -41,6 +42,7 @@ SYSTEM = """You write this service's daily self-review for the engineer who runs
 Format: the first line is a one-sentence verdict with the key numbers. Then 3 to 5 bullets, each "- <problem with numbers> \u2192 <proposed fix>. Code." or "... No code." (say which). Verdict and bullets stay under 1500 characters. Plain English, no @mentions, names, emails or other personal data, no markdown headings.
 Pick what is worth acting on: failed passes, reach errors, spend near the cap, failed runs, tool errors (the tool and a short sample), one card investigated many times, Slack posts nobody acted on, recurring cards without a ticket, stopped cards nobody addressed, ungrouped alerts, warnings or errors in this service's own logs.
 After the bullets, when runs.toolErrors is not empty, add a block that starts with the line "Tool errors:" and names every tool in runs.toolErrors, one line each: "- <tool> \u00d7<count> (<where: Slack asks, cards, page asks>, last <last>): <what went wrong, in a few words, from the samples> \u2192 <fix>. Code." or "... No code." A wrong input the tool could resolve by itself or answer more clearly (a short project name, a folder given where a file is needed) is a code fix; a refusal that worked as designed says so with No code. The block is extra: at most 900 characters, and a tool named there needs no bullet of its own unless it is the day's main problem.
+runs.count is the runs that did something; runs.skipped are runs that started nothing; a high number points to a loop, not to work done. When runs.readLimit is present, runs.* and the tool numbers cover only the newest runs, so say that and do not call them the day's total.
 Read the previous reviews: do not repeat a suggestion whose numbers have not changed, put it in one line as "Still open: ...", and say when an earlier suggestion looks done.
 ownChanges are this service's own changes since the previous review (commits on its master, each deployed within minutes), with their titles and times: a suggestion one of them covers is done (say "done in <title>"), and errors, runs or posts from before that deploy are not evidence it is still open. cardsRunMoreThanOnce carry each card's state now (known noise, muted, handled, a ticket): a card already handled that way needs no new suggestion. nodes give each node's status and since when: errors from an agent that has been Ready since before them are past. ownLogs give each message's first and last time: one whose last time is hours ago, before a change that addresses it, is past, not a current problem. If a source could not be read (logs), say so in the verdict."""
 
@@ -81,7 +83,8 @@ def card_state(state: dict, key: str, now: float) -> str:
     return ', '.join(parts)
 
 
-def runs_facts(runs: list[dict], card_cap: int | None = None, slack_cap: int | None = None, chat_cap: int | None = None, state_of: Callable[[str], str] | None = None) -> dict:
+def runs_facts(runs: list[dict], card_cap: int | None = None, slack_cap: int | None = None, chat_cap: int | None = None, state_of: Callable[[str], str] | None = None,
+               skipped: int = 0, read_limit: int | None = None) -> dict:
     errors: dict[str, list[str]] = collections.defaultdict(list)
     last: dict[str, str] = {}
     where: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
@@ -99,7 +102,7 @@ def runs_facts(runs: list[dict], card_cap: int | None = None, slack_cap: int | N
                 last[name] = max(last.get(name, ''), str(r.get('startedAt') or ''))
                 where[name][r.get('trigger') or 'other'] += 1
         per_key.update(r.get('keys') or [])
-    return {'count': len(runs), 'outcomes': dict(collections.Counter(r.get('outcome') or '?' for r in runs)),
+    return {'count': len(runs), 'skipped': skipped, **({'readLimit': read_limit} if read_limit and len(runs) >= read_limit else {}), 'outcomes': dict(collections.Counter(r.get('outcome') or '?' for r in runs)),
             'triggers': dict(collections.Counter(r.get('trigger') or 'other' for r in runs)), 'usd': round(sum(float(r.get('usd') or 0) for r in runs), 2),
             'atToolCap': capped, 'toolErrors': {name: {'count': len(lines), 'samples': list(dict.fromkeys(lines))[:ERROR_SAMPLES], 'last': local_time(last[name]), 'runs': dict(where[name])}
                            for name, lines in sorted(errors.items(), key=lambda kv: -len(kv[1]))[:TOP]},
@@ -183,7 +186,7 @@ def gather(store, info: dict, logs, now: float, commits: Callable[[str], list[di
            'reachErrors': [{'target': r.get('name'), 'plugin': r.get('plugin'), 'instance': r.get('instance'), 'error': short(r.get('error'), 80)}
                            for r in probe.get('targets') or [] if isinstance(r, dict) and not r.get('ok')],
            'spend': {'today': investigate.get('spentToday'), 'cap': investigate.get('cap'), 'mode': investigate.get('mode'), 'stopped': bool(investigate.get('stopped'))},
-           'runs': runs_facts(runs, investigate.get('maxToolCalls'), investigate.get('slackMaxToolCalls'), investigate.get('chatMaxToolCalls'), lambda key: card_state(state, key, now)),
+           'runs': runs_facts(runs, investigate.get('maxToolCalls'), investigate.get('slackMaxToolCalls'), investigate.get('chatMaxToolCalls'), lambda key: card_state(state, key, now), store.count_skipped_runs(since), USAGE_RUN_LIMIT),
            'toolCalls': {'day': {'calls': usage_day['calls'], 'errors': usage_day['errors']}, 'week': {'calls': usage_week['calls'], 'errors': usage_week['errors']},
                          'weekErrorTools': [{'tool': t['name'], 'calls': t['calls'], 'errors': t['errors']} for t in sorted(usage_week['tools'], key=lambda t: -t['errors']) if t['errors']][:TOP]},
            'actions': dict(collections.Counter(a.get('type') for a in actions)),

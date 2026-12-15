@@ -17,6 +17,7 @@ TOKEN_SECONDS = 3600
 TOKEN_SLACK = 60
 TIMEOUT = 30
 ERROR_LIMIT = 200
+VIOLATIONS_SHOWN = 3
 RETRY_CODES = (500, 502, 503, 504)
 RETRY_PAUSE = 2.0
 KEY_REFUSED = (400, 401, 403)
@@ -26,16 +27,19 @@ NEEDED = 'the needed permission'
 ACCOUNT = 'the service account'
 CODE = re.compile(r'[a-z_]{1,40}')
 MASK = '***'
+URL = re.compile(r'https?://\S+')
 
 
 class GoogleError(ReadError):
-    def __init__(self, status: int, message: str, reason: str | None = None, reached: bool = True, needs: str = '', invalid: bool = False, key_refused: bool = False):
+    def __init__(self, status: int, message: str, reason: str | None = None, reached: bool = True, needs: str = '', invalid: bool = False, key_refused: bool = False,
+                 violations: tuple[str, ...] | None = None):
         super().__init__(status, message)
         self.reason = reason or message
         self.reached = reached
         self.needs = needs
         self.invalid = invalid
         self.key_refused = key_refused
+        self.violations = violations
 
     @property
     def denied(self) -> bool:
@@ -46,7 +50,7 @@ class GoogleError(ReadError):
         return f'is invalid or lacks {self.needs or NEEDED}' if self.invalid else f'lacks {self.needs or NEEDED}'
 
     def named(self, part: str) -> 'GoogleError':
-        return GoogleError(self.status, f'{part}: {self.message}', f'{part}: {self.reason}', self.reached, self.needs, self.invalid, self.key_refused)
+        return GoogleError(self.status, f'{part}: {self.message}', f'{part}: {self.reason}', self.reached, self.needs, self.invalid, self.key_refused, self.violations)
 
     def as_refusal(self, needs: str) -> 'GoogleError':
         if not self.key_refused:
@@ -76,6 +80,26 @@ def google_error(body: str, field: str, limit: int | None = ERROR_LIMIT) -> str:
     else:
         found = str(error.get(field) or '') if isinstance(error, dict) else ''
     return found[:limit]
+
+
+def field_violations(body: str) -> list[str]:
+    try:
+        got = json.loads(body or '')
+    except ValueError:
+        return []
+    error = got.get('error') if isinstance(got, dict) else None
+    details = error.get('details') if isinstance(error, dict) else None
+    out = []
+    for detail in details if isinstance(details, list) else []:
+        rows = detail.get('fieldViolations') if isinstance(detail, dict) else None
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict):
+                continue
+            field, description = (row.get(k) if isinstance(row.get(k), str) else '' for k in ('field', 'description'))
+            line = ': '.join(x.strip() for x in (field, description) if x.strip())
+            if line:
+                out.append(line)
+    return out[:VIOLATIONS_SHOWN]
 
 
 def bounded(transport: Transport, budget: float, clock: Callable[[], float] = time.monotonic) -> Transport:
@@ -134,13 +158,13 @@ class GoogleAuth:
     def hide(self, *secrets: str) -> None:
         self.hidden += [s for s in secrets if isinstance(s, str) and s and s not in self.hidden]
 
-    def scrub(self, text: str) -> str:
+    def scrub(self, text: str, urls: bool = False) -> str:
         own = ([self.token] if self.token else []) + self.hidden
         if self.key is not None:
             own += [str(self.key.get(k)) for k in ('private_key', 'private_key_id') if self.key.get(k)]
         for secret in own:
             text = text.replace(secret, MASK)
-        return text[:ERROR_LIMIT]
+        return (URL.sub(MASK, text) if urls else text)[:ERROR_LIMIT]
 
     def drop(self) -> None:
         self.token = None
@@ -227,4 +251,5 @@ class GoogleAuth:
         if e.code == 429:
             return GoogleError(429, f'the {what} quota is used up for now (HTTP 429)')
         reason = f'{what} HTTP {e.code}'
-        return GoogleError(e.code, f'{reason}: {said.rstrip(".")}' if said else reason, reason)
+        named = tuple(self.scrub(v, urls=True) for v in field_violations(e.body)) if e.code == 400 else None
+        return GoogleError(e.code, f'{reason}: {said.rstrip(".")}' if said else reason, reason, violations=named)

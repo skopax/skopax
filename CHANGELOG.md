@@ -2,6 +2,19 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.9.8 (2026-12-15)
+
+### Fixed
+
+- A card that fired again after an investigation, with another card posted on its business route in the last hour, started a loop of empty runs: the plan picked it but the claim refused it, so every pass recorded a skipped run with no cards and started the next one at once (hundreds of runs in seconds), and the business route held the card for its whole wait. The claim now takes an investigated card that nobody has taken or resolved, so the card is investigated once as intended and put back as investigated when the run ends or fails, unless it was pushed again meanwhile (escalated, or reopened and pushed), when it is released as untriaged like any card the system resets. Such a card, Critical ones too, is run at most once in 60 minutes. A run that claims no card is no longer recorded, writes no activity and starts no further run.
+- The daily self-review no longer counts skipped runs among the runs it reads: they are counted apart (`runs.skipped`), so old skipped rows do not hide real runs from its 2000-run read limit, and the review is told when the numbers cover only the newest runs.
+
+### Changed
+
+- The card tool opens a card from a key prefix when exactly one open or closed card starts with it, and the answer names the key it opened (`openedKey`); when several do, the error lists up to 3 of them, each marked open or closed, before the guidance. The self-review keeps 400 characters of a tool error instead of 220.
+- The crashes tool names the fields Google lists in a 400 answer (error details, field violations, at most 3), after `Crashlytics HTTP 400`. Without any, it says that Google did not name the argument and lists the values sent and the window that failed, never the Firebase app id, project number or URL (they are masked in every error of the tool).
+- The group tool names every child that is not open in one error, with when it stopped firing and whether it was resolved; a parent that is not open is described the same way.
+
 ## 0.9.7 (2026-12-14)
 
 0.9.6 was tagged but never released: its image failed the vulnerability scan because the base still carried libc6 2.41-12+deb13u5. 0.9.7 holds the same changes on a base with the fixed libc6.

@@ -655,3 +655,110 @@ class Ctx:
 
     def open_cards(self, plugin_wide: bool = False) -> list[dict]:
         return []
+
+
+def compare_fails(body: str):
+    def answer(query, body_):
+        if query['filter.interval.end_time'] == [iso(NOW - 7 * 86400)]:
+            raise HttpError(400, path(ANDROID, 'topIssues'), body)
+        return issues(query, body_)
+    return answer
+
+
+def violations_body(rows) -> str:
+    return json.dumps({'error': {'code': 400, 'message': 'Request contains an invalid argument.', 'status': 'INVALID_ARGUMENT', 'details': [{'fieldViolations': rows}]}})
+
+
+def test_a_400_with_field_violations_names_them_and_never_the_app_id_project_number_or_url(store: Store):
+    # given
+    rows = [{'field': 'filter.version.display_names', 'description': f'unknown version for {ANDROID} in project 123456789012, see https://console.example.com/help?x=1'}, {'field': 'page_size', 'description': 'too large'}]
+    b = crash_box(store, google({('GET', path(ANDROID, 'topIssues')): HttpError(400, path(ANDROID, 'topIssues'), violations_body(rows))}))
+
+    # when
+    text, err = call(b, app='android', version='4.12.0 (4120)')
+
+    # then
+    assert err and text.startswith('Crashlytics HTTP 400: Google rejected the request: filter.version.display_names: unknown version for ')
+    assert text.endswith('; page_size: too large')
+    assert 'did not name' not in text
+    assert ANDROID not in text and '123456789012' not in text and 'https://' not in text and 'googleapis' not in text
+
+
+def test_a_400_without_a_named_argument_lists_the_values_sent_and_the_window_and_never_guesses(store: Store):
+    # given
+    bare = json.dumps({'error': {'code': 400, 'message': 'Request contains an invalid argument.', 'status': 'INVALID_ARGUMENT'}})
+    b = crash_box(store, google({('GET', path(ANDROID, 'topIssues')): HttpError(400, path(ANDROID, 'topIssues'), bare)}))
+
+    # when
+    full, full_err = call(b, app='android', report='issues', hours=2, version='4.12.0 (4120)', issue='a1b2c3d4e5f6a7b8', types=['FATAL', 'ANR'], limit=5)
+    plain, plain_err = call(b, app='android')
+
+    # then
+    assert full_err and full == (f'Crashlytics HTTP 400: Google did not name the argument; sent: app android, report issues, from {iso(NOW - 7200)} to {iso(NOW)}, version 4.12.0 (4120), '
+                                 'issue a1b2c3d4e5f6a7b8, types FATAL/ANR, limit 5')
+    assert plain_err and plain == f'Crashlytics HTTP 400: Google did not name the argument; sent: app android, report issues, from {iso(NOW - 3600)} to {iso(NOW)}, limit 10'
+    assert ANDROID not in full + plain and '123456789012' not in full + plain and 'https://' not in full + plain
+
+
+def test_a_400_on_the_compare_window_names_that_window(store: Store):
+    # given
+    bare = json.dumps({'error': {'message': 'Request contains an invalid argument.', 'status': 'INVALID_ARGUMENT'}})
+    b = crash_box(store, google({('GET', path(ANDROID, 'topIssues')): compare_fails(bare)}))
+
+    # when
+    text, err = call(b, app='android', compare='week')
+
+    # then
+    assert err and f'from {iso(NOW - 3600 - 7 * 86400)} to {iso(NOW - 7 * 86400)}' in text and f'to {iso(NOW)}' not in text and text.endswith('limit 50')
+
+
+def test_a_broken_key_or_a_refused_key_is_not_a_400_that_names_no_argument(store: Store):
+    # given
+    broken = crash_box(store, google(), instances={'main': VALUES | {'credentials': BROKEN_KEY}})
+    refused = crash_box(store, Google(token=HttpError(400, TOKEN_URL, '{"error": "invalid_grant"}')))
+
+    # when
+    first = call(broken, app='android')
+    second = call(refused, app='android')
+
+    # then
+    assert first[1] and 'did not name' not in first[0] and second[1] and 'did not name' not in second[0]
+
+
+@pytest.mark.parametrize('secret', [ANDROID, quote(ANDROID, safe=''), '123456789012', 'https://console.example.com/project/123456789012/crashlytics'])
+@pytest.mark.parametrize('pad', [150, 155, 159, 163, 168])
+def test_an_id_number_or_url_on_the_cut_of_a_violation_never_survives_in_part(store: Store, secret, pad):
+    # given
+    row = {'field': 'filter.version.display_names', 'description': 'x' * pad + ' ' + secret + ' tail'}
+    b = crash_box(store, google({('GET', path(ANDROID, 'topIssues')): HttpError(400, path(ANDROID, 'topIssues'), violations_body([row]))}))
+
+    # when
+    text, err = call(b, app='android')
+
+    # then
+    shown = text.replace('x', '')
+    assert err and '1:123456' not in shown and '1%3A123456' not in shown and 'a1b2c3d4' not in shown and '12345678' not in shown and 'https:' not in shown and 'console.example' not in shown
+
+
+@pytest.mark.parametrize('code', [403, 404, 500])
+def test_a_message_that_echoes_the_project_path_never_shows_the_ids(store: Store, code):
+    # given
+    echo = json.dumps({'error': {'message': f'Requested entity was not found: projects/123456789012/apps/{quote(ANDROID, safe="")}/reports/topIssues {ANDROID}', 'status': 'NOT_FOUND'}})
+    b = crash_box(store, google({('GET', path(ANDROID, 'topIssues')): HttpError(code, path(ANDROID, 'topIssues'), echo)}))
+
+    # when
+    text, err = call(b, app='android')
+
+    # then
+    assert err and '123456789012' not in text and 'a1b2c3d4e5f60718' not in text and '1%3A' not in text
+
+
+def test_a_very_short_project_number_does_not_mask_digits_of_an_error(store: Store):
+    # given
+    auth = GoogleAuth(KEY, google(), lambda: NOW, SCOPES)
+
+    # when
+    Crashlytics(auth, '1:5:android:abcdef')
+
+    # then
+    assert auth.scrub('HTTP 500 for 1:5:android:abcdef') == 'HTTP 500 for ***'

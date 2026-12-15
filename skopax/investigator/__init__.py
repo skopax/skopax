@@ -687,6 +687,7 @@ class Investigator:
             return None
         day, run_id, mode = clock.day(now), new_id(), self.mode
         keys = [c['key'] for c in cards]
+        picked = list(keys)
         ask = str(action.get('text') or '') if action and action.get('type') == 'ask' else ''
         slack_ask = bool(ask) and action.get('source') == 'slack'
         chat_ask = bool(ask) and action.get('source') == 'chat'
@@ -703,14 +704,19 @@ class Investigator:
         trace = tracing.Handle(None, None, None)
         with self._lock:
             self._runs[run_id] = {'claimed': claimed, 'action': action, 'lease': lease or (LEASE_ID, self.owner)}
+        unclaimed = False
         try:
-            trace = self._trace(run_id, trigger, keys, mode, action, ask, self.run_route(quick or bool(review), chat_ask, bool(ask or report_id), cards)[0])
             if mode == 'live' and action is None:
                 for k in keys:
                     if self.store.claim_card(k, run_id):
                         claimed.append(k)
                 keys = list(claimed)
                 cards = [c for c in cards if c['key'] in keys]
+                if not claimed:
+                    unclaimed = True
+                    log.info('no run: none of the %d picked cards could be claimed', len(picked))
+                    return None
+            trace = self._trace(run_id, trigger, keys, mode, action, ask, self.run_route(quick or bool(review), chat_ask, bool(ask or report_id), cards)[0])
             report = self.store.deploy_report(report_id) if report_id else None
             cards = self._with_history(self._with_verdicts(cards))
             provider, used_model, fallback, use, card_fallback = self.run_route(quick or bool(review), chat_ask, bool(ask or report), cards)
@@ -815,7 +821,8 @@ class Investigator:
             try:
                 with self._lock:
                     self._runs.pop(run_id, None)
-                done = self._finish(run_id, claimed, action, record is not None, toolbox, result, crash, mode, trace.trace, guarded)
+                if not unclaimed:
+                    done = self._finish(run_id, claimed, action, record is not None, toolbox, result, crash, mode, trace.trace, guarded)
             finally:
                 tracing.end(trace)
         log.info('investigation %s (%s, %s): %s, %d turns, %d tool calls, $%.2f', run_id, mode, ', '.join(keys), done['outcome'], done['turns'],
