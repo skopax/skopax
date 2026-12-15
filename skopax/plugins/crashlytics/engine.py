@@ -24,6 +24,7 @@ COMPARES = {'day': 86400, 'week': 7 * 86400}
 APP_ID = re.compile(r'1:(\d{1,20}):(android|ios):[0-9a-f]{6,40}')
 VERSION = re.compile(r'[^()]{1,60}\s+\([^()]{1,40}\)')
 ISSUE_ID = re.compile(r'[0-9a-f]{8,64}')
+PROJECT_DIGITS = 6
 MAX_HOURS = 168
 MAX_ROWS = 20
 ROWS = 10
@@ -59,6 +60,7 @@ class Crashlytics:
                 self.apps[name] = m.group(0)
             elif value:
                 self.invalid.append(name)
+        self.auth.hide(*self.apps.values(), *(quote(a, safe='') for a in self.apps.values()), *{p for p in map(self.project, self.apps) if len(p) >= PROJECT_DIGITS})
 
     def problem(self, app: str | None = None) -> str | None:
         bad = [a for a in self.invalid if app is None or a == app]
@@ -147,9 +149,36 @@ def sized(filters: list[tuple[str, str]], n: int) -> list[tuple[str, str]]:
     return [('page_size', str(n)) if k == 'page_size' else (k, v) for k, v in filters]
 
 
+def sent_values(req: dict, filters: list[tuple[str, str]], start: float, end: float) -> str:
+    named = {}
+    for k, v in filters:
+        named.setdefault(k, []).append(v)
+    parts = [f"app {req['app']}", f"report {req['report']}", f'from {iso(start)} to {iso(end)}']
+    for label_, field in (('version', 'filter.version.display_names'), ('issue', 'filter.issue.id')):
+        if field in named:
+            parts.append(f"{label_} {' '.join(named[field])}")
+    if 'filter.issue.error_types' in named:
+        parts.append(f"types {'/'.join(named['filter.issue.error_types'])}")
+    parts.append(f"limit {named['page_size'][0]}")
+    return ', '.join(parts)
+
+
+def rejected(e: GoogleError, req: dict, filters: list[tuple[str, str]], start: float, end: float) -> ReadError:
+    if e.violations:
+        return ReadError(400, 'Crashlytics HTTP 400: Google rejected the request: ' + '; '.join(e.violations))
+    return ReadError(400, 'Crashlytics HTTP 400: Google did not name the argument; sent: ' + sent_values(req, filters, start, end))
+
+
 def read(cl: Crashlytics, req: dict, now: float) -> dict:
-    answers = [cl.report(req['app'], req['api'], (req['filters'] if i == 0 else sized(req['filters'], COMPARE_ROWS)) + interval(start, end))
-               for i, (_, start, end) in enumerate(req['windows'])]
+    answers = []
+    for i, (_, start, end) in enumerate(req['windows']):
+        filters = req['filters'] if i == 0 else sized(req['filters'], COMPARE_ROWS)
+        try:
+            answers.append(cl.report(req['app'], req['api'], filters + interval(start, end)))
+        except GoogleError as e:
+            if e.status == 400 and e.violations is not None and not e.key_refused:
+                raise rejected(e, req, filters, start, end) from None
+            raise
     rows, keys = [], {}
     for group in answers[0].get('groups') or []:
         key, row = label(group, req['report'])

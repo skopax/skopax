@@ -251,7 +251,7 @@ READ_TOOLS = [
                                           f'and the last {JIRA_COMMENTS} comments, newest first (author display name, created in UTC, text cut at {JIRA_COMMENT_LIMIT} characters), with the issue\'s comment count. '
                                           'Emails, phone numbers, IBANs, card and identity numbers and tokens in the text are masked. A ticket key must be looked up here before triage progress can use it.',
      'input_schema': schema({'key': STR}, ['key'])},
-    {'name': 'card', 'description': 'Read any {product} card by key (state, numbers, triage, note, links, its Slack post text and post with their screenshots); take the key from open_cards, past_cards or find_similar; never guess it.',
+    {'name': 'card', 'description': 'Read any {product} card by key (state, numbers, triage, note, links, its Slack post text and post with their screenshots); take the key from open_cards, past_cards or find_similar; never guess it. A key prefix that matches exactly one open or closed card opens it (the answer carries openedKey); a prefix that matches several lists them.',
      'input_schema': schema({'key': STR}, ['key'])},
     {'name': 'open_cards', 'description': 'List the open, unmuted {product} cards (key, severity, service, triage, parent), for grouping same-cause cards.',
      'input_schema': schema({}, [])},
@@ -682,7 +682,9 @@ WRITE_NAMES = frozenset(name for name, spec in CORE.items() if spec.kind == 'wri
 KEY_PREFIX_MIN = 40
 LIVE_KEYS_SHOWN = 3
 LIVE_KEY_PARTS = 2
-KEYS_ERROR_ROOM = ERROR_LIMIT + LIVE_KEYS_SHOWN * (ABSORB_KEY_CUT + 3) + 200
+KEYS_ERROR_ROOM = ERROR_LIMIT + LIVE_KEYS_SHOWN * (ABSORB_KEY_CUT + 13) + 200
+KEY_MATCHES_SCANNED = LIVE_KEYS_SHOWN + 1
+KEYS_UNREAD = '; keys that start with it could not be looked up in time, so a card with a longer key may exist: ask again before you say there is none'
 TICKET_POINTS = (1, 2, 3, 5, 8, 13, 21)
 TICKET_TITLE_LIMIT = 200
 TICKET_DESCRIPTION_LIMIT = 4000
@@ -1709,17 +1711,34 @@ class Toolbox:
             out['slackDraft'] = with_shots({k: card['slackDraft'].get(k) for k in ('text', 'by', 'at')}, card['slackDraft'])
         return out
 
+    @staticmethod
+    def _prefixable(key: str) -> bool:
+        return len(key) >= KEY_PREFIX_MIN or key.count('|') >= LIVE_KEY_PARTS
+
     def _live_near(self, key: str) -> list[str]:
-        if len(key) < KEY_PREFIX_MIN and key.count('|') < LIVE_KEY_PARTS:
+        if not self._prefixable(key):
             return []
         return [k for k in self.store.keys_near(key, KEY_PREFIX_MIN) if k != key and self._card(k).get('status') == 'open'][:LIVE_KEYS_SHOWN]
 
     def _closed_card(self, key: str, asked: str) -> dict:
         past = self.store.last_past_card(key)
         if past is None:
-            near = [] if history.CARD_NUMBER.match(asked) else self._live_near(key)
-            said = f'; open cards with a close key: {group_keys(near)}' if near else ''
-            refused = ToolError(f'no card {asked if history.CARD_NUMBER.match(asked) else shown_key(asked)}: no open card and no closed one has that key or number; take a key from open_cards, past_cards or find_similar{said}')
+            number = bool(history.CARD_NUMBER.match(asked))
+            starting, near, unread = [], [], False
+            try:
+                starting = [] if number or not self._prefixable(key) else self.store.keys_starting(key, KEY_MATCHES_SCANNED)
+                near = [] if number or starting else self._live_near(key)
+            except PyMongoError as e:
+                log.warning('close card keys not looked up: %s', error_kind(e))
+                unread = True
+            if len(starting) == 1:
+                return self._t_card({'key': starting[0][0]}) | {'askedKey': asked, 'openedKey': starting[0][0]}
+            if len(starting) > 1:
+                marked = ' ; '.join(f"{redact_text(k, ABSORB_KEY_CUT)} ({'open' if opened else 'closed'})" for k, opened in starting[:LIVE_KEYS_SHOWN])
+                said = f"; close keys: {marked}{' ; and more' if len(starting) > LIVE_KEYS_SHOWN else ''}"
+            else:
+                said = KEYS_UNREAD if unread else f'; open cards with a close key: {group_keys(near)}' if near else ''
+            refused = ToolError(f'no card {asked if number else shown_key(asked)}: no open card and no closed one has that key or number{said}; take a key from open_cards, past_cards or find_similar')
             refused.room = KEYS_ERROR_ROOM
             raise refused
         out = {'key': key, 'num': past.get('num') or self.store.card_numbers([key]).get(key), 'closed': True,
@@ -1945,10 +1964,14 @@ class Toolbox:
         if above and self._card(above).get('status') == 'open':
             return f'. it is merged under another open card: group under {self._open_parent(above)} instead'
         if host.get('status') != 'open':
-            return '. it is not open: pick an open parent'
+            return f". it is not open ({self._closed_state(str(host.get('key') or ''), host)}): pick an open parent"
         if not investigated:
             return '. it is not investigated yet and was not posted: pick one of the parents listed at the end, or leave the cards for the run of that card'
         return '' if caused else '. it belongs to another service: add cause naming the shared cause, or pick one of the parents listed at the end'
+
+    def _closed_state(self, key: str, card: dict) -> str:
+        at = card.get('clearedAt')
+        return 'stopped firing' + (f' at {at}' if at else '') + (', resolved' if self.triaged.get(key, card.get('triage')) == 'handled' else '')
 
     @staticmethod
     def _roomy(text: str) -> ToolError:
@@ -2428,9 +2451,10 @@ class Toolbox:
         unknown = [c for c, kid in zip(children, kids) if not kid]
         if unknown:
             raise ToolError(f"no card {', '.join(shown_key(c) for c in unknown)}: name children by the key of an open card")
-        for c, kid in zip(children, kids):
-            if kid.get('status') != 'open':
-                raise ToolError(f'{c} is not open')
+        closed = [f'{redact_text(c, ABSORB_KEY_CUT)} {self._closed_state(c, kid)}' for c, kid in zip(children, kids) if kid.get('status') != 'open']
+        if closed:
+            more = len(closed) - ABSORB_KEYS_SHOWN
+            raise self._roomy('only open cards can be grouped: ' + '; '.join(closed[:ABSORB_KEYS_SHOWN]) + (f'; and {more} more' if more > 0 else ''))
         above = host.get('parent')
         if above and above != parent and self._card(above).get('status') == 'open':
             if above in children:

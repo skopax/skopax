@@ -255,6 +255,29 @@ def test_a_failure_before_the_run_still_releases_the_claimed_cards(store: Store,
     assert 'triage' not in store.anomaly(KEY)
 
 
+def test_a_crash_while_claiming_releases_the_cards_already_claimed_and_records_nothing(store: Store, monkeypatch):
+    # given
+    other = 'log|b|ERROR|y'
+    seed(store, anomaly(KEY, sev='crit', firstSeen=iso(NOW - 600)), anomaly(other, firstSeen=iso(NOW - 600)))
+    inv = investigator(store, [])
+    claim = store.claim_card
+
+    def claim_then_crash(key, run_id):
+        if key == other:
+            raise RuntimeError('mongo down')
+        return claim(key, run_id)
+
+    monkeypatch.setattr(store, 'claim_card', claim_then_crash)
+
+    # when
+    with pytest.raises(RuntimeError):
+        inv.run_once(NOW)
+
+    # then
+    assert 'triage' not in store.anomaly(KEY) and 'triage' not in store.anomaly(other)
+    assert store.list_investigations(None, 5) == [] and inv._runs == {}
+
+
 def test_a_failure_after_the_action_is_taken_fails_the_action(store: Store, monkeypatch):
     # given
     seed(store, anomaly(KEY, triage='handled', firstSeen=iso(NOW - 600)), history=[])

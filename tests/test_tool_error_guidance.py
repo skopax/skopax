@@ -1,6 +1,6 @@
 import pytest
 
-from tests.test_incident_group import BFF, CAUSE, FRESH, PARENT, SOAP, TRACKHUB, box, seeded
+from tests.test_incident_group import BFF, CAUSE, FRESH, OTHER, PARENT, SOAP, TRACKHUB, box, seeded
 from tests.test_investigator_tools import KEY, box as tool_box, jira_box, seeded as card_seeded
 from tests.test_past_cards import DAY, KEY as PAST_KEY, ago, past
 from tests.test_tool_inputs import report_box
@@ -258,6 +258,48 @@ def test_a_closed_parent_outside_the_run_says_to_pick_an_open_one(store: Store):
 
     # then
     assert failed and 'is not open' in out and 'pick an open parent' in out, out
+
+
+def test_a_closed_parent_says_when_it_stopped_firing_and_whether_it_was_resolved(store: Store):
+    # given
+    seeded(store, status='cleared', clearedAt='2026-11-20T09:30:00Z', triage='handled')
+    b = box(store, keys=(TRACKHUB,))
+
+    # when
+    out, failed = b.call('group', {'parent': PARENT, 'children': [TRACKHUB]})
+
+    # then
+    assert failed and 'it is not open (stopped firing at 2026-11-20T09:30:00Z, resolved)' in out and 'pick an open parent' in out, out
+
+
+def test_every_child_that_is_not_open_is_named_with_its_state_in_one_error(store: Store):
+    # given
+    seeded(store)
+    store.anomalies.update_one({'_id': SOAP}, {'$set': {'status': 'cleared', 'clearedAt': '2026-11-20T09:30:00Z', 'triage': 'handled'}})
+    store.anomalies.update_one({'_id': BFF}, {'$set': {'status': 'cleared', 'clearedAt': '2026-11-21T10:00:00Z', 'triage': 'dived'}})
+    store.anomalies.update_one({'_id': OTHER}, {'$set': {'status': 'cleared'}})
+    b = box(store, keys=(TRACKHUB, SOAP, BFF, OTHER))
+
+    # when
+    out, failed = b.call('group', {'parent': PARENT, 'children': [TRACKHUB, SOAP, BFF, OTHER]})
+
+    # then
+    assert failed
+    assert out == (f'only open cards can be grouped: {SOAP} stopped firing at 2026-11-20T09:30:00Z, resolved; {BFF} stopped firing at 2026-11-21T10:00:00Z; {OTHER} stopped firing'), out
+    assert store.anomaly(TRACKHUB).get('parent') is None and store.anomaly(SOAP).get('parent') is None
+
+
+def test_a_single_closed_child_gets_the_same_error(store: Store):
+    # given
+    seeded(store)
+    store.anomalies.update_one({'_id': SOAP}, {'$set': {'status': 'cleared', 'clearedAt': '2026-11-20T09:30:00Z'}})
+    b = box(store, keys=(TRACKHUB, SOAP))
+
+    # when
+    out, failed = b.call('group', {'parent': PARENT, 'children': [SOAP]})
+
+    # then
+    assert failed and out == f'only open cards can be grouped: {SOAP} stopped firing at 2026-11-20T09:30:00Z', out
 
 
 def test_the_triage_progress_refusal_without_a_ticket_says_what_to_pass_or_do_instead(store: Store):

@@ -204,11 +204,12 @@ def test_the_card_tool_names_live_close_keys_for_a_key_it_never_saw(store: Store
     b = box(store, keys=(live,))
 
     # when
-    out, failed = b.call('card', {'key': 'alert|checkout-service|HighLatency'})
+    out, failed = b.call('card', {'key': live + '|ghost'})
     nothing, nothing_failed = b.call('card', {'key': 'alert|cart-service|Down'})
 
     # then
     assert failed and 'open cards with a close key' in out and live in out, out
+    assert out.index(live) < out.index('take a key from open_cards, past_cards or find_similar'), out
     assert nothing_failed and 'close key' not in nothing, nothing
 
 
@@ -287,17 +288,17 @@ def test_a_bare_type_prefix_as_parent_still_names_the_parents_this_run_can_use(s
     assert failed and 'parents this run can use' in out and TRACKHUB in out.split('parents this run can use')[1], out
 
 
-def test_the_card_tool_never_names_a_cleared_card_as_a_live_key(store: Store):
+def test_the_card_tool_lists_cleared_cards_as_closed_close_keys_and_never_as_open_ones(store: Store):
     # given
-    gone, cleared = 'alert|checkout-service|HighLatency', 'alert|checkout-service|HighLatency|pod-b'
-    store.save_state(state(anomaly(cleared, status='cleared')), None)
+    gone, cleared, other = 'alert|checkout-service|HighLatency', 'alert|checkout-service|HighLatency|pod-b', 'alert|checkout-service|HighLatency|pod-c'
+    store.save_state(state(anomaly(cleared, status='cleared'), anomaly(other, status='cleared')), None)
     b = box(store, keys=())
 
     # when
     out, failed = b.call('card', {'key': gone})
 
     # then
-    assert failed and 'close key' not in out and cleared not in out, out
+    assert failed and f'{cleared} (closed)' in out and f'{other} (closed)' in out and '(open)' not in out and 'open cards with a close key' not in out, out
 
 
 def test_the_slack_update_hint_names_only_run_cards_with_no_post_yet(store: Store):
@@ -325,3 +326,170 @@ def test_the_github_nearest_directory_hint_reaches_the_model_through_the_run_too
 
     # then
     assert failed and 'not a file' in out and 'src/checkout/module_00.py' in out and 'src/checkout/module_19.py' not in out, out
+
+
+BASE = 'alert|checkout-service|HighLatency'
+
+
+def past(store: Store, key: str, num: int = 39, **extra) -> None:
+    store.card_history.insert_one({'_id': history.doc_id(key, '2026-11-20T08:00:00Z'), 'key': key, 'num': num, 'firstSeen': '2026-11-20T08:00:00Z',
+                                   'lastSeen': '2026-11-20T09:00:00Z', 'clearedAt': '2026-11-20T09:30:00Z', 'outcome': 'cleared'} | extra)
+
+
+def test_a_key_prefix_that_matches_one_open_card_opens_it_and_says_which_key_it_opened(store: Store):
+    # given
+    live = f'{BASE}|pod-a'
+    store.save_state(state(anomaly(live, num=40)), None)
+    b = box(store, keys=(live,))
+
+    # when
+    out, failed = b.call('card', {'key': BASE})
+    exact, exact_failed = b.call('card', {'key': live})
+
+    # then
+    assert not failed, out
+    found = json.loads(out)
+    assert found['key'] == live and found['openedKey'] == live and found['askedKey'] == BASE
+    assert not exact_failed and 'openedKey' not in json.loads(exact)
+
+
+def test_a_key_prefix_that_matches_one_closed_card_opens_its_history_row(store: Store):
+    # given
+    gone = f'{BASE}|pod-z'
+    past(store, gone)
+    store.save_state(state(anomaly('log|cart-service|ERROR|x')), None)
+    b = box(store, keys=())
+
+    # when
+    out, failed = b.call('card', {'key': BASE})
+
+    # then
+    assert not failed, out
+    found = json.loads(out)
+    assert found['closed'] is True and found['key'] == gone and found['openedKey'] == gone and found['askedKey'] == BASE and found['num'] == 39
+
+
+def test_a_key_prefix_that_matches_one_open_and_one_closed_card_opens_nothing_and_lists_both_open_first_before_the_guidance(store: Store):
+    # given
+    live, gone = f'{BASE}|pod-b', f'{BASE}|pod-a'
+    store.save_state(state(anomaly(live)), None)
+    past(store, gone)
+    b = box(store, keys=(live,))
+
+    # when
+    out, failed = b.call('card', {'key': BASE})
+
+    # then
+    assert failed and 'openedKey' not in out
+    assert f'{live} (open)' in out and f'{gone} (closed)' in out, out
+    assert out.index(f'{live} (open)') < out.index(f'{gone} (closed)') < out.index('take a key from open_cards, past_cards or find_similar'), out
+
+
+def test_a_cleared_card_on_the_page_counts_as_closed_and_up_to_three_close_keys_are_listed(store: Store):
+    # given
+    cleared, a, b_, c = (f'{BASE}|pod-{x}' for x in 'dabc')
+    store.save_state(state(anomaly(cleared, status='cleared'), anomaly(a), anomaly(b_)), None)
+    past(store, c)
+    b = box(store, keys=())
+
+    # when
+    out, failed = b.call('card', {'key': BASE})
+
+    # then
+    assert failed and out.count(' (open)') == 2 and out.count(' (closed)') == 1, out
+    assert out.index(' (open)') < out.index(' (closed)')
+
+
+def test_the_prefix_is_matched_as_text_and_only_from_the_start(store: Store):
+    # given
+    live = f'{BASE}|pod-a'
+    store.save_state(state(anomaly(live), anomaly(f'x|{BASE}|pod-q')), None)
+    b = box(store, keys=())
+
+    # when
+    wild, wild_failed = b.call('card', {'key': 'alert|checkout-service|.*'})
+    middle, middle_failed = b.call('card', {'key': 'checkout-service|HighLatency'})
+
+    # then
+    assert wild_failed and 'openedKey' not in wild and live not in wild, wild
+    assert middle_failed and 'openedKey' not in middle and live not in middle, middle
+
+
+def test_a_short_text_or_a_card_number_never_opens_a_card_by_prefix(store: Store):
+    # given
+    store.save_state(state(anomaly(f'{BASE}|pod-a', num=40)), None)
+    b = box(store, keys=())
+
+    # when
+    short, short_failed = b.call('card', {'key': 'alert|check'})
+    number, number_failed = b.call('card', {'key': '#41'})
+
+    # then
+    assert short_failed and 'openedKey' not in short and number_failed and 'openedKey' not in number
+
+
+def test_an_exact_key_wins_over_longer_keys_that_start_with_it(store: Store):
+    # given
+    store.save_state(state(anomaly(BASE, num=40), anomaly(f'{BASE}|pod-a', num=41)), None)
+    b = box(store, keys=())
+
+    # when
+    out, failed = b.call('card', {'key': BASE})
+
+    # then
+    assert not failed and json.loads(out)['key'] == BASE and 'openedKey' not in json.loads(out)
+
+
+@pytest.mark.parametrize('text', ['alert|checkout-service|' + 'x' * 300, 'alert|checkout-service|High\x00Latency', 'alert|checkout-service|High\nLatency'])
+def test_a_prefix_that_is_too_long_or_holds_a_control_character_is_no_match_and_gets_the_plain_error(store: Store, text):
+    # given
+    store.save_state(state(anomaly(f'{BASE}|pod-a')), None)
+    b = box(store, keys=())
+
+    # when
+    out, failed = b.call('card', {'key': text})
+
+    # then
+    assert failed and out.startswith('no card ') and 'openedKey' not in out and 'close keys' not in out
+
+
+def test_a_database_timeout_in_the_prefix_lookup_is_told_and_not_given_as_no_such_card(store: Store, monkeypatch):
+    # given
+    from pymongo.errors import ExecutionTimeout
+    store.save_state(state(anomaly(f'{BASE}|pod-a')), None)
+    b = box(store, keys=())
+    real = store.anomalies.find
+
+    def slow(*args, **kwargs):
+        if kwargs.get('max_time_ms') or '$regex' in str(args[:1]):
+            raise ExecutionTimeout('operation exceeded time limit')
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(store.anomalies, 'find', slow)
+
+    # when
+    out, failed = b.call('card', {'key': BASE})
+
+    # then
+    assert failed and out.startswith('no card ') and 'openedKey' not in out and 'could not be looked up in time' in out and 'may exist' in out
+
+
+def test_all_the_prefix_queries_share_one_time_budget(store: Store, monkeypatch):
+    # given
+    from skopax import store as store_module
+    store.save_state(state(anomaly(f'{BASE}|pod-a')), None)
+    past(store, f'{BASE}|pod-z')
+    seen = []
+    real = store.anomalies.find
+
+    def watch(*args, **kwargs):
+        seen.append(kwargs.get('max_time_ms'))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(store.anomalies, 'find', watch)
+
+    # when
+    store.keys_starting(BASE, 4)
+
+    # then
+    assert seen and all(0 < ms <= store_module.NAMING_MAX_MS for ms in seen) and seen[-1] <= seen[0]

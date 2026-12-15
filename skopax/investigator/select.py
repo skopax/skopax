@@ -160,6 +160,10 @@ def rerunnable(card: dict) -> bool:
     return refired(card) and not card.get('muted') and (not card.get('triage') or card.get('triagedBy') in (None, '') + BY_SYSTEM)
 
 
+def claimable(card: dict) -> bool:
+    return card.get('triage') in (None, '') or (card.get('triage') == 'dived' and card.get('triagedBy') in (None, '') + BY_SYSTEM)
+
+
 def plan(state: dict, mode: str, runs: list[dict], now: float, limit: int, cooldown_s: float = REFIRE_COOLDOWN_S, since: float | None = None,
          fold: Callable[[dict], bool] | None = None) -> tuple[list[dict], frozenset[str]]:
     by_key = {a['key']: a for a in state.get('anomalies') or []}
@@ -174,7 +178,9 @@ def plan(state: dict, mode: str, runs: list[dict], now: float, limit: int, coold
         catching = age > EVENT_WINDOW_S
         if a.get(ALREADY_ACTIVE) or age > CATCH_UP_S or (catching and (a.get('triage') or (since is not None and parse_iso(t) < since))):
             continue
-        if mode == 'live' and a.get('triage') and not (fold is not None and rerunnable(a) and fold(a)):
+        if mode == 'live' and a.get('triage') and not (fold is not None and rerunnable(a) and not recent_run(a, runs, now) and fold(a)):
+            continue
+        if mode == 'live' and not claimable(a):
             continue
         tried = [r for r in runs if key in (r.get('keys') or []) and (r.get('startedAt') or '') >= t and r.get('trigger') != 'slack']
         if any(r.get('outcome') == 'done' for r in tried):

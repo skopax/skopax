@@ -375,3 +375,66 @@ def test_a_refused_key_read_by_a_pass_or_a_tool_names_both_causes_and_test_still
     assert connection_test(lambda: (_ for _ in ()).throw(refused)).summary == msg('connection.rejected', status=400), 'Test keeps the credentials text (P5-C127)'
     assert access_card('ga', 'Google Analytics 4', 'web', 'the web property', refused)['label'] == (
         'Google Analytics 4 cannot read the web property: the service account is invalid or lacks the Viewer role')
+
+
+def bad_request(details) -> str:
+    return json.dumps({'error': {'code': 400, 'message': 'Request contains an invalid argument.', 'status': 'INVALID_ARGUMENT', 'details': details}})
+
+
+def refused_with(body: str) -> GoogleError:
+    g = GoogleAuth(KEY, Google({('GET', URL): HttpError(400, URL, body)}), lambda: NOW, SCOPES)
+    with pytest.raises(GoogleError) as e:
+        g.call('GET', URL, None, 'Crashlytics', 'no access')
+    return e.value
+
+
+def test_a_400_keeps_the_field_violations_googles_details_name_at_most_three_and_scrubbed():
+    # given
+    rows = [{'field': f'filter.field_{i}', 'description': f'value {i} is not allowed'} for i in range(5)]
+    rows[0]['description'] = 'x' * 190 + f' {ACCESS} tail'
+    body = bad_request([{'@type': 'type.googleapis.com/google.rpc.BadRequest', 'fieldViolations': rows}])
+
+    # when
+    error = refused_with(body)
+
+    # then
+    assert len(error.violations) == 3 and error.violations[1] == 'filter.field_1: value 1 is not allowed'
+    assert 'ya29' not in ' '.join(error.violations) and all(len(v) <= google_kit.ERROR_LIMIT for v in error.violations)
+    assert error.message == 'Crashlytics HTTP 400: Request contains an invalid argument' and error.reason == 'Crashlytics HTTP 400'
+
+
+@pytest.mark.parametrize('details', [None, 'text', 7, [], ['x', 3, None], [{'fieldViolations': 'x'}], [{'fieldViolations': [1, 'a', None]}], [{'fieldViolations': [{'field': 4, 'description': ['x']}]}], {'fieldViolations': [{'field': 'a'}]}])
+def test_a_400_with_any_other_details_shape_keeps_no_violation_and_does_not_fail(details):
+    # given
+    body = bad_request(details)
+
+    # when
+    error = refused_with(body)
+
+    # then
+    assert error.violations == () and error.status == 400
+
+
+def test_a_violation_with_only_a_field_or_only_a_description_is_still_named():
+    # given
+    body = bad_request([{'fieldViolations': [{'field': 'page_size'}, {'description': 'bad interval'}]}])
+
+    # when
+    error = refused_with(body)
+
+    # then
+    assert error.violations == ('page_size', 'bad interval')
+
+
+def test_only_a_400_from_an_api_read_carries_violations_and_a_refused_key_or_a_server_error_does_not():
+    # given
+    g, _, _ = auth([HttpError(404, URL, bad_request([{'fieldViolations': [{'field': 'a', 'description': 'b'}]}]))])
+
+    # when
+    with pytest.raises(GoogleError) as e:
+        g.call('GET', URL, None, 'Crashlytics', 'no access')
+
+    # then
+    assert e.value.violations is None
+    assert GoogleError(400, 'x').violations is None
+    assert GoogleError(400, 'x', violations=('a: b',)).named('part').violations == ('a: b',)

@@ -396,7 +396,7 @@ def test_every_distinct_tool_error_of_the_day_reaches_the_review_with_when_and_w
                                      'samples': ['no single GitLab project named ios under acme; give its full path', 'no single GitLab project named android under acme; give its full path',
                                                  'Missing: file 0', 'Missing: file 1']}
     assert errors['slack_send']['samples'] == ['this run read planted text in the gitlab_search answer'] and errors['slack_send']['runs'] == {'cards': 1}
-    assert len(errors['gitlab_blame']['samples'][0]) == 220
+    assert len(errors['gitlab_blame']['samples'][0]) == 400
     assert 'Tool errors:' in SYSTEM and 'every tool in runs.toolErrors' in SYSTEM and 'last <last>' in SYSTEM and 'lastTr' not in SYSTEM
 
 
@@ -545,3 +545,38 @@ def test_past_the_overall_limit_the_facts_fail_closed(monkeypatch):
     # then
     dumped = json.dumps(facts)
     assert MAILED not in dumped and 'ownLogs' not in dumped and 'message' not in dumped and redact.TIMEOUT_MARK in dumped
+
+
+def run_rows(count: int, outcome: str, newest: float, prefix: str, calls: list | None = None) -> list[dict]:
+    return [{'_id': f'{prefix}{i}', 'trigger': 'cards', 'startedAt': iso(newest - i), 'outcome': outcome, 'usd': 0.1 if outcome == 'done' else 0.0, 'keys': [] if outcome == 'skipped' else ['log|a|ERROR|x'],
+             'toolCalls': calls or []} for i in range(count)]
+
+
+def test_skipped_runs_are_counted_apart_and_do_not_use_up_the_read_limit(store: Store):
+    # given
+    seed(store)
+    store.investigations.insert_many(run_rows(2005, 'skipped', NOW - 10, 's') + run_rows(3, 'done', NOW - 4000, 'd', [{'name': 'kube'}]))
+
+    # when
+    runs = gather(store, {}, None, NOW)['runs']
+    week = store.tool_usage_runs(iso(NOW - 86400))
+
+    # then
+    assert runs['skipped'] == 2005 and 'readLimit' not in runs
+    assert runs['count'] == 5 and runs['outcomes'] == {'done': 5}
+    assert not [r for r in week if r['_id'].startswith('s')] and len(week) == 5
+
+
+def test_the_facts_say_when_the_runs_read_hit_the_limit_and_the_prompt_says_the_numbers_then_cover_the_newest_runs_only(store: Store):
+    # given
+    seed(store)
+    store.investigations.insert_many(run_rows(2000, 'done', NOW - 10, 'n'))
+
+    # when
+    runs = gather(store, {}, None, NOW)['runs']
+    short_day = runs_facts([{'outcome': 'done', 'trigger': 'cards'}])
+
+    # then
+    assert runs['readLimit'] == 2000 and runs['count'] == 2000
+    assert 'readLimit' not in short_day and short_day['skipped'] == 0
+    assert 'runs.readLimit' in SYSTEM and 'newest' in SYSTEM
