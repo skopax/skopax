@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-from skopax import incident, information, severity, tags, workhours
+from skopax import clock, incident, information, severity, tags, workhours
 from skopax.assign import plain_email
 from skopax.bounded import HOOK_TIMEOUT_S, Bound, TimedOut
 from skopax.cardposts import summary_body
@@ -119,6 +119,25 @@ def said(card: dict) -> str:
     return str((card.get('business') or {}).get('text') or '').strip()
 
 
+def when_text(at: float) -> str:
+    return f'{clock.date(at)} {clock.label(at)}'
+
+
+def earlier_line(card: dict) -> dict | None:
+    if not tags.earlier_sentence(card):
+        return None
+    since, at = stamp_of(card.get('firstSeen')), stamp_of(card['business'].get('at'))
+    until = stamp_of(card.get('clearedAt')) if card.get('status') == 'cleared' else None
+    text = (msg('routes.earlier_text', since=when_text(since), at=when_text(at)) if until is None
+            else msg('routes.earlier_text_stopped', since=when_text(since), until=when_text(until), at=when_text(at)))
+    return {'role': 'earlier', 'label': msg('routes.earlier'), 'text': text}
+
+
+def earlier_text(card: dict) -> dict[str, str]:
+    line = earlier_line(card)
+    return {'earlier': f"{line['label']}: {line['text']}"} if line else {}
+
+
 class Unread(dict):
     pass
 
@@ -140,7 +159,7 @@ def sent_texts(message: dict) -> dict[str, str]:
     kind_ = message.get('kind')
     if kind_ in ('action', 'info'):
         key = (message.get('card') or {}).get('key')
-        lines = [str(line.get('text') or '').strip() for line in message.get('lines') or [] if isinstance(line, dict)]
+        lines = [(f"{line.get('label')}: " if line.get('role') == 'earlier' else '') + str(line.get('text') or '').strip() for line in message.get('lines') or [] if isinstance(line, dict)]
         text = '\n'.join(line for line in lines if line)
         return {key: text} if key and text else {}
     if kind_ == 'card':
@@ -699,8 +718,10 @@ class Routes:
         why_line = [{'role': 'why', 'label': msg('routes.why'), 'text': why}] if why else []
         said_line = [{'role': 'info' if info else 'recommended', 'label': msg('routes.info' if info else 'routes.recommended'), 'text': unlinked(said(card))}]
         rows = [{'key': k.get('key'), 'text': unlinked(said(k)), 'page': page_of(k), 'number': number(k), 'link': card_url(base, k['key'], number(k)) if number(k) else ''} for k in list(kids)[:MAX_CARDS]]
+        earlier = earlier_line(card)
         return self._message('info' if info else 'action', msg('routes.title', label=label), card, mention, text=unlinked(said(card)), why=why,
-                             urgent=card.get('sev') == 'crit', teams=list(teams), kids=rows, lines=said_line + why_line if info else why_line + said_line)
+                             urgent=card.get('sev') == 'crit', teams=list(teams), kids=rows,
+                             lines=([earlier] if earlier else []) + (said_line + why_line if info else why_line + said_line), **earlier_text(card))
 
     def cards_message(self, cards: list[dict], mention: Iterable[str], label: str | None) -> dict:
         base = self._base()
@@ -711,7 +732,7 @@ class Routes:
         return self._message('card', title, shown[0], mention, text=rows[0]['what'], cards=rows, more=max(0, len(cards) - MAX_CARDS))
 
     def fixed_message(self, card: dict, label: str) -> dict:
-        return self._message('fixed', msg('routes.title_fixed', label=label), card, (), text=unlinked(said(card)))
+        return self._message('fixed', msg('routes.title_fixed', label=label), card, (), text=unlinked(said(card)), **earlier_text(card))
 
     def _target(self, route: Route):
         plugin = next((p for p in self.runtime.active() if p.id == route.plugin and p.outbound is not None), None)
@@ -826,6 +847,8 @@ class Routes:
         if not held:
             return self.attempt(route, message)
         text = msg('routes.bot_fixed_reply', text=message.get('text') or '', card=self.card_mark(card))
+        if message.get('earlier'):
+            text = f"{message['earlier']}\n\n{text}"
         answer = self.hook(route, 'reply', held[-1]['ref'], text)
         if answer.get('ok') is True:
             self._outcome(route, reason_of(answer))
@@ -887,11 +910,15 @@ class Routes:
         except Exception as e:
             log.warning('the retry of route %s for %s was not recorded: %s', row['route'], row['key'], kind(e))
 
+    @staticmethod
+    def kept_mark(row: dict | None) -> dict:
+        return {'earlier': True} if row and row.get('earlier') is True else {}
+
     def _missed(self, records: dict, route_id: str, link: str | None, key: str, reason: str, now: float) -> None:
         row = records.get((route_id, key))
         tries = (int(row.get('tries') or 0) if row and row.get('link') == link else 0) + 1
         gave_up = tries >= TRIES or isinstance(reason, Final)
-        self._save(records, {'route': route_id, 'key': key, 'link': link, 'tries': tries, 'due': now + wait_after(tries), 'reason': str(reason), 'at': epoch_iso(now), 'gaveUp': gave_up})
+        self._save(records, {'route': route_id, 'key': key, 'link': link, 'tries': tries, 'due': now + wait_after(tries), 'reason': str(reason), 'at': epoch_iso(now), 'gaveUp': gave_up} | self.kept_mark(row))
         if gave_up:
             log.warning('route %s gave up on %s after %d tries: %s', route_id, key, tries, reason)
 
@@ -899,7 +926,7 @@ class Routes:
         row = records.get((route_id, key))
         tries = int(row.get('tries') or 0) if row and row.get('link') == link else 0
         self._save(records, {'route': route_id, 'key': key, 'link': link, 'tries': tries, 'due': now if due is None else due, 'reason': reason, 'at': epoch_iso(now), 'gaveUp': False}
-                   | (mark or {}))
+                   | self.kept_mark(row) | (mark or {}))
 
     def wait_for_work(self, records: dict, route_id: str, link: str | None, card: dict, now: float, stopped: bool = False) -> bool:
         if not workhours.holds(card, now, self.settings):
@@ -1159,6 +1186,11 @@ class Routes:
         return (self.live() and not self.at_once(card) and not finished(card) and rerunnable(card) and begun is not None and now - begun < self.wait_s()
                 and self.after_post(route, card, now, pool) and self.pending(card, now))
 
+    def awaits_sentence(self, card: dict, now: float) -> bool:
+        if not tags.earlier_sentence(card) or card['business'].get('by') != tags.POD or not self.live():
+            return False
+        return now - stamp_of(card.get('firstSeen')) < self.wait_s() and self.pending(card, now)
+
     def fold(self, route: Route, card: dict, now: float, pool: dict, by: str) -> bool:
         host = self.earlier(route, card, now, pool) if route.business else None
         return host is not None and self.fold_into(route, card, host, now, by)
@@ -1277,7 +1309,8 @@ class Routes:
                 row = records.get((r.id, a['key'])) or {}
                 retrying = bool(row) and not row.get('gaveUp') and row.get('reason') != INVESTIGATING
                 awaited = r.business and bool(row) and not row.get('gaveUp') and row.get('reason') == INVESTIGATING
-                if (kept or (not r.business and self.carried(row))) and self.stopped(a):
+                sentence = r.business and row.get('earlier') is True and not row.get('gaveUp') and (row.get('reason') != INVESTIGATING or self.young(row, now))
+                if (kept or sentence or self.carried(row)) and self.stopped(a):
                     return (loud(a) and r.due(a | {'status': 'open'}, by_key) and not self.recent(group, r, a, now, days) and not self.kept_back(records, r.id, r.link, a, now)
                             and not self.capped(allowed, r.id, r.link, row, a['key'], now) and not self.wait_for_work(records, r.id, r.link, a, now, True))
                 if not (loud(a) and r.due(a, by_key) and (kept or retrying or awaited or self.fresh(since, r, a)) and not self.recent(group, r, a, now, days)
@@ -1290,6 +1323,9 @@ class Routes:
                         return False
                     if self.refiring(r, a, now, pool):
                         self._waits(records, r.id, r.link, a['key'], now, INVESTIGATING)
+                        return False
+                    if self.awaits_sentence(a, now):
+                        self._waits(records, r.id, r.link, a['key'], now, INVESTIGATING, mark={'earlier': True})
                         return False
                     first = self.same_pass(r, a, batch.get(r.id, []), pool)
                     if first is not None:
@@ -1309,7 +1345,7 @@ class Routes:
                     row = records.get((r.id, a['key'])) or {}
                     if row.get('reason') == INVESTIGATING and (not self.young(row, now) or a.get('muted') or a.get('triage') == 'handled' or a.get('status') not in ('open', 'cleared') or a.get('expired')):
                         self._done(records, [r.id], a['key'])
-                    elif row and row.get('reason') != INVESTIGATING and not row.get('gaveUp') and not r.due(a | {'status': 'open'} if self.carried(row) and self.stopped(a) else a, by_key):
+                    elif row and row.get('reason') != INVESTIGATING and not row.get('gaveUp') and not r.due(a | {'status': 'open'} if (self.carried(row) or row.get('earlier') is True) and self.stopped(a) else a, by_key):
                         self._done(records, [r.id], a['key'])
             def build(plain: set[str]):
                 return lambda a: (self.business_message(a, named(a, team_tags), mention, self.kids(a, cards), teams_of(a, team_tags)) if a['key'] in plain

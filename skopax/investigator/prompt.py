@@ -4,7 +4,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from urllib.parse import quote
 
-from skopax import brand, causes, clock, teamnotices
+from skopax import brand, causes, clock, tags, teamnotices
 from skopax.contract import Knowledge, OrgPack
 from skopax.engine import draft_current, parse_iso
 from skopax.history import HISTORY_LINE, HISTORY_TAIL, MACHINE, MUTE_KINDS, RESOLVE_KINDS, cut, kind_text, outcome_text, who_text
@@ -428,6 +428,15 @@ def history_lines(x: dict) -> list[str]:
     return [HISTORY_HEAD] + [history_line(r) for r in rows] if rows else []
 
 
+def earlier_firing_note(x: dict) -> str:
+    if not tags.earlier_sentence(x):
+        return ''
+    if tags.by_person(x['business'].get('by')):
+        return ' written by a person for an earlier firing; leave it as it is'
+    return (f" written at {flat(x['business']['at'])} (UTC): it describes an earlier firing, not this one; a card on a business team needs a new sentence for this firing, "
+            'written with tag (its team tag again, a new text and why)')
+
+
 def card_brief(x: dict, base: str, twin: dict | None = None) -> str:
     lines = [(f"- card #{x['num']}, " if x.get('num') else '- ') + f"key {shown_key(x['key'])}: {flat(x.get('svc'))} / {flat(x.get('label'))}" + (f" \u00b7 {flat(x['sub'])}" if x.get('sub') else '')
              + f", {flat(x.get('sev'))}, {flat(x.get('status'))}, first seen {flat(x.get('firstSeen'))} (UTC)"]
@@ -464,7 +473,7 @@ def card_brief(x: dict, base: str, twin: dict | None = None) -> str:
         on = ', '.join(f"{flat(t.get('id'))} (by {flat(t.get('by'))})" for t in x.get('tags') or [] if isinstance(t, dict))
         lines.append('  tags: ' + (on or 'none') + (f" \u00b7 removed by a person, leave off: {', '.join(flat(t) for t in x['tagsOff'])}" if x.get('tagsOff') else ''))
     if (x.get('business') or {}).get('text'):
-        lines.append(f"  business sentence ({flat(x['business'].get('by'))}): {x['business']['text']!r}")
+        lines.append(f"  business sentence ({flat(x['business'].get('by'))}){earlier_firing_note(x)}: {x['business']['text']!r}")
     held = draft_current(x)
     if held.get('text') and not str((x.get('slackPost') or {}).get('at') or '') >= str(held.get('at') or '~'):
         lines.append(f"  Slack post waiting or kept for a person on the card ({flat(held.get('by'))}): {held['text']!r}")

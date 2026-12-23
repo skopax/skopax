@@ -82,7 +82,7 @@ The example plug-ins are Apache-2.0, so you can copy them freely. The example ca
 
 Skopax is not published to a package index; only its images are. A plug-in in a repository of its own runs its tests against a clone of Skopax at the release it targets, next to the plug-in's folder. From the plug-in's folder:
 
-    git clone --branch v0.9.8 https://github.com/skopax/skopax ../skopax
+    git clone --branch v0.9.9 https://github.com/skopax/skopax ../skopax
     (cd ../skopax && uv sync --frozen)
     PYTHONPATH=../skopax:. ../skopax/.venv/bin/python -m pytest -q tests
 
@@ -94,7 +94,7 @@ The Skopax image is distroless, so it has no `pip` and no shell. Install the plu
 
 ```dockerfile
 ARG BASE_IMAGE=ghcr.io/skopax/skopax
-ARG SKOPAX_VERSION=0.9.8
+ARG SKOPAX_VERSION=0.9.9
 
 FROM python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS build
 
@@ -109,7 +109,7 @@ COPY --from=build /plugins /usr/local/lib/python3.15/site-packages/
 ```
 
 ```sh
-docker build --build-arg SKOPAX_VERSION=0.9.8 -t skopax-hello examples/hello-plugin
+docker build --build-arg SKOPAX_VERSION=0.9.9 -t skopax-hello examples/hello-plugin
 ```
 
 - `BASE_IMAGE` (default `ghcr.io/skopax/skopax`) names the Skopax image to build on, for example a mirror or your own registry. `SKOPAX_VERSION` (default: the current release) picks its tag.
@@ -330,8 +330,8 @@ A tool may return a picture for the model: a dict with `image` (`media_type` `im
 - `link(values)` (optional, only with `link_field`) answers the https address that identifies the route when it is not simply the value of `link_field`, such as a plug-in with two ways to send; Teams answers its webhook, or in bot mode the channel link.
 - `ready(ctx)` answers None when the route can post, or a sentence saying what it needs. While it answers a sentence the route is skipped and its instance shows the sentence as an error in Settings > Integrations; The Email route uses it to say it needs the Mail server integration.
 
-- Core picks what to post and when. `post(ctx, message)` sends one message and answers `{'ok': True}` (it may carry `ref`, a dict of exactly the three short strings `service`, `conversation` and `activity` that name the post at the destination: core stores it on the card's post entry, with the keys of the cards the message showed as `with`, never sends it to a client, and a plug-in that can change or reply to its own posts reads it later), or `{'ok': False, 'status': <HTTP status>}`. Either answer may carry `reason`, a plain sentence that core shows for the route in place of `HTTP <status>`: on a success it says what still went wrong, such as an address that was refused. A failed answer with `'retry': False` is not tried again: core gives up on that card for the route at once. A failed answer with `'progress': True` says the post got part of the way, such as some of a list mailed: core tries it again at the next delivery and counts no try, so the plug-in must make progress on every such answer. The message holds `kind` (`action`, `info`, `fixed`, `card` or `test`), `title`, `text`, `why`, `lines`, `link`, `chat`, `page`, `board`, `mentions`, `card`, `cards`, `more`, `kids`, `teams`, `urgent` and `attribution` (the "powered by" line as `text` and `href`, or none). Each row of `cards` may carry `finding`, the investigator's summary of the card as plain text (lines separated by newlines), once the investigation has finished; a plug-in shows it under the row's `what`, labelled with `msg('routes.finding')`.
-- `lines` come in the order core gives, with core's labels in the outbound language: for `action` the why first, then Recommended; for `info`, Info first, then the why. Render them in that order, so every chat tool leads with the same words.
+- Core picks what to post and when. `post(ctx, message)` sends one message and answers `{'ok': True}` (it may carry `ref`, a dict of exactly the three short strings `service`, `conversation` and `activity` that name the post at the destination: core stores it on the card's post entry, with the keys of the cards the message showed as `with`, never sends it to a client, and a plug-in that can change or reply to its own posts reads it later), or `{'ok': False, 'status': <HTTP status>}`. Either answer may carry `reason`, a plain sentence that core shows for the route in place of `HTTP <status>`: on a success it says what still went wrong, such as an address that was refused. A failed answer with `'retry': False` is not tried again: core gives up on that card for the route at once. A failed answer with `'progress': True` says the post got part of the way, such as some of a list mailed: core tries it again at the next delivery and counts no try, so the plug-in must make progress on every such answer. The message holds `kind` (`action`, `info`, `fixed`, `card` or `test`), `title`, `text`, `why`, `lines`, `earlier` (only on the `action`, `info` and `fixed` messages of a card whose business sentence was written for an earlier firing: plain text with its label), `link`, `chat`, `page`, `board`, `mentions`, `card`, `cards`, `more`, `kids`, `teams`, `urgent` and `attribution` (the "powered by" line as `text` and `href`, or none). Each row of `cards` may carry `finding`, the investigator's summary of the card as plain text (lines separated by newlines), once the investigation has finished; a plug-in shows it under the row's `what`, labelled with `msg('routes.finding')`.
+- `lines` come in the order core gives, with core's labels in the outbound language: for `action` the why first, then Recommended; for `info`, Info first, then the why. When the sentence was written for an earlier firing, a line with role `earlier` comes before them. Render them in that order, so every chat tool leads with the same words; `earlier` is shown like the other lines. A `fixed` message has no `lines`, so show its `earlier` text before `text`.
 - Core reads three plug-in settings by id when the plug-in declares them, and uses its defaults otherwise: `repeat-days` (7), `min-sev` (while it is not set, `warn` for a route with tags and `high` for a key route) and `fixed-posts` (off). See [Microsoft Teams](plugins.md#microsoft-teams).
 - Tag routes of one plug-in whose address fields hold the same value share their posts: a card tagged for both is posted once. Core compares a hash of the value, never the value. A card's post history records the plug-in and the route, so two plug-ins may use the same route name.
 - Core adds the instance field `slack-echo` (`default`, `on` or `off`, labels "Use the default", "On", "Off") to every plug-in that declares `outbound`, unless the plug-in declares a field of that name itself. A plug-in needs no code for it.

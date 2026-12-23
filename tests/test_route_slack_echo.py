@@ -1241,3 +1241,17 @@ def test_the_echo_quotes_a_hostile_sentence_without_a_live_link_or_broadcast(sto
     [(_, text)] = fake.said
     assert 'evil.example' not in text and 'www.evil' not in text and '@everyone' not in text and '<!channel' not in text and '<@U123ABC' not in text
     assert 'Sent to seo on Microsoft Teams' in text
+
+
+def test_the_echo_of_a_post_with_the_earlier_line_keeps_its_label(store: Store):
+    # given
+    seed(store, open_card(KEY, 'warn', tags=tag('seo'), business=INFO, firstSeen='2026-11-09T17:00:00Z'))
+    fake = Fake(store)
+    routes = echoing(store, fake, route('seo', SEO, tags='seo'), core=True)
+
+    # when
+    routes.deliver(store.load()['anomalies'], NOW, store.load()['anomalies'])
+
+    # then
+    [(_, said)] = fake.said
+    assert '\n> Fired again: on 9 Nov 17:00 UTC. The text below was written for an earlier firing on 9 Nov 16:00 UTC.' + QUOTE in said

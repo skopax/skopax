@@ -20,6 +20,7 @@ from tests.test_route_incident import FIRST, PROVIDER, SECOND
 NOW = 1_794_240_000.0
 HOST_KEY = 'log|checkout-bff|ERROR|provider'
 KEY = 'log|payments-service|ERROR|provider'
+CURRENT = SECOND | {'at': iso(NOW + 300)}
 
 
 @pytest.fixture(autouse=True)
@@ -212,7 +213,7 @@ def test_a_refired_card_with_no_recent_post_on_the_route_is_posted_without_waiti
     # given
     t = Transport()
     routes = business(store, t)
-    saved(store, refired(triage=None, triagedBy=None))
+    saved(store, refired(triage=None, triagedBy=None, business=CURRENT))
 
     # when
     sent = routes.deliver([store.anomaly(KEY)], NOW + 360)
@@ -271,7 +272,7 @@ def test_a_critical_card_after_only_calmer_posts_is_posted_at_once_with_no_hold(
     t = Transport()
     routes = business(store, t)
     routes.settings = dataclasses.replace(routes.settings, slack_post_sev='')
-    post_host(store, routes, {'sev': 'crit'})
+    post_host(store, routes, {'sev': 'crit', 'business': CURRENT})
 
     # when
     sent = routes.deliver([store.anomaly(KEY)], NOW + 360)
@@ -689,3 +690,35 @@ def test_the_fold_check_is_not_made_for_a_card_with_a_recent_run(store: Store):
 
     # then
     assert KEY not in [a['key'] for a in chosen] and KEY not in asked
+
+
+def test_a_card_held_for_its_new_sentence_keeps_that_hold_when_another_card_is_then_posted_and_is_still_told_when_it_stops(store: Store):
+    # given
+    t = Transport()
+    routes = business(store, t)
+    saved(store, host_card(), refired(triage=None, triagedBy=None))
+    routes.deliver([store.anomaly(KEY)], NOW + 360)
+    routes.deliver([store.anomaly(HOST_KEY)], NOW + 420)
+    routes.deliver([store.anomaly(KEY)], NOW + 480)
+    store.anomalies.update_one({'_id': KEY}, {'$set': {'status': 'cleared', 'clearedAt': iso(NOW + 500)}})
+
+    # when
+    sent = routes.release(NOW + 540)
+
+    # then
+    assert sent == 1 and len(t.calls) == 2 and held_rows(store) == []
+
+
+@pytest.mark.parametrize('extra, held', [({'triage': None, 'triagedBy': None}, True), ({'triage': 'progress', 'triagedBy': 'alice@example.com'}, False)])
+def test_the_route_waits_for_a_new_sentence_only_when_the_real_planner_would_run_the_card(store: Store, extra, held):
+    # given
+    t = Transport()
+    routes = business(store, t)
+    saved(store, refired(sev='crit', noteBy='pod', note={'text': 'An older finding.', 'at': iso(NOW - 86400)}, **extra))
+    routes.awaiting = investigator_for(store, routes).awaiting
+
+    # when
+    sent = routes.deliver([store.anomaly(KEY)], NOW + 360)
+
+    # then
+    assert (sent, len(t.calls)) == ((0, 0) if held else (1, 1))

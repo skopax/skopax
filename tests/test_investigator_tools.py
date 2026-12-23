@@ -1323,3 +1323,20 @@ def test_handled_is_allowed_on_a_card_lifted_to_high_by_the_upgrade_and_refused_
     # then
     assert not ok[1] and store.anomaly(lifted)['triage'] == 'handled'
     assert refused[1] and "this one is 'high'" in refused[0] and store.anomaly(born).get('triage') != 'handled'
+
+
+def test_the_tag_tool_replaces_the_pod_sentence_when_the_card_already_has_the_tag(store: Store, monkeypatch):
+    # given
+    seeded(store)
+    monkeypatch.setattr(tags, 'TAGS', {'ops': 'Operations'})
+    b = box(store)
+    b.call('tag', {'key': KEY, 'tags': ['ops'], 'text': 'Check the checkout page text in the shop admin.', 'why': 'Shoppers read the wrong delivery date.'})
+
+    # when
+    out, failed = b.call('tag', {'key': KEY, 'tags': ['ops'], 'text': 'Check the delivery page in the shop admin.', 'why': 'Shoppers cannot pick a date.'})
+
+    # then
+    card = store.anomaly(KEY)
+    assert not failed, out
+    assert [t['id'] for t in card['tags']] == ['ops']
+    assert (card['business']['text'], card['business']['why'], card['business']['by']) == ('Check the delivery page in the shop admin.', 'Shoppers cannot pick a date.', 'pod')

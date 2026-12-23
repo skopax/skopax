@@ -81,20 +81,23 @@ def links_row(message: dict) -> dict:
     return text_block(DOT.join(parts + [open_link(message), link(msg('routes.chat'), message.get('chat') or '')]), size='Small')
 
 
-def line_row(message: dict, line: dict, first: bool) -> dict:
+def line_row(message: dict, line: dict, first: bool, mark: str) -> dict:
     label, text = str(line.get('label') or ''), str(line.get('text') or '')
     if line.get('role') == 'why':
-        return text_block(lead(message) + f'{label}: {text}', separator=True, weight='Bolder') if first else text_block(f'{label}: {text}', isSubtle=True, size='Small')
-    return text_block(lead(message) + f'**{label}:** {text}', separator=True) if first else text_block(f'**{label}:** {text}')
+        return text_block(mark + f'{label}: {text}', separator=True, weight='Bolder') if first else text_block(f'{label}: {text}', isSubtle=True, size='Small')
+    return text_block(mark + f'**{label}:** {text}', separator=True) if first else text_block(f'**{label}:** {text}')
 
 
 def business_rows(message: dict) -> list[dict]:
     lines = [line for line in message.get('lines') or [] if isinstance(line, dict)]
-    return [line_row(message, line, i == 0) for i, line in enumerate(lines)] + kid_rows(message) + thread_rows(message.get('card')) + [links_row(message)]
+    opening = 2 if lines and lines[0].get('role') == 'earlier' else 1
+    return [line_row(message, line, i < opening, lead(message) if i == 0 else '') for i, line in enumerate(lines)] + kid_rows(message) + thread_rows(message.get('card')) + [links_row(message)]
 
 
 def fixed_rows(message: dict) -> list[dict]:
-    return [text_block(f"\U0001F7E1 **{msg('routes.fixed')}:** {message.get('text') or ''}", separator=True), text_block(open_link(message), size='Small')]
+    earlier = [text_block(str(message['earlier']), separator=True)] if message.get('earlier') else []
+    said = text_block(f"\U0001F7E1 **{msg('routes.fixed')}:** {message.get('text') or ''}", **({} if earlier else {'separator': True}))
+    return earlier + [said, text_block(open_link(message), size='Small')]
 
 
 def body_of(message: dict) -> list[dict]:

@@ -2,6 +2,12 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.9.9 (2026-12-23)
+
+### Fixed
+
+- A business route posted a card that fired again with the business sentence written for an earlier firing, old dates included, as if it told of the new one. Such a card now waits for the investigator to write a new sentence while a run for it is pending or running, for at most `routes.wait-minutes`, Critical cards too. With no new sentence it is posted with a "Fired again" line that says when it fired again and when the text below was written; so is a post with a sentence a person wrote for an earlier firing, at once, and a fixed post. A card held by this wait that stops firing before anyone resolved, muted or handled it is still posted, at once. Sentences written by a plug-in's card text are unchanged.
+
 ## 0.9.8 (2026-12-15)
 
 ### Fixed
