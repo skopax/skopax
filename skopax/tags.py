@@ -1,3 +1,4 @@
+import datetime as dt
 import fnmatch
 import json
 import logging
@@ -168,6 +169,19 @@ def clip(text, limit: int) -> str:
 
 def by_person(by) -> bool:
     return bool(by) and by not in (RULE, POD)
+
+
+def moment(value: object) -> float | None:
+    try:
+        return dt.datetime.fromisoformat(str(value).replace('Z', '+00:00')).timestamp() if value else None
+    except ValueError:
+        return None
+
+
+def earlier_sentence(card: dict) -> bool:
+    said = card.get('business') or {}
+    at, since = moment(said.get('at')), moment(card.get('firstSeen'))
+    return bool(str(said.get('text') or '').strip()) and said.get('by') != RULE and at is not None and since is not None and at < since
 
 
 def hits(term: str, card: dict) -> bool:

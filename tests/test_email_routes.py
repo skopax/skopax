@@ -724,3 +724,22 @@ def test_a_refused_data_stage_counts_against_that_recipient_only(store: Store):
     # then
     assert first == 1 and Box.tried == [ALICE, BOB]
     assert store.route_retries() == []
+
+
+def test_the_earlier_line_comes_first_in_the_mail_and_in_the_fixed_mail(store: Store):
+    # given
+    routes = routes_with(store, server(), mail_route(tags='seo', recipients=ALICE))
+    now = time.time()
+    store.save(state(open_card('log|a|ERROR|cart', tags=tag('seo'), business=INFO, sev='crit', firstSeen=iso_at(now - 60))), None)
+    routes.tagged(store.load()['anomalies'], now=now)
+    store.anomalies.update_one({'_id': 'log|a|ERROR|cart'}, {'$set': {'status': 'cleared', 'clearedAt': iso_at(now + 60)}})
+
+    # when
+    routes.tagged(store.load()['anomalies'], now=now + 760)
+
+    # then
+    [(_, first), (_, fixed)] = sent()
+    text, _ = parts(first)
+    assert 'Urgent \u00b7 Fired again: on ' in text and text.index('Fired again: on ') < text.index('Info: Orders cannot be finished')
+    later, _ = parts(fixed)
+    assert 'and stopped on ' in later and later.index('Fired again: on ') < later.index('Stopped firing: Orders cannot be finished')

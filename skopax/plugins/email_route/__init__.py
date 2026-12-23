@@ -90,7 +90,7 @@ def mails_of(message: dict) -> list[tuple[str, tuple[str, str, str]]]:
     if kind in ('action', 'info'):
         return [(str(card.get('key') or ''), mail.card_mail(card | {'status': 'open'}, link, head=head, body_lines=business_lines(message)))]
     if kind == 'fixed':
-        lines = [f"{msg('routes.fixed')}: {message.get('text') or ''}"]
+        lines = ([str(message['earlier'])] if message.get('earlier') else []) + [f"{msg('routes.fixed')}: {message.get('text') or ''}"]
         return [(str(card.get('key') or ''), mail.card_mail(card | {'status': 'cleared'}, link, head=head, body_lines=lines))]
     return [(str(card.get('key') or ''), mail.card_mail(card | {'status': 'open'}, link, head=head, body_lines=[str(message.get('text') or '')]))]
 

@@ -278,6 +278,7 @@ def test_a_card_the_team_only_needs_to_know_about_posts_as_info_not_as_an_action
     t = Transport()
     routes = routes_of(tool_store, t, route('bizdev', BIZDEV, tags='bizdev'))
     key = 'log|checkout-service|ERROR|boom'
+    tool_store.anomalies.update_one({'_id': key}, {'$set': {'firstSeen': '2026-10-01T00:00:00Z'}})
     b = box(tool_store, keys=(key,))
 
     # when

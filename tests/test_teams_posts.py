@@ -1061,3 +1061,65 @@ def test_marking_a_card_that_is_not_merged_asks_for_no_parent(store: Store, monk
 
     # then
     assert asked == [] and store.anomalies.find_one({'_id': KEY})['teamsDue'] is True
+
+
+def business_bot(store: Store, **card):
+    given = open_card(KEY, **{'tags': tag('bizdev'), 'business': SAID, 'sev': 'high'} | card)
+    store.save({**state(given), 'initialized': True}, None)
+    t = Calls()
+    routes = routes_of(store, t, ('bot1', BOT | {'tags': 'bizdev'}), old=False)
+    routes.tagged(store.load()['anomalies'], now=NOW)
+    return routes, t
+
+
+def earlier_of(body: dict) -> list[str]:
+    return [t for t in texts(body) if t.startswith('**Fired again:**')]
+
+
+def test_a_post_sent_with_the_earlier_line_is_redrawn_without_it_after_a_new_sentence(store: Store):
+    # given
+    routes, t = business_bot(store, firstSeen=iso_at(NOW + 1))
+    [first] = [c for c in t.calls if c[1].endswith('/v3/conversations')]
+    stale = earlier_of(first[3]['activity'])
+    taken(store)
+    Pods(store, routes).run()
+    drawn_stale = earlier_of(puts(t)[-1][3])
+    change(store, KEY, business=SAID | {'text': 'Orders are failing again today.', 'at': iso_at(NOW + 700)}, owner='bob@example.com', triagedAt='2026-11-09T14:03:00Z')
+
+    # when
+    Pods(store, routes, at=NOW + 900).run()
+
+    # then
+    assert len(stale) == 1 and len(drawn_stale) == 1 and len(puts(t)) == 2
+    assert earlier_of(puts(t)[-1][3]) == [] and any('Orders are failing again today.' in x for x in texts(puts(t)[-1][3]))
+
+
+def test_an_older_post_redrawn_while_the_sentence_is_from_an_earlier_firing_shows_the_line(store: Store):
+    # given
+    routes, t = business_bot(store)
+    change(store, KEY, firstSeen=iso_at(NOW + 300))
+    taken(store)
+
+    # when
+    Pods(store, routes).run()
+
+    # then
+    assert len(earlier_of(puts(t)[0][3])) == 1
+
+
+def test_the_fixed_reply_of_a_bot_post_carries_the_earlier_line(store: Store):
+    # given
+    t = Calls()
+    store.save({**state(open_card(KEY, tags=tag('bizdev'), business=SAID, sev='high', firstSeen=iso_at(NOW + 1))), 'initialized': True}, None)
+    routes = routes_of(store, t, ('bot1', BOT | {'tags': 'bizdev'}), old=False, fixed_posts=True)
+    routes.tagged(store.load()['anomalies'], now=NOW)
+    t.calls.clear()
+    change(store, KEY, num=7, status='cleared', clearedAt=iso_at(NOW + 60))
+
+    # when
+    routes.tagged(store.load()['anomalies'], now=NOW + 760)
+
+    # then
+    [reply] = [c[3]['text'] for c in replies(t)]
+    assert reply.startswith('Fired again: on ') and 'and stopped on ' in reply.split('\n\n')[0]
+    assert reply.split('\n\n')[1].startswith('Fixed: Orders cannot be finished right now')

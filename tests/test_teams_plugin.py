@@ -183,3 +183,31 @@ def test_a_teams_test_on_a_deleted_workflow_says_the_address_holds_no_workflow(s
 
     # then
     assert (gone['ok'], gone['summary']) == (False, msg('teams.gone')) and 'deleted' in gone['summary']
+
+
+EARLIER_LINE = {'role': 'earlier', 'label': 'Fired again', 'text': 'on 9 Nov 16:00 UTC. The text below was written for an earlier firing on 21 Oct 16:00 UTC.'}
+EARLIER_SHOWN = '**Fired again:** ' + EARLIER_LINE['text']
+
+
+def with_earlier(kind: str) -> dict:
+    return message(kind=kind, urgent=True, lines=[EARLIER_LINE] + lines_of(kind, 'Orders fail.', 'Visitors cannot pay.'))
+
+
+def test_the_earlier_line_takes_the_urgent_lead_and_the_next_line_keeps_its_first_line_style():
+    # when
+    action = cards.render(with_earlier('action'))['attachments'][0]['content']['body']
+    info = cards.render(with_earlier('info'))['attachments'][0]['content']['body']
+
+    # then
+    assert action[1]['text'] == '\U0001f534 Urgent \u00b7 ' + EARLIER_SHOWN and action[1]['separator'] is True
+    assert (action[2]['text'], action[2]['weight'], action[2]['separator']) == ('Why: Visitors cannot pay.', 'Bolder', True)
+    assert (info[2]['text'], info[2]['separator']) == ('**Info:** Orders fail.', True) and info[3]['text'] == 'Why: Visitors cannot pay.' and info[3]['isSubtle'] is True
+    assert 'separator' not in action[3]
+
+
+def test_a_fixed_post_shows_the_earlier_line_above_its_text():
+    # when
+    body = texts(cards.render(message(kind='fixed', text='Orders fail.', earlier='Fired again: on 9 Nov 16:00 UTC.')))
+
+    # then
+    assert body[1] == 'Fired again: on 9 Nov 16:00 UTC.' and body[2] == '\U0001F7E1 **Stopped firing:** Orders fail.'
