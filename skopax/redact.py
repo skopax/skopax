@@ -2,6 +2,7 @@ import logging
 import re
 import threading
 import time
+from bisect import bisect_right
 from collections.abc import Callable, Sequence
 from html.parser import HTMLParser
 from pathlib import Path
@@ -32,6 +33,7 @@ JWT = re.compile(r'(?<![\w-])eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}')
 DIGIT_RUN = re.compile(r'(?<![\d.])(?:\d[ -]?){10,18}\d(?!\d)(?!\.\d)')
 ACTOR_TOKEN = re.compile(r'token:[a-z0-9][a-z0-9._-]{0,79}')
 HEX_TOKEN = re.compile(r'[0-9A-Fa-f]{12,}')
+ASCII_TOKEN = re.compile(r'[A-Za-z0-9]+')
 UUID = re.compile(r'(?<![\w-])[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}(?![\w-])')
 NATIONAL_ID = re.compile(r'(?<![\w.])[1-9]\d{10}(?!\w)(?!\.\d)(?!,\d{1,2}(?!\d))')
 MOBILE = r'5(?:0[15-9]|[3-6]\d)'
@@ -156,18 +158,17 @@ def _sensitive(d: str) -> bool:
     return 13 <= len(d) <= 19 and d[0] in '23456789' and luhn(d)
 
 
-def _hex_glued(m: re.Match) -> bool:
-    text, start, end = m.string, m.start(), m.end()
-    while start > 0 and text[start - 1].isascii() and text[start - 1].isalnum():
-        start -= 1
-    while end < len(text) and text[end].isascii() and text[end].isalnum():
-        end += 1
-    return (start, end) != m.span() and HEX_TOKEN.fullmatch(text[start:end]) is not None
+def _hex_glued(m: re.Match, spans: list[tuple[int, int]]) -> bool:
+    i = bisect_right(spans, (m.start(), len(m.string))) - 1
+    return i >= 0 and spans[i][1] >= m.end() and spans[i] != m.span()
+
+
+def _digits_masked(text: str) -> str:
+    spans = [t.span() for t in ASCII_TOKEN.finditer(text) if HEX_TOKEN.fullmatch(t.group(0))]
+    return DIGIT_RUN.sub(lambda m: m.group(0) if _hex_glued(m, spans) else _digit_run(m), text)
 
 
 def _digit_run(m: re.Match) -> str:
-    if _hex_glued(m):
-        return m.group(0)
     groups = re.findall(r'\d+', m.group(0))
     for i in range(len(groups)):
         for j in range(i + 1, len(groups) + 1):
@@ -214,9 +215,9 @@ def _timed_out(took: list[tuple[float, object]]) -> str:
 def _card_numbers(text: str) -> str:
     parts, at = [], 0
     for m in UUID.finditer(text):
-        parts += [DIGIT_RUN.sub(_digit_run, text[at:m.start()]), m.group(0)]
+        parts += [_digits_masked(text[at:m.start()]), m.group(0)]
         at = m.end()
-    return ''.join(parts) + DIGIT_RUN.sub(_digit_run, text[at:])
+    return ''.join(parts) + _digits_masked(text[at:])
 
 
 def sk_key(body: str) -> bool:
@@ -292,7 +293,7 @@ def actor_token(key: object, value: object) -> bool:
     return isinstance(key, str) and (key in ('by', 'owner', 'assignee') or key.endswith('By')) and isinstance(value, str) and ACTOR_TOKEN.fullmatch(value) is not None
 
 
-def masked_tree(out: object, secrets: Sequence[str] = (), rows: int | None = None, actors: bool = False) -> object:
+def masked_tree(out: object, secrets: Sequence[str] = (), rows: int | None = None, actors: bool = False, images: bool = True) -> object:
     texts: list[str] = []
 
     def strip(x: object) -> object:
@@ -306,7 +307,7 @@ def masked_tree(out: object, secrets: Sequence[str] = (), rows: int | None = Non
         if isinstance(x, (list, tuple)):
             return [strip(v) for v in x]
         if isinstance(x, dict):
-            return {k: REDACTED if secret_key(k, v) else v if k == 'image' or (actors and actor_token(k, v)) else strip(v) for k, v in x.items()}
+            return {k: REDACTED if secret_key(k, v) else v if (images and k == 'image') or (actors and actor_token(k, v)) else strip(v) for k, v in x.items()}
         return x
 
     def fill(x: object) -> object:

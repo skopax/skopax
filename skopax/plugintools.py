@@ -11,7 +11,7 @@ from skopax.investigator.tools import ERROR_LIMIT, READ_LIMIT_ROWS, BadInput, To
 from skopax.investigator.toolset import Run, asked_gate, held, primary_of, runnable
 from skopax.messages import msg
 from skopax.monitor import refusal
-from skopax.redact import masked_tree, redact_text
+from skopax.redact import PEM, REDACTED, masked_tree, pipe_columns_masked, redact_text, secrets_masked
 from skopax.runtime import Runtime
 
 log = logging.getLogger('skopax.plugintools')
@@ -19,6 +19,10 @@ log = logging.getLogger('skopax.plugintools')
 TOOL_TIMEOUT_S = 120
 NEAR_NAMES = 3
 NAMES_SHOWN = 20
+NAMED_CHOICE_MAX = 200
+DIRECT_STRING_MAX = 16_000
+DIRECT_RESULT_BUDGET = 100_000
+LEFT_OUT = '[left out: too long]'
 ERROR_ROOM_MAX = 800
 FIELD = re.compile(r'\{field:([a-z][a-z0-9-]{0,30})\}')
 
@@ -27,8 +31,59 @@ class _TimedOut(Exception):
     pass
 
 
-def masked(out: object, secrets: list[str]) -> object:
-    return masked_tree(out, secrets, READ_LIMIT_ROWS)
+def masked(out: object, secrets: list[str], images: bool = True) -> object:
+    return masked_tree(out, secrets, READ_LIMIT_ROWS, images=images)
+
+
+def secrets_of(instance: Instance | None) -> list[str]:
+    return sorted((s for s in (instance.secrets.values() if instance is not None else ()) if isinstance(s, str) and s), key=len, reverse=True)
+
+
+def without(text: str, secrets: list[str]) -> str:
+    for secret in secrets:
+        text = text.replace(secret, '***')
+    return text
+
+
+def tell_all(callbacks: Sequence[Callable[[], None]]) -> None:
+    for tell in callbacks:
+        try:
+            tell()
+        except Exception as e:
+            log.warning('the end of a tool could not be reported: %s', type(e).__name__)
+
+
+def shortened(out: object) -> tuple[object, bool]:
+    seen, left = 0, False
+
+    def take(text: str) -> str:
+        nonlocal seen, left
+        kept = len(text) <= DIRECT_STRING_MAX and seen <= DIRECT_RESULT_BUDGET
+        seen += len(text)
+        left = left or not kept
+        return text if kept else LEFT_OUT
+
+    def walk(value: object) -> object:
+        if isinstance(value, str):
+            return take(value)
+        if isinstance(value, (list, tuple)):
+            return [walk(v) for v in value]
+        if not isinstance(value, dict):
+            return value
+        kept = {}
+        for key, inner in value.items():
+            if not isinstance(key, str) or take(key) == key:
+                kept[key] = walk(inner)
+                continue
+            kept[LEFT_OUT] = LEFT_OUT
+        return kept
+
+    return walk(out), left
+
+
+def error_text(message: object, secrets: list[str], room: int) -> str:
+    raw = without(pipe_columns_masked(PEM.sub(REDACTED, str(message))), secrets)
+    return secrets_masked(without(redact_text(raw), secrets))[:room]
 
 
 def unwatched(field: str, asked: str) -> str:
@@ -44,7 +99,7 @@ def named_choice(tool: Tool, field: str, names: list[str], args: dict, text: str
     key = text.partition(' must be one of ')[0]
     choices = ((tool.input_schema.get('properties') or {}).get(key) or {}).get('enum') if key != field and ' must be one of ' in text else None
     value = args.get(key)
-    if not choices or not isinstance(value, str):
+    if not choices or not isinstance(value, str) or len(value) > NAMED_CHOICE_MAX:
         return None
     found = re.fullmatch('(.+?)[-_ ]+(' + '|'.join(re.escape(str(c)) for c in choices) + ')', value.strip(), re.I)
     if found is None:
@@ -62,10 +117,12 @@ def error_room(room: object) -> int:
 
 
 class PluginTools:
-    def __init__(self, runtime: Runtime, timeout: float = TOOL_TIMEOUT_S):
+    def __init__(self, runtime: Runtime, timeout: float = TOOL_TIMEOUT_S, mask_all: bool = False):
         self.runtime = runtime
         self.timeout = timeout
         self.allowed: Callable[[Instance], bool] | None = None
+        self.mask_all = mask_all
+        self.left_out = False
 
     def scoped(self, run: Run) -> 'PluginTools':
         allowed = asked_gate(run)
@@ -106,9 +163,10 @@ class PluginTools:
             return BadInput(msg('plugintools.not_in_questions', name=asked[:60]))
         return None
 
-    def _bounded(self, run, ctx, given: dict) -> object:
+    def _bounded(self, run, ctx, given: dict, pending: list[Callable[[], None]]) -> object:
         box: dict = {}
         done = threading.Event()
+        finished = tuple(pending)
 
         def go() -> None:
             try:
@@ -116,9 +174,13 @@ class PluginTools:
             except BaseException as e:
                 box['error'] = e
             finally:
-                done.set()
+                try:
+                    tell_all(finished)
+                finally:
+                    done.set()
 
         threading.Thread(target=go, name='plugin-tool', daemon=True).start()
+        pending.clear()
         if not done.wait(self.timeout):
             raise _TimedOut()
         if 'error' in box:
@@ -229,7 +291,14 @@ class PluginTools:
             raise self._refuse(f'{field} must be one of {names}' + (self._not_here(tool, field, asked, [i.name for i in found], among) if isinstance(asked, str) else ''), asked, True)
         return chosen
 
-    def call(self, name: str, args: dict, now: float, rendered: bool = False, states: MutableMapping[str, RunState] | None = None, among: Collection[str] | None = None) -> object:
+    def call(self, name: str, args: dict, now: float, rendered: bool = False, states: MutableMapping[str, RunState] | None = None, among: Collection[str] | None = None, finished: Callable[[], None] | None = None) -> object:
+        pending = [] if finished is None else [finished]
+        try:
+            return self._called(name, args, now, pending, rendered, states, among)
+        finally:
+            tell_all(pending)
+
+    def _called(self, name: str, args: dict, now: float, pending: list[Callable[[], None]], rendered: bool, states: MutableMapping[str, RunState] | None, among: Collection[str] | None) -> object:
         entry = self._entry(name)
         if entry is None:
             raise ToolError(f'no tool named {name}')
@@ -237,27 +306,33 @@ class PluginTools:
         given = dict(args or {})
         instance = self._instance(plugin, tool, found, given, among)
         try:
-            out = self._bounded(tool.run, self.runtime.context(plugin, instance, now, run_state=None if states is None else states.setdefault(plugin.id, RunState()), allowed=self.allowed), given)
-            if rendered and tool.scan and tool.kind == 'read':
-                out = masked(out, sorted((s for s in (instance.secrets.values() if instance is not None else ()) if isinstance(s, str) and s), key=len, reverse=True))
+            out = self._bounded(tool.run, self.runtime.context(plugin, instance, now, run_state=None if states is None else states.setdefault(plugin.id, RunState()), allowed=self.allowed), given, pending)
+            if rendered and self.mask_all:
+                out, self.left_out = shortened(out)
+            if rendered and (self.mask_all or (tool.scan and tool.kind == 'read')):
+                out = masked(out, secrets_of(instance), images=not self.mask_all)
             if rendered and isinstance(out, dict) and isinstance(out.get('image'), dict):
                 return out
             return render(out) if rendered else out
         except _TimedOut:
             log.warning('%s', msg('plugintools.timed_out', tool=name, plugin=plugin.id, seconds=f'{self.timeout:g}'))
-            raise ToolError(f'the {name} tool timed out after {self.timeout:g} s') from None
+            late = ToolError(f'the {name} tool timed out after {self.timeout:g} s')
+            late.outcome = 'timed_out'
+            raise late from None
         except ReadError as e:
             room = error_room(getattr(e, 'room', None))
-            text = redact_text(e.message, room)
+            text = LEFT_OUT if self.mask_all and len(str(e.message)) > DIRECT_STRING_MAX else error_text(e.message, secrets_of(instance), room)
             refused = self._refuse(text, None if instance is None else instance.name)
             refused.room = room
             raise refused from None
         except Exception as e:
             said = refusal(e)
             if said is not None:
-                raise self._refuse(said, None if instance is None else instance.name) from None
+                raise self._refuse(error_text(said, secrets_of(instance), ERROR_LIMIT), None if instance is None else instance.name) from None
             log.warning('%s', msg('plugintools.failed', tool=name, plugin=plugin.id, error=type(e).__name__))
-            raise ToolError(f'{type(e).__name__}: the {name} tool failed') from None
+            broken = ToolError(f'{type(e).__name__}: the {name} tool failed')
+            broken.outcome = 'failed'
+            raise broken from None
 
     def proposal(self, name: str, args: dict, now: float, states: MutableMapping[str, RunState] | None = None) -> dict:
         entry = self._entry(name)

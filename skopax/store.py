@@ -2048,13 +2048,14 @@ class Store:
     def screenshots_since(self, since: dt.datetime) -> int:
         return self.screenshots.count_documents({'atDt': {'$gte': since}})
 
-    def add_activity(self, kind: str, who: str, text: str, **extra) -> None:
+    def add_activity(self, kind: str, who: str, text: str, **extra) -> bool:
         now = utc_now()
         doc = {'_id': new_id(), 'at': now, 't': iso(now), 'kind': kind, 'who': who, 'text': text[:ACTIVITY_TEXT_LIMIT], **{k: v for k, v in extra.items() if v is not None}}
         try:
             self.activity.insert_one(doc)
         except PyMongoError:
-            pass
+            return False
+        return True
 
     def add_notices(self, rows: list[dict], same_s: dict[str, int], now: dt.datetime | None = None, saved: list[dict] | None = None) -> int:
         now = now or utc_now()

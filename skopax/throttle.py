@@ -10,8 +10,8 @@ KEY_MAX = 300
 
 
 class Throttle:
-    def __init__(self, db, clock: Callable[[], float] = time.time, limit: int = 5, window_seconds: int = 900, ip_limit: int = 20):
-        self.col = db['login_attempts'].with_options(write_concern=WriteConcern(w=1), read_preference=ReadPreference.PRIMARY)
+    def __init__(self, db, clock: Callable[[], float] = time.time, limit: int = 5, window_seconds: int = 900, ip_limit: int = 20, collection: str = 'login_attempts'):
+        self.col = db[collection].with_options(write_concern=WriteConcern(w=1), read_preference=ReadPreference.PRIMARY)
         self.clock = clock
         self.limit = limit
         self.ip_limit = ip_limit

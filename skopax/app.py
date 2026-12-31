@@ -101,7 +101,7 @@ from skopax.push import Pusher, push_users
 from skopax.investigator.flags import REQUESTS, masked_asked, masked_scan
 from skopax.redact import redact
 from skopax.scheduler import Job, Scheduler
-from skopax.directtools import DirectTools, NotOffered
+from skopax.directtools import DIRECT_TIMEOUT_S, Busy, DirectTools, NotOffered
 from skopax.embedclient import KNOWN_DIMS, EmbedClient, dims_of
 from skopax.semantic import indexer as semantic_indexer
 from skopax.semantic import search as semantic_search
@@ -170,6 +170,11 @@ READ_METHODS = ('GET', 'HEAD')
 SEARCH_PER_MINUTE = 30
 DIRECT_PER_MINUTE = 60
 DIRECT_WINDOW_S = 60
+DIRECT_BUSY_RETRY_S = 5
+DIRECT_HOUR_S = 3600
+DIRECT_HOURLY_COLLECTION = 'direct_calls'
+DIRECT_KIND = 'direct'
+DIRECT_ACTIVITY = {'ok': 'direct.activity_ok', 'not_offered': 'direct.activity_not_offered', 'refused': 'direct.activity_refused', 'timed_out': 'direct.activity_timed_out', 'failed': 'direct.activity_failed'}
 SEARCH_WINDOW_S = 60
 SEARCH_Q_MIN = 3
 SEARCH_Q_MAX = 200
@@ -1997,6 +2002,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             live.tunables.ensure_indexes()
             notice_mail.ensure_indexes()
             mail_trials.ensure_indexes()
+            direct_hourly(0).ensure_indexes()
             get_sessions()
             first_run()
             try:
@@ -3109,15 +3115,46 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         rows, total = store.closed_cards(iso(lo), iso(hi), q, outcome, page, size)
         return spend_for(request, authorization, {'from': iso(lo), 'to': iso(hi), 'page': page, 'size': size, 'total': total, 'items': rows, 'outcomes': history.OUTCOME_TEXT})
 
-    direct_tools = DirectTools(PluginTools(runtime), settings.direct_tools, time.time)
+    direct_tools = DirectTools(PluginTools(runtime, timeout=DIRECT_TIMEOUT_S, mask_all=True), settings.direct_tools, time.time)
     direct_throttle = Throttle(db, limit=DIRECT_PER_MINUTE, window_seconds=DIRECT_WINDOW_S)
 
     @app.get('/api/direct-tools')
     def get_direct_tools(request: Request, authorization: Annotated[str | None, Header()] = None) -> dict:
         return {'tools': direct_tools.offered(acting(request, authorization, 'operator').role)}
 
+    def direct_hourly(limit: int) -> Throttle:
+        return Throttle(db, limit=limit, window_seconds=DIRECT_HOUR_S, collection=DIRECT_HOURLY_COLLECTION)
+
+    def take_hour(who: str, name: str, role: str) -> tuple[Throttle, list] | None:
+        limit = direct_tools.hourly_limit(role, name)
+        if limit is None:
+            return None
+        hourly, key = direct_hourly(limit), f'direct|{who}|{name}'
+        try:
+            held = hourly.reserve(key)
+        except PyMongoError as e:
+            log.warning('direct tool throttle check failed: %s', kind(e))
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, msg('db.unavailable')) from None
+        if held is None:
+            log.info('direct tool %s over its hourly limit for %s', direct_tools.shown_name(name), who)
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, msg('direct.hourly', limit=limit), headers={'Retry-After': str(window_rest(hourly, key, DIRECT_HOUR_S))})
+        return hourly, held
+
+    def record_direct(who: str, name: str, args: dict, outcome: str, started: float, rows: int | None) -> None:
+        try:
+            shown = direct_tools.shown_args(args)
+        except Exception as e:
+            log.warning('the arguments of a direct tool call could not be shown: %s', kind(e))
+            shown = msg('direct.args_unreadable')
+        try:
+            text = msg(DIRECT_ACTIVITY[outcome], tool=direct_tools.shown_name(name), rows='-' if rows is None else rows, ms=round((time.monotonic() - started) * 1000))
+            if not store.add_activity(DIRECT_KIND, who, text, args=shown):
+                log.warning('direct tool activity row not written: database error')
+        except Exception as e:
+            log.warning('direct tool activity row not written: %s', kind(e))
+
     @app.post('/api/direct-tools/{name}')
-    def post_direct_tool(name: str, body: DirectToolIn, request: Request, authorization: Annotated[str | None, Header()] = None) -> dict:
+    def post_direct_tool(name: str, body: DirectToolIn, request: Request, authorization: Annotated[str | None, Header()] = None):
         actor = acting(request, authorization, 'operator')
         try:
             held = direct_throttle.reserve(f'direct|{actor.name}')
@@ -3125,14 +3162,30 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             log.warning('direct tool throttle check failed: %s', kind(e))
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, msg('db.unavailable')) from None
         if held is None:
+            log.info('direct tool %s throttled for %s', direct_tools.shown_name(name), actor.name)
             raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, msg('direct.throttled'), headers={'Retry-After': str(DIRECT_WINDOW_S)})
+        hour = take_hour(actor.name, name, actor.role)
+        started, outcome, rows = time.monotonic(), 'failed', None
         try:
-            answer = direct_tools.call(actor.role, name, body.args)
+            answer = direct_tools.call(actor.role, actor.name, name, body.args)
+            outcome, rows = 'ok', answer['rows']
         except NotOffered:
+            outcome = 'not_offered'
             raise HTTPException(status.HTTP_404_NOT_FOUND, msg('direct.not_offered')) from None
+        except Busy:
+            outcome = None
+            if hour is not None:
+                hour[0].give_up(hour[1])
+            log.info('direct tool %s refused as busy for %s', direct_tools.shown_name(name), actor.name)
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, msg('direct.busy'), headers={'Retry-After': str(DIRECT_BUSY_RETRY_S)}) from None
         except ToolError as e:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, e.text) from None
-        log.info('direct tool %s called by %s', name, actor.name)
+            outcome = getattr(e, 'outcome', 'refused')
+            flags = getattr(e, 'flags', None)
+            return JSONResponse({'detail': e.shown} | ({} if flags is None else {'flags': flags}), status.HTTP_422_UNPROCESSABLE_CONTENT)
+        finally:
+            if outcome is not None:
+                record_direct(actor.name, name, body.args, outcome, started, rows)
+        log.info('direct tool %s called by %s', direct_tools.shown_name(name), actor.name)
         return answer
 
     search_throttle = Throttle(db, limit=SEARCH_PER_MINUTE, window_seconds=SEARCH_WINDOW_S)
@@ -3149,17 +3202,17 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             return 'anonymous', f'search:ip:{host}'
         return actor.role, f'search:{actor.name}'
 
-    def search_retry_after(who: str) -> int:
+    def window_rest(throttle: Throttle, who: str, window: int) -> int:
         try:
-            since = search_throttle.when(-SEARCH_WINDOW_S)
-            oldest = search_throttle.col.find_one({'key': who[:KEY_MAX], 'at': {'$gt': since}}, sort=[('at', 1)])
+            since = throttle.when(-window)
+            oldest = throttle.col.find_one({'key': who[:KEY_MAX], 'at': {'$gt': since}}, sort=[('at', 1)])
             at = oldest['at'] if oldest else None
             if at is None:
-                return SEARCH_WINDOW_S
+                return window
             at = at if at.tzinfo else at.replace(tzinfo=dt.timezone.utc)
-            return max(1, min(SEARCH_WINDOW_S, math.ceil(at.timestamp() + SEARCH_WINDOW_S - search_throttle.clock())))
+            return max(1, min(window, math.ceil(at.timestamp() + window - throttle.clock())))
         except Exception:
-            return SEARCH_WINDOW_S
+            return window
 
     @app.get('/api/search')
     def get_search(request: Request, q: Annotated[str, Query(min_length=SEARCH_Q_MIN, max_length=SEARCH_Q_MAX)], kinds: Annotated[str | None, Query(max_length=100)] = None,
@@ -3178,7 +3231,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             log.warning('search throttle check failed: %s', kind(e))
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, msg('db.unavailable')) from None
         if held is None:
-            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, msg('search.throttled'), headers={'Retry-After': str(search_retry_after(who))})
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, msg('search.throttled'), headers={'Retry-After': str(window_rest(search_throttle, who, SEARCH_WINDOW_S))})
         index_kinds = [i for k in wanted for i in semantic_shape.UI_KINDS[k]] if wanted else None
         if index_kinds is None or 'errtpl' in index_kinds:
             text = semantic_search.normalise_query(text)
@@ -3236,6 +3289,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         if admin:
             return rows
         shown = [{k: v for k, v in r.items() if k != 'screenshots'} if r.get('outcome') in HELD_OUTCOMES else r for r in rows]
+        shown = [{k: v for k, v in r.items() if k != 'args'} if r.get('kind') == DIRECT_KIND else r for r in shown]
         return [{k: v for k, v in r.items() if k != 'guard'} | ({'guard': g} if r.get('trigger') != 'chat' and (g := public_guard(r['guard'])) is not None else {}) if isinstance(r.get('guard'), dict) else r
                 for r in shown]
 

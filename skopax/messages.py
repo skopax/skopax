@@ -13,7 +13,7 @@ log = logging.getLogger('skopax.messages')
 
 ENGLISH = 'en'
 LANG_TAG = re.compile(r'[a-z]{2,3}(-[A-Za-z0-9]{2,8})?')
-OUTBOUND = frozenset({'proposals', 'slack', 'slackevents', 'slackhealth', 'reminder', 'clear', 'autosend', 'notes', 'tickets', 'jiraauto', 'postdeploy', 'review', 'push', 'gate', 'assign', 'routes', 'pagescan', 'tagreport', 'warndigest', 'costalert', 'slo', 'mail', 'embed', 'search', 'workhours'})
+OUTBOUND = frozenset({'proposals', 'slack', 'slackevents', 'slackhealth', 'reminder', 'clear', 'autosend', 'notes', 'tickets', 'jiraauto', 'postdeploy', 'review', 'push', 'gate', 'assign', 'routes', 'pagescan', 'tagreport', 'warndigest', 'costalert', 'slo', 'mail', 'embed', 'search', 'direct', 'workhours'})
 OUTBOUND_KEYS = frozenset({'engine.window.hour', 'engine.window.hours', 'engine.window.day', 'engine.window.days', 'engine.maintenance.grouped', 'engine.maintenance.closed', 'engine.maintenance.forgotten',
                            'engine.maintenance.kept_firing', 'engine.maintenance.counts', 'engine.maintenance.note', 'engine.maintenance.refused',
                            'engine.burst.grouped', 'engine.burst.formed', 'engine.burst.released', 'engine.burst.recovered', 'engine.burst.long', 'engine.burst.rose', 'engine.burst.taken', 'engine.burst.reopened', 'engine.burst.promoted'})
@@ -1216,7 +1216,7 @@ MESSAGES: dict[str, str] = {
     'plugintools.named_choice': '{key} {value} names a connection as well: call it with {field}: {name}, {key}: {choice}',
     'plugintools.named_unknown': '{key} {value} is not one of {choices}, and no connection is named {name}: {field} is one of {names}, and {key} is one of {choices}',
     'elasticsearch.node_test': 'ES|QL answered through agent node {node}',
-    'elasticsearch.node_needs_key': 'a connection through agent node {node} needs an API key: the node reads only a cluster with a key',
+    'elasticsearch.node_needs_key': 'a connection through agent node {node} needs an API key, because the node reads only a cluster with a key',
     'proposals.none': 'This run has no proposal',
     'proposals.done': 'This proposal was already confirmed',
     'proposals.gone': 'The integration behind this proposal is switched off',
@@ -1524,6 +1524,18 @@ MESSAGES: dict[str, str] = {
     'embed.sources_invalid': 'Indexed sources has {entry}, which is not a source; use {allowed}',
     'direct.throttled': 'Too many tool calls, wait a minute and try again',
     'direct.not_offered': 'No tool of this name can be called directly',
+    'direct.busy': 'Too many tool calls are running, try again in a few seconds',
+    'direct.hourly': 'This tool takes {limit} calls an hour from one caller, try again later',
+    'direct.image': 'This tool answered with a picture, which cannot be returned by a direct call',
+    'direct.args_text': 'The arguments hold a character that is not valid text',
+    'direct.args_deep': 'The arguments are nested more than {depth} levels deep',
+    'direct.args_long': 'The arguments are longer than {limit} characters',
+    'direct.args_unreadable': 'The arguments could not be shown',
+    'direct.activity_ok': 'Direct tool {tool}: ok, {rows} rows, {ms} ms',
+    'direct.activity_not_offered': 'Direct tool {tool}: not offered, {ms} ms',
+    'direct.activity_refused': 'Direct tool {tool}: refused, {ms} ms',
+    'direct.activity_timed_out': 'Direct tool {tool}: timed out, {ms} ms',
+    'direct.activity_failed': 'Direct tool {tool}: failed, {ms} ms',
     'search.throttled': 'Too many searches, wait a minute and try again',
     'guard.needs_model': 'Pick a guard model first; the check stays off until one is set',
     'guard.no_model': 'A guard check is on but no guard model is set, so the check is off; pick a guard model',

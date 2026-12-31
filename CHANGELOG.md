@@ -6,7 +6,13 @@ Skopax follows semantic versioning. Releases are listed newest first.
 
 ### Added
 
-- **Direct tools.** Another program, such as an agent of your own, can call plug-in read tools through Skopax without starting an investigator run: `GET /api/direct-tools` lists them and `POST /api/direct-tools/{name}` calls one. Off by default; `SKOPAX_DIRECT_TOOLS` names the tools. It needs an operator token, keeps to each instance's questions setting, masks secrets in the answer and takes 60 calls a minute for each caller. Write and picture tools are never offered.
+- **Direct tools.** Another program, such as an agent of your own, can call plug-in read tools through Skopax without starting an investigator run: `GET /api/direct-tools` lists them and `POST /api/direct-tools/{name}` calls one. Off by default; `SKOPAX_DIRECT_TOOLS` names the tools (tool names such as `promql,esql`, read at start). It needs an operator token, keeps to each instance's questions setting and masks secrets in the answer. An answer or refusal that reads like a planted instruction is flagged in `flags`. Arguments over 8 KB, nested more than 32 levels deep, or holding invalid text, are refused, and in an answer a value over 16,000 characters, or past 100,000 characters in all, is left out. A call is given 30 seconds. Limits: 60 calls a minute for each caller, 8 running at once and 4 for each caller, and an hourly limit for a tool with a per-run limit. Every call leaves an Activity line without the result. Write and picture tools are never offered.
+
+### Fixed
+
+- **Masking long digit runs.** Masking a long token made of digit runs and hex letters no longer takes seconds.
+- **Refused choices with long values.** A refused choice argument with a very long value no longer takes seconds to answer.
+- **Secrets in tool errors.** The text of a refused read is now masked like a result (instance secrets, passwords, keys and credentials in addresses), for the investigator too.
 
 ## 0.9.9 (2026-12-23)
 
