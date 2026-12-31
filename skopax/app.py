@@ -76,7 +76,7 @@ from skopax.investigator.guard import Guard
 from skopax.investigator.pricing import ANTHROPIC, OPENAI, default_model, known as known_model, provider_of
 from skopax.investigator.notice import NoticeReader
 from skopax.investigator.smalltalk import DEFAULTS as SMALL_TALK_DEFAULTS, Reply, SmallTalk, WINDOW_S as SMALL_TALK_WINDOW_S
-from skopax.investigator.tools import CORE_TOOLS, FIX_FIELDS, Effects, Sources, allowed_link_hosts, draft_problem
+from skopax.investigator.tools import CORE_TOOLS, FIX_FIELDS, Effects, Sources, ToolError, allowed_link_hosts, draft_problem
 from skopax.investigator.toolset import NoProposal, ProposalClosed, ProposalUnavailable, Proposals, ToolSet
 from skopax import chatui
 from skopax.chatui import CHAT_ID
@@ -84,7 +84,7 @@ from skopax.chatui.text import set_texts as set_chat_texts
 from skopax.assign import HELD_PATH as ASSIGN_DM, Assigner, Invalid as AssignInvalid, people_of, slug
 from skopax.jiralinks import ticket_projects
 from skopax.autoassign import AutoAssign
-from skopax.models import email_allowed, NoticesReadIn, NameIn, PasswordIn, AssigneeIn, ChatIn, ChatShareIn, ActionIn, ActionPatch, ActionStatus, Assessment, DeployIn, DeployReportIn, GateExamplesIn, InvestigateIn, PostdeployIgnoreIn, Note, ReportBriefIn, SelfReviewIn, ReportSlackDraftIn, SlackDraftIn, SlackHoldIn, SlackPostIn, SlackUpdateIn, SmallTalkIn, TagIn, TagOwnersIn, TagAutoIn, TagColorIn, BusinessIn, AdminSettingIn, InstanceIn, InstancePatch, PluginSwitchIn, PluginTestIn, FieldSuggestIn, TokenIn, MemoryTrackingIn, UserIn, UserPatch, FeatureIn, AiKeyIn, AiKeyTestIn, AiConnectionIn, AiConnectionTestIn, VertexConnectionIn, VertexConnectionTestIn, BedrockConnectionIn, BedrockConnectionTestIn
+from skopax.models import email_allowed, NoticesReadIn, NameIn, PasswordIn, AssigneeIn, ChatIn, ChatShareIn, ActionIn, ActionPatch, ActionStatus, Assessment, DeployIn, DeployReportIn, DirectToolIn, GateExamplesIn, InvestigateIn, PostdeployIgnoreIn, Note, ReportBriefIn, SelfReviewIn, ReportSlackDraftIn, SlackDraftIn, SlackHoldIn, SlackPostIn, SlackUpdateIn, SmallTalkIn, TagIn, TagOwnersIn, TagAutoIn, TagColorIn, BusinessIn, AdminSettingIn, InstanceIn, InstancePatch, PluginSwitchIn, PluginTestIn, FieldSuggestIn, TokenIn, MemoryTrackingIn, UserIn, UserPatch, FeatureIn, AiKeyIn, AiKeyTestIn, AiConnectionIn, AiConnectionTestIn, VertexConnectionIn, VertexConnectionTestIn, BedrockConnectionIn, BedrockConnectionTestIn
 from skopax.selfreview import BY as SELF_REVIEW_BY, SelfReview, self_service, gather as review_facts, review_slot_offset
 from skopax.slackhealth import OFFSET as SLACK_POSTS_OFFSET, PASS as SLACK_POSTS, PERIOD as SLACK_POSTS_PERIOD, slack_posts_pass
 from skopax.jiraaccess import PASS as JIRA_ACCESS, access_pass as jira_access_pass
@@ -101,6 +101,7 @@ from skopax.push import Pusher, push_users
 from skopax.investigator.flags import REQUESTS, masked_asked, masked_scan
 from skopax.redact import redact
 from skopax.scheduler import Job, Scheduler
+from skopax.directtools import DirectTools, NotOffered
 from skopax.embedclient import KNOWN_DIMS, EmbedClient, dims_of
 from skopax.semantic import indexer as semantic_indexer
 from skopax.semantic import search as semantic_search
@@ -167,6 +168,8 @@ OPEN_PATHS = ('/actuator/health', '/actuator/health/*', '/static/*', '/icons/*',
               '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/*', '/login/sso-icon', '/api/teams/messages')
 READ_METHODS = ('GET', 'HEAD')
 SEARCH_PER_MINUTE = 30
+DIRECT_PER_MINUTE = 60
+DIRECT_WINDOW_S = 60
 SEARCH_WINDOW_S = 60
 SEARCH_Q_MIN = 3
 SEARCH_Q_MAX = 200
@@ -3105,6 +3108,32 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             raise HTTPException(status_code=422, detail='from is after to')
         rows, total = store.closed_cards(iso(lo), iso(hi), q, outcome, page, size)
         return spend_for(request, authorization, {'from': iso(lo), 'to': iso(hi), 'page': page, 'size': size, 'total': total, 'items': rows, 'outcomes': history.OUTCOME_TEXT})
+
+    direct_tools = DirectTools(PluginTools(runtime), settings.direct_tools, time.time)
+    direct_throttle = Throttle(db, limit=DIRECT_PER_MINUTE, window_seconds=DIRECT_WINDOW_S)
+
+    @app.get('/api/direct-tools')
+    def get_direct_tools(request: Request, authorization: Annotated[str | None, Header()] = None) -> dict:
+        return {'tools': direct_tools.offered(acting(request, authorization, 'operator').role)}
+
+    @app.post('/api/direct-tools/{name}')
+    def post_direct_tool(name: str, body: DirectToolIn, request: Request, authorization: Annotated[str | None, Header()] = None) -> dict:
+        actor = acting(request, authorization, 'operator')
+        try:
+            held = direct_throttle.reserve(f'direct|{actor.name}')
+        except PyMongoError as e:
+            log.warning('direct tool throttle check failed: %s', kind(e))
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, msg('db.unavailable')) from None
+        if held is None:
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, msg('direct.throttled'), headers={'Retry-After': str(DIRECT_WINDOW_S)})
+        try:
+            answer = direct_tools.call(actor.role, name, body.args)
+        except NotOffered:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, msg('direct.not_offered')) from None
+        except ToolError as e:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, e.text) from None
+        log.info('direct tool %s called by %s', name, actor.name)
+        return answer
 
     search_throttle = Throttle(db, limit=SEARCH_PER_MINUTE, window_seconds=SEARCH_WINDOW_S)
 

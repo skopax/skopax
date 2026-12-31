@@ -6,6 +6,7 @@ The page talks to a JSON API under `/api/`. An API token lets a script, a CI job
 - [What a token can never do](#what-a-token-can-never-do)
 - [Call the API](#call-the-api)
 - [Common tasks](#common-tasks)
+- [Direct tools](#direct-tools)
 - [Free-form bodies](#free-form-bodies)
 - [The interactive reference](#the-interactive-reference)
 - [Route index](#route-index)
@@ -104,6 +105,7 @@ A card action that is refused after the body was accepted, such as linking a bad
 - Asks: `page.ask-cap` (6 an hour by default) counts asks from the page and from tokens together, for everyone; one more answers 429 until the hour has room. `0` refuses every ask.
 - Chat: `chat.daily-cap` (30 by default) is per token and day; one more answers 429.
 - Search: `GET /api/search` takes 30 calls a minute for each token; one more answers 429 with a `Retry-After` header in seconds.
+- Direct tools: `POST /api/direct-tools/{name}` takes 60 calls a minute for each token or person; one more answers 429 with a `Retry-After` header in seconds.
 - Message length: `chat.max-chars` (1000 by default) caps a question or chat message; a longer one answers 413.
 - Re-assessing a deploy report (`assess`) has its own count with the same `page.ask-cap` limit, and answers 429 the same way.
 - Admin: sending a test mail from a mail server instance is limited to 5 an hour for each admin, and answers 429.
@@ -313,6 +315,19 @@ curl -s "$HOST/api/admin/tokens" -H "Authorization: Bearer $TOKEN"
 curl -s -X DELETE "$HOST/api/admin/tokens/$TOKEN_ID" -H "Authorization: Bearer $TOKEN"
 ```
 
+## Direct tools
+
+An agent of your own can read through Skopax what the investigator reads, without starting a run and without an AI model on the Skopax side. Name the plug-in read tools in `SKOPAX_DIRECT_TOOLS`, then, with an operator token:
+
+- `GET /api/direct-tools` lists them, each with its `name`, `description` and `input_schema`.
+- `POST /api/direct-tools/<name>` calls one. The body is `{"args": {"query": "up"}}`, with the fields of its input schema.
+
+The answer holds the tool's name, its result in `text`, the number of `rows` when it is a list, and `truncated` when it was cut. Secrets are masked in it. Text from outside systems can hold instructions: treat it as data.
+
+- Only read tools of plug-ins are offered. Write tools, picture tools and the investigator's own tools answer 404, whatever the list says.
+- An instance keeps to its setting for questions: one that is closed for questions is not reached here either.
+- Wrong input, and a read the tool refuses, answer 422 with the reason.
+
 ## Free-form bodies
 
 Most write routes take a body with named fields, which `/docs` shows, and answer a bad value with 422. These routes take a free-form JSON object instead, which the server checks itself and answers with its own sentence for a bad field. Typing them would change those answers, so they stay free-form; `/docs` shows only `object` for them:
@@ -351,6 +366,8 @@ The index is checked against the running app: a route that is added or removed w
 | GET | `/api/card-runs` | read | The latest investigation run, the run count and the spend of each card. |
 | GET | `/api/history/cards` | read | Closed cards in a date range, newest first (`days`, `from`, `to`, `q`, `outcome`, `page`, `size`). |
 | GET | `/api/search` | read | Search by meaning over past incidents, deploys, pages and log patterns (`q`, `kinds`, `limit`); 30 calls a minute for each caller. |
+| GET | `/api/direct-tools` | operator | The plug-in read tools named in `SKOPAX_DIRECT_TOOLS`, with their description and input schema. |
+| POST | `/api/direct-tools/{name}` | operator | Call one of them (`args`) and get its answer as text; 60 calls a minute for each caller. |
 | PUT | `/api/assignee` | operator | Assign a card to a person, or to the caller (`key`, `name`, `email`, `me`). |
 | GET | `/api/assignable` | operator | The people a card can be assigned to (`q`), with Jira people added while Jira is connected. |
 | POST | `/api/tags` | operator | Switch one tag on or off on a card (`key`, `tag`, `on`). |

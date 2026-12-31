@@ -102,7 +102,11 @@ def _reaches(runtime, plugin, tool, found: list) -> bool:
 def asked_gate(run: Run | None) -> Callable[[object], bool] | None:
     if run is None or not run.ask or run.review:
         return None
-    trusted = run.role in ASKED_ROLES
+    return asked_by(run.role)
+
+
+def asked_by(role: str | None) -> Callable[[object], bool]:
+    trusted = role in ASKED_ROLES
 
     def allowed(instance) -> bool:
         wanted = str((getattr(instance, 'values', None) or {}).get(QUESTIONS_FIELD) or '')

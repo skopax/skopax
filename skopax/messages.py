@@ -1522,6 +1522,8 @@ MESSAGES: dict[str, str] = {
     'embed.rebuilding': 'Search by meaning is rebuilding its index: {done} of {total} done',
     'embed.needs_url': 'The embedding service address is not set (SKOPAX_EMBED_URL), so Search by meaning cannot be turned on',
     'embed.sources_invalid': 'Indexed sources has {entry}, which is not a source; use {allowed}',
+    'direct.throttled': 'Too many tool calls, wait a minute and try again',
+    'direct.not_offered': 'No tool of this name can be called directly',
     'search.throttled': 'Too many searches, wait a minute and try again',
     'guard.needs_model': 'Pick a guard model first; the check stays off until one is set',
     'guard.no_model': 'A guard check is on but no guard model is set, so the check is off; pick a guard model',

@@ -2,6 +2,12 @@
 
 Skopax follows semantic versioning. Releases are listed newest first.
 
+## 0.9.10 (2026-12-31)
+
+### Added
+
+- **Direct tools.** Another program, such as an agent of your own, can call plug-in read tools through Skopax without starting an investigator run: `GET /api/direct-tools` lists them and `POST /api/direct-tools/{name}` calls one. Off by default; `SKOPAX_DIRECT_TOOLS` names the tools. It needs an operator token, keeps to each instance's questions setting, masks secrets in the answer and takes 60 calls a minute for each caller. Write and picture tools are never offered.
+
 ## 0.9.9 (2026-12-23)
 
 ### Fixed
