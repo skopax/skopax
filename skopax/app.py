@@ -3136,7 +3136,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             log.warning('direct tool throttle check failed: %s', kind(e))
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, msg('db.unavailable')) from None
         if held is None:
-            log.info('direct tool %s over its hourly limit for %s', direct_tools.shown_name(name), who)
+            log.info('direct tool %s over its hourly limit for %s', direct_tools.logged_name(name), who)
             raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, msg('direct.hourly', limit=limit), headers={'Retry-After': str(window_rest(hourly, key, DIRECT_HOUR_S))})
         return hourly, held
 
@@ -3162,7 +3162,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             log.warning('direct tool throttle check failed: %s', kind(e))
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, msg('db.unavailable')) from None
         if held is None:
-            log.info('direct tool %s throttled for %s', direct_tools.shown_name(name), actor.name)
+            log.info('direct tool %s throttled for %s', direct_tools.logged_name(name), actor.name)
             raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, msg('direct.throttled'), headers={'Retry-After': str(DIRECT_WINDOW_S)})
         hour = take_hour(actor.name, name, actor.role)
         started, outcome, rows = time.monotonic(), 'failed', None
@@ -3176,7 +3176,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
             outcome = None
             if hour is not None:
                 hour[0].give_up(hour[1])
-            log.info('direct tool %s refused as busy for %s', direct_tools.shown_name(name), actor.name)
+            log.info('direct tool %s refused as busy for %s', direct_tools.logged_name(name), actor.name)
             raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, msg('direct.busy'), headers={'Retry-After': str(DIRECT_BUSY_RETRY_S)}) from None
         except ToolError as e:
             outcome = getattr(e, 'outcome', 'refused')
@@ -3185,7 +3185,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, sla
         finally:
             if outcome is not None:
                 record_direct(actor.name, name, body.args, outcome, started, rows)
-        log.info('direct tool %s called by %s', direct_tools.shown_name(name), actor.name)
+        log.info('direct tool %s called by %s', direct_tools.logged_name(name), actor.name)
         return answer
 
     search_throttle = Throttle(db, limit=SEARCH_PER_MINUTE, window_seconds=SEARCH_WINDOW_S)

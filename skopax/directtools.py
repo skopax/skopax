@@ -99,6 +99,9 @@ class DirectTools:
     def _secrets(self) -> list[str]:
         return sorted({s for _, found in self.tools.runtime.serving() for i in found for s in secrets_of(i)}, key=len, reverse=True)
 
+    def logged_name(self, name: str) -> str:
+        return name if name in self.names else NAME_UNKNOWN
+
     def shown_name(self, name: str) -> str:
         if len(name) > NAME_READ_MAX:
             return NAME_UNKNOWN

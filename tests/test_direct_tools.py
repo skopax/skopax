@@ -561,6 +561,21 @@ def test_an_instance_for_operators_questions_is_hidden_from_a_viewer(shop, store
     assert [t['name'] for t in direct.offered(role)] == offered
 
 
+def test_a_throttled_call_logs_only_a_configured_tool_name(shop, monkeypatch, caplog):
+    # given
+    monkeypatch.setattr(app_module, 'DIRECT_PER_MINUTE', 0)
+    client = shop()
+    caplog.set_level('INFO')
+
+    # when
+    got = ask(client, name='other_tool', what='books')
+
+    # then
+    assert got.status_code == 429
+    ours = [r.getMessage() for r in caplog.records if r.name.startswith('skopax')]
+    assert 'direct tool ? throttled for token:agent-0' in ours and not any('other_tool' in m for m in ours)
+
+
 def test_an_anonymous_reader_cannot_list_the_tools_even_when_reading_is_public(shop):
     # given
     client = shop()
