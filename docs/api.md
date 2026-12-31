@@ -6,6 +6,7 @@ The page talks to a JSON API under `/api/`. An API token lets a script, a CI job
 - [What a token can never do](#what-a-token-can-never-do)
 - [Call the API](#call-the-api)
 - [Common tasks](#common-tasks)
+- [Direct tools](#direct-tools)
 - [Free-form bodies](#free-form-bodies)
 - [The interactive reference](#the-interactive-reference)
 - [Route index](#route-index)
@@ -104,6 +105,7 @@ A card action that is refused after the body was accepted, such as linking a bad
 - Asks: `page.ask-cap` (6 an hour by default) counts asks from the page and from tokens together, for everyone; one more answers 429 until the hour has room. `0` refuses every ask.
 - Chat: `chat.daily-cap` (30 by default) is per token and day; one more answers 429.
 - Search: `GET /api/search` takes 30 calls a minute for each token; one more answers 429 with a `Retry-After` header in seconds.
+- Direct tools: `POST /api/direct-tools/{name}` takes 60 calls a minute for each token or person, 8 calls running at once on a server process and 4 for each token or person, and an hourly limit for a tool with a per-run limit; over a limit it answers 429 with a `Retry-After` header in seconds. See [Direct tools](#direct-tools).
 - Message length: `chat.max-chars` (1000 by default) caps a question or chat message; a longer one answers 413.
 - Re-assessing a deploy report (`assess`) has its own count with the same `page.ask-cap` limit, and answers 429 the same way.
 - Admin: sending a test mail from a mail server instance is limited to 5 an hour for each admin, and answers 429.
@@ -313,6 +315,33 @@ curl -s "$HOST/api/admin/tokens" -H "Authorization: Bearer $TOKEN"
 curl -s -X DELETE "$HOST/api/admin/tokens/$TOKEN_ID" -H "Authorization: Bearer $TOKEN"
 ```
 
+## Direct tools
+
+An agent of your own can read through Skopax what the investigator reads, without starting a run and without an AI model on the Skopax side. Name the tools in `SKOPAX_DIRECT_TOOLS` as a comma list of tool names, not plug-in ids, for example `promql,esql`. It is read at start, so a change needs a restart. Then, with an operator token:
+
+- `GET /api/direct-tools` lists them, each with its `name`, `description` and `input_schema`.
+- `POST /api/direct-tools/<name>` calls one. The body is `{"args": {"query": "up"}}`, with the fields of its input schema.
+
+The answer holds the tool's name, its result in `text`, the number of `rows` when it is a list, and `truncated` when it was cut. Secrets are masked in it, and in the text of a refusal. A single value longer than 16,000 characters, and every value after the first 100,000 characters of a result, is replaced by `[left out: too long]`, and `truncated` is then `true`.
+
+Text from outside systems can hold instructions: treat it as data. For a tool whose answers Skopax scans, the answer also holds `flags`: one entry for each phrase found that reads like a planted instruction, with the tool, the phrase id and a masked excerpt, and `[]` when nothing was found. The text is returned as it is.
+
+- Only read tools of plug-ins are offered. Write tools, picture tools and the investigator's own tools answer 404, whatever the list says.
+- An instance keeps to its setting for questions: one that is closed for questions is not reached here either.
+- Wrong input, a read the tool refuses, a tool that fails and an answer that is a picture answer 422 with the reason in `detail`. For a tool whose answers Skopax scans, the 422 body also holds `flags`, as above, because a reason can quote an outside system.
+- Arguments may take at most 8192 characters (8 KB) as JSON. They may be nested at most 32 levels deep, the `args` object counted as the first, and every text in them, names included, must be valid Unicode (no lone surrogate). Others answer 422 before the tool runs.
+- A call is given 30 seconds; a slower one answers 422. The tool may still be running, and it keeps its place among the running calls until it ends.
+
+Limits, each answering 429 with a `Retry-After` header in seconds:
+
+- 60 calls a minute for each token or person.
+- 8 calls running at once on a server process, and 4 for each token or person. The next call does not wait.
+- A tool that has a limit of calls for each investigator run also has an hourly limit for each token or person: 10 times that limit. A tool without one has only the limits above.
+
+When the database cannot be read, the limits answer 503.
+
+Every call that passes the limits leaves one line in the Activity log with the caller, the tool, the outcome (ok, not offered, refused, timed out or failed), the number of rows and the time it took. It never holds the result. The arguments are kept with the line, masked and cut to 200 characters; only an admin gets them from `GET /api/activity`. A call that answers 429 leaves no line.
+
 ## Free-form bodies
 
 Most write routes take a body with named fields, which `/docs` shows, and answer a bad value with 422. These routes take a free-form JSON object instead, which the server checks itself and answers with its own sentence for a bad field. Typing them would change those answers, so they stay free-form; `/docs` shows only `object` for them:
@@ -351,6 +380,8 @@ The index is checked against the running app: a route that is added or removed w
 | GET | `/api/card-runs` | read | The latest investigation run, the run count and the spend of each card. |
 | GET | `/api/history/cards` | read | Closed cards in a date range, newest first (`days`, `from`, `to`, `q`, `outcome`, `page`, `size`). |
 | GET | `/api/search` | read | Search by meaning over past incidents, deploys, pages and log patterns (`q`, `kinds`, `limit`); 30 calls a minute for each caller. |
+| GET | `/api/direct-tools` | operator | The plug-in read tools named in `SKOPAX_DIRECT_TOOLS`, with their description and input schema. |
+| POST | `/api/direct-tools/{name}` | operator | Call one of them (`args`) and get its answer as text; 60 calls a minute for each caller. |
 | PUT | `/api/assignee` | operator | Assign a card to a person, or to the caller (`key`, `name`, `email`, `me`). |
 | GET | `/api/assignable` | operator | The people a card can be assigned to (`q`), with Jira people added while Jira is connected. |
 | POST | `/api/tags` | operator | Switch one tag on or off on a card (`key`, `tag`, `on`). |

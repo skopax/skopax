@@ -1,4 +1,5 @@
 import dataclasses
+import datetime as dt
 import time
 
 from fastapi.testclient import TestClient
@@ -7,7 +8,7 @@ from tests.conftest import AUTH, settings, state
 from skopax import aiuses, clock, costs, settingcards
 from skopax.app import create_app
 from skopax.messages import msg
-from skopax.store import Store
+from skopax.store import Store, iso, utc_now
 from skopax.tunables import Live, TunableStore, registry
 
 KEYS = ('investigate.guard-model', 'guard.check-questions', 'guard.check-answers')
@@ -28,8 +29,9 @@ def ledger(source: str, usd: float, run: str | None = None, guard_run: str | Non
 
 
 def held_run() -> dict:
-    return {'id': 'r1', 'trigger': 'cards', 'mode': 'live', 'keys': [CARD], 'startedAt': '2026-11-26T10:00:00Z', 'outcome': 'held', 'usd': 0.4, 'recap': 'This answer is waiting for a review.',
-            'writes': [], 'toolCalls': [], 'held': {'text': 'The token is sk-live-123.', 'writes': [{'tool': 'note', 'key': CARD, 'summary': 'x', 'args': {}}], 'until': '2026-11-27T10:00:00Z'},
+    started = utc_now() - dt.timedelta(hours=1)
+    return {'id': 'r1', 'trigger': 'cards', 'mode': 'live', 'keys': [CARD], 'startedAt': iso(started), 'outcome': 'held', 'usd': 0.4, 'recap': 'This answer is waiting for a review.',
+            'writes': [], 'toolCalls': [], 'held': {'text': 'The token is sk-live-123.', 'writes': [{'tool': 'note', 'key': CARD, 'summary': 'x', 'args': {}}], 'until': iso(started + dt.timedelta(days=1))},
             'guard': {'questions': None, 'answers': 'hold', 'masked': 0, 'ms': 40, 'model': 'claude-haiku-5-5', 'reason': 'names a live token'}}
 
 
@@ -143,7 +145,8 @@ def test_the_costs_endpoint_says_whether_the_guard_is_on(store: Store):
 
 def test_run_lists_carry_the_guard_verdict_and_hold_time_but_never_the_held_text_or_reason(store: Store, client: TestClient):
     # given
-    store.add_investigation(held_run())
+    seeded = held_run()
+    store.add_investigation(seeded)
     store.save(state() | {'anomalies': [{'key': CARD, 'sev': 'warn', 'status': 'open', 'svc': 'checkout-service', 'label': 'ERROR pattern'}]}, None)
 
     # when
@@ -154,5 +157,5 @@ def test_run_lists_carry_the_guard_verdict_and_hold_time_but_never_the_held_text
     # then
     for run in (listed, latest, served):
         assert run['outcome'] == 'held' and run['guard'] == {'questions': None, 'answers': 'hold', 'masked': 0}
-        assert run['held'] == {'until': '2026-11-27T10:00:00Z'}
+        assert run['held'] == {'until': seeded['held']['until']}
         assert 'sk-live-123' not in str(run) and 'live token' not in str(run)

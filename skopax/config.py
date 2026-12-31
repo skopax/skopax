@@ -348,6 +348,7 @@ class Settings:
     own_sites: tuple[str, ...] = ()
     self_project: str = ''
     self_log_index: str = ''
+    direct_tools: tuple[str, ...] = ()
     self_deploy: str = ''
     sso_token_headers: str = ''
     sso_extra_token_headers: str = ''
@@ -1032,6 +1033,7 @@ def load_settings(fetch: Callable[[], dict[str, str]] | None = None, env: Mappin
         own_sites=own_sites_of(get('core.own-sites', 'SKOPAX_OWN_SITES', '')),
         self_project=get('core.self-project', 'SKOPAX_SELF_PROJECT', '').strip(),
         self_log_index=get('core.self-log-index', 'SKOPAX_SELF_LOG_INDEX', '').strip(),
+        direct_tools=csv_of(get('core.direct-tools', 'SKOPAX_DIRECT_TOOLS', '')),
         self_deploy=get('core.self-deploy', 'SKOPAX_SELF_DEPLOY', '').strip(),
         sso_token_headers=get('sso.token-headers', 'SSO_TOKEN_HEADERS', '').strip(),
         sso_extra_token_headers=checked_token_headers(get('sso.extra-token-headers', 'SSO_EXTRA_TOKEN_HEADERS', '').strip()),

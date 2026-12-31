@@ -108,6 +108,12 @@ class AssigneeIn(BaseModel):
     me: bool = False
 
 
+class DirectToolIn(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    args: dict = Field(default_factory=dict)
+
+
 class ChatIn(BaseModel):
     text: str = Field(max_length=CHAT_TEXT_MAX)
     chatId: str | None = Field(default=None, max_length=64)
